@@ -356,6 +356,7 @@ window.LuminaAdmin = (() => {
             </div>
             <div style="display:flex;gap:8px;flex-shrink:0;">
               <button type="button" class="btn-glass sm" data-mgr-edit="${idx}"><i class="fa-solid fa-pen"></i> Edit</button>
+              ${cat !== "papers" && item.pdfUrl ? `<button type="button" class="btn-glass sm" style="color:#fbbf24;border-color:rgba(251,191,36,0.4);" data-mgr-del-pdf="${idx}"><i class="fa-solid fa-file-circle-xmark"></i> Remove PDF</button>` : ""}
               <button type="button" class="btn-glass sm" style="color:#ff453a;border-color:rgba(255,69,58,0.4);" data-mgr-del="${idx}"><i class="fa-solid fa-trash"></i> Delete</button>
             </div>
           </div>
@@ -413,6 +414,17 @@ window.LuminaAdmin = (() => {
           renderManageList();
         });
       });
+      listEl.querySelectorAll("[data-mgr-del-pdf]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const idx = Number(btn.dataset.mgrDelPdf);
+          if (!items[idx]) return;
+          if (!confirm(`Remove attached PDF from "${items[idx].title}"?`)) return;
+          items[idx].pdfUrl = "";
+          await window.LuminaFirebase.db.ref(`resources/${key}`).set(items);
+          window.LuminaToast?.("Attached PDF removed!");
+          renderManageList();
+        });
+      });
       listEl.querySelectorAll("[data-mgr-del]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const idx = Number(btn.dataset.mgrDel);
@@ -436,7 +448,14 @@ window.LuminaAdmin = (() => {
       tutesEl.innerHTML = `<div class="muted" style="font-size:0.84rem;">No whole-lesson tutes linked yet.</div>`;
       return;
     }
-    tutesEl.innerHTML = tutes.map((t, idx) => `
+    const clearAllBtnHtml = `
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+        <button type="button" class="btn-glass sm" id="mgr-clear-all-tutes-btn" style="color:#ff453a;border-color:rgba(255,69,58,0.45);">
+          <i class="fa-solid fa-trash-can"></i> Remove All Tutes in This Lesson (${tutes.length})
+        </button>
+      </div>
+    `;
+    tutesEl.innerHTML = clearAllBtnHtml + tutes.map((t, idx) => `
       <div class="tute-list-row">
         <div class="tute-list-info">
           <div class="tute-list-name">${idx + 1}. ${t.name || "Unit Tute"} <span class="paper-tag" style="font-size:0.68rem;margin-left:6px;">${t._tag || "Tute"}</span></div>
@@ -478,6 +497,18 @@ window.LuminaAdmin = (() => {
         window.LuminaToast?.("Removed cleanly!");
         renderManageList();
       });
+    });
+    document.getElementById("mgr-clear-all-tutes-btn")?.addEventListener("click", async () => {
+      if (!confirm(`Remove ALL ${tutes.length} tute(s) from this lesson?`)) return;
+      const uniquePaths = [...new Set(tutes.map((t) => t._dbPath))];
+      for (const p of uniquePaths) {
+        await window.LuminaFirebase.db.ref(p).set([]);
+      }
+      let recChanged = false;
+      items.forEach((it) => { if (it && it.pdfUrl) { it.pdfUrl = ""; recChanged = true; } });
+      if (recChanged) await window.LuminaFirebase.db.ref(`resources/${key}`).set(items);
+      window.LuminaToast?.("All tutes removed from this lesson!");
+      renderManageList();
     });
   }
 

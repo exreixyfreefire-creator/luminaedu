@@ -529,6 +529,14 @@ def _is_pdf_message(m) -> Tuple[bool, str]:
 async def scan_topic_or_group_pdfs(client: TelegramClient, peer, topic_id: Optional[int], limit: int) -> List[Tuple[str, object]]:
     """Scans all PDFs inside a Forum Topic (reply_to=topic_id) or whole group/channel."""
     found: List[Tuple[str, object]] = []
+    if topic_id is not None:
+        try:
+            ent = await client.get_entity(peer)
+            if not getattr(ent, "forum", False):
+                # Not a forum supergroup — never fall back to scanning the entire mixed channel!
+                return found
+        except Exception:
+            pass
     kwargs = {"filter": InputMessagesFilterDocument, "limit": limit}
     if topic_id is not None:
         kwargs["reply_to"] = topic_id
@@ -831,8 +839,8 @@ SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
     "maths_ruwan": [
         ("cm_02", ["බහුපද", "ශේෂ", "ශෙෂ", "වර්ගජ", "polynomial", "quadratic", "remainder"]),
         ("cm_07", ["න්‍යාස", "නිශ්චායක", "ශ්‍රේණි", "ශ්‍රෙණි", "matrices", "matrix", "determinant", "series"]),
-        ("cm_09", ["දෛශික", "චාලක", "vector", "kinematic", "projectile", "ප්‍රක්ෂිප්ත", "සාපේක්ෂ ප්‍රවේග"]),
-        ("cm_10", ["රාමු", "සැකිලි", "නිව්ටන්", "සමතුලිත", "ඝර්ෂණ", "newton", "equilibrium", "friction", "statics", "framework", "truss"]),
+        ("cm_09", ["දෛශික", "චාලක", "vector", "kinematic", "projectile", "ප්‍රක්ෂිප්ත", "ප්‍රක්ශිප්ත", "සාපේක්ෂ", "ත්වරණ", "ප්‍රවේග", "ප්‍රස්තාර", "relative", "velocity", "acceleration"]),
+        ("cm_10", ["රාමු", "සැකිලි", "සන්ධි", "දඬු", "දඩු", "නිව්ටන්", "සමතුලිත", "ඝර්ෂණ", "බල පද්ධති", "බල", "newton", "equilibrium", "friction", "statics", "framework", "truss", "jointed"]),
         ("cm_01", ["තාත්වික", "ශ්‍රිත", "අසමානතා", "real number", "function", "inequal", "modulus"]),
         ("cm_03", ["ත්‍රිකෝණ", "ත්‍රිකොණ", "trigonometr"]),
         ("cm_04", ["ඛණ්ඩාංක", "සරල රේඛා", "වෘත්ත", "coordinate", "straight line", "circle"]),
@@ -1019,46 +1027,143 @@ async def ingest_quote_blocks_smart(
         if blk["pdf_url"] and blk["pdf_url"] not in unique_pdf_urls:
             unique_pdf_urls[blk["pdf_url"]] = targets[0]
 
+    CROSS_SUBJECT_BLOCKLIST = {
+        "maths_ruwan": [
+            "රසායන", "බන්ධන", "කාබනික", "අකාබනික", "විද්‍යුත් රසායන", "ශක්ති විද්‍යා",
+            "chemistry", "organic", "inorganic", "twb", "biology", "ජීව විද්‍යා", "ප්‍රවේණි", "සෛල",
+            "විකිරණ", "ධාරා විද්‍යුත", "ඉලෙක්ට්‍රොනි", "ප්‍රකාශ විද්‍යා", "physics"
+        ],
+        "phy_darshana": [
+            "රසායන", "බන්ධන", "කාබනික", "අකාබනික", "chemistry", "organic", "inorganic", "twb",
+            "biology", "ජීව විද්‍යා", "ප්‍රවේණි", "සෛල", "බහුපද", "න්‍යාස", "අනුකලන", "ත්‍රිකෝණමිත"
+        ],
+    }
+
+    def _is_blocked_subject(name: str) -> bool:
+        low = (name or "").lower()
+        return any(bad in low for bad in CROSS_SUBJECT_BLOCKLIST.get(teacher_id, []))
+
     pdf_cache: Dict[str, List[Dict]] = {}
     pdf_sem = asyncio.Semaphore(3)
 
-    async def _fetch_one_pdf_link(p_url: str, primary_lesson: str):
+    async def _fetch_exact_block_pdfs(p_url: str, primary_lesson: str):
+        """
+        Fetches ONLY the exact PDF message/album referenced by this block's PDF:ACCESS link.
+        NEVER scans an entire mixed-subject channel.
+        """
         async with pdf_sem:
             try:
-                t_res = await ingest_whole_tutes_from_telegram(
-                    tute_link=p_url,
-                    year=year,
-                    category=category,
-                    teacher_id=teacher_id,
-                    lesson_id=primary_lesson,
-                    max_files=12,
-                )
-                pdf_cache[p_url] = t_res.get("tutes", [])
+                if "t.me/" not in p_url.lower():
+                    raw_name = p_url.split("/")[-1].split("?")[0] or "Lesson_Tute.pdf"
+                    pdf_cache[p_url] = [{
+                        "id": f"tute_{int(time.time() * 1000)}",
+                        "name": clean_display_tute_name(raw_name, "Lesson Tute"),
+                        "url": p_url,
+                        "date": today_str,
+                    }]
+                    return
+
+                docs_found: List[Tuple[str, object]] = []
+                t_parsed = parse_topic_link(p_url)
+                if t_parsed:
+                    p_peer, p_topic, p_mid = t_parsed
+                    docs_found.extend(await fetch_album_documents(client, p_peer, p_mid))
+                    if not docs_found:
+                        m_obj = await client.get_messages(p_peer, ids=p_mid)
+                        for sub_u in extract_all_sub_tme_urls(m_obj):
+                            sp = parse_telegram_link(sub_u)
+                            if sp:
+                                docs_found.extend(await fetch_album_documents(client, sp[0], sp[1]))
+                    if not docs_found:
+                        # Only scans if p_peer is genuinely a Forum supergroup
+                        docs_found.extend(await scan_topic_or_group_pdfs(client, p_peer, p_topic, 25))
+                else:
+                    m_parsed = parse_telegram_link(p_url)
+                    if m_parsed:
+                        p_peer, p_mid = m_parsed
+                        docs_found.extend(await fetch_album_documents(client, p_peer, p_mid))
+                        if not docs_found:
+                            m_obj = await client.get_messages(p_peer, ids=p_mid)
+                            for sub_u in extract_all_sub_tme_urls(m_obj):
+                                st = parse_topic_link(sub_u)
+                                if st:
+                                    docs_found.extend(await fetch_album_documents(client, st[0], st[2]))
+                                else:
+                                    sp = parse_telegram_link(sub_u)
+                                    if sp:
+                                        docs_found.extend(await fetch_album_documents(client, sp[0], sp[1]))
+
+                # Deduplicate & filter out cross-subject PDFs BEFORE uploading
+                seen_mid = set()
+                clean_docs = []
+                for fn, m_doc in docs_found:
+                    if m_doc.id in seen_mid:
+                        continue
+                    seen_mid.add(m_doc.id)
+                    disp = clean_display_tute_name(fn, f"Tute_{m_doc.id}")
+                    if _is_blocked_subject(disp):
+                        continue
+                    clean_docs.append((fn, disp, m_doc))
+
+                if not clean_docs:
+                    pdf_cache[p_url] = []
+                    return
+
+                up_sem = asyncio.Semaphore(3)
+                prefix = f"{year}/{category}/{teacher_id}/{primary_lesson}/whole_tutes"
+                with tempfile.TemporaryDirectory(prefix="lumina_sq_") as tmpdir:
+                    tmp = Path(tmpdir)
+                    async def _up_one(i: int, fn: str, disp: str, dm):
+                        _, cdn_url = await process_single_pdf(
+                            client=client,
+                            sem=up_sem,
+                            doc_msg=dm,
+                            fname=fn,
+                            fallback_title=f"{primary_lesson}_tute_{i+1}",
+                            tmp=tmp,
+                            object_key_prefix=prefix,
+                            med=f"sq{i}",
+                        )
+                        return {"id": f"tute_{dm.id}_{i}", "name": disp, "url": cdn_url, "date": today_str}
+
+                    pdf_cache[p_url] = list(await asyncio.gather(*(_up_one(i, fn, d, m) for i, (fn, d, m) in enumerate(clean_docs))))
             except Exception as exc:
                 print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
                 pdf_cache[p_url] = []
 
     if unique_pdf_urls:
-        await asyncio.gather(*(_fetch_one_pdf_link(u, l_id) for u, l_id in unique_pdf_urls.items()))
+        await asyncio.gather(*(_fetch_exact_block_pdfs(u, l_id) for u, l_id in unique_pdf_urls.items()))
 
     routed_items: List[Dict] = []
     for idx, (blk, target_lessons) in enumerate(zip(blocks, block_targets)):
         item_date = _extract_date_from_title(blk["title"], today_str)
-        block_tutes = pdf_cache.get(blk["pdf_url"], []) if blk["pdf_url"] else []
-        primary_pdf = block_tutes[0]["url"] if block_tutes else ""
+        raw_block_tutes = pdf_cache.get(blk["pdf_url"], []) if blk["pdf_url"] else []
 
         for l_id in target_lessons:
+            lesson_matched_tutes: List[Dict] = []
+            for t in raw_block_tutes:
+                t_name = t.get("name", "")
+                if _is_blocked_subject(t_name):
+                    continue
+                has_explicit_kw = any(
+                    any(kw.lower() in t_name.lower() for kw in kws)
+                    for _, kws in SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
+                )
+                matched_by_name = _match_lessons_for_title(t_name, teacher_id, fallback_lesson_id="")
+                if (has_explicit_kw and l_id in matched_by_name) or (not has_explicit_kw and len(raw_block_tutes) <= 3):
+                    lesson_matched_tutes.append(t)
+
             routed_items.append({
                 "lessonId": l_id,
                 "recording": {
                     "id": f"sq_{base_ts + idx}_{idx}_{l_id}",
                     "title": blk["title"],
                     "videoUrl": blk["video_url"],
-                    "pdfUrl": primary_pdf,
+                    "pdfUrl": "",
                     "date": item_date,
                     "createdAt": base_ts + (idx * 1000),
                 },
-                "tutes": block_tutes,
+                "tutes": lesson_matched_tutes,
             })
 
     return {
