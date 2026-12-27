@@ -851,18 +851,18 @@ SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
         ("cm_13", ["සම්භාවිතා", "සංඛ්‍යාන", "probabilit", "statistic"]),
     ],
     "phy_darshana": [
-        ("phy_01", ["මිනුම්", "දෝෂ", "වර්නියර්", "මයික්‍රෝමීටර", "measurement", "vernier", "micrometer"]),
-        ("phy_02", ["යාන්ත්‍ර", "චලිත", "නිව්ටන්", "ගම්‍යතා", "භ්‍රමණ", "ද්‍රවස්ථිති", "බර්නුලි", "mechanic", "motion", "fluid", "bernoulli"]),
-        ("phy_03", ["දෝලන", "තරංග", "ධ්වනි", "ඩොප්ලර්", "oscillation", "wave", "sound", "doppler"]),
-        ("phy_04", ["ප්‍රකාශ විද්‍යා", "ආලෝක", "කාච", "දර්පණ", "ප්‍රිස්ම", "optics", "lens", "mirror", "prism"]),
-        ("phy_05", ["තාප", "තාපගති", "සන්නයන", "තාපාංක", "thermal", "heat", "thermodynamic"]),
-        ("phy_06", ["ගුරුත්වාකර්ෂණ", "ග්‍රහලෝක", "gravitational", "gravity", "orbit"]),
-        ("phy_07", ["ස්ථිති විද්‍යුත්", "ධාරිත්‍රක", "කූලෝම්", "ගවුස්", "electrostatic", "capacitor", "coulomb"]),
-        ("phy_08", ["චුම්බක", "ෆැරඩේ", "ලෙන්ස්", "magnetic", "faraday", "induction"]),
-        ("phy_09", ["ධාරා විද්‍යුත", "කර්චොෆ්", "ප්‍රතිරෝධ", "කෝෂ", "current electricity", "kirchhoff", "resistor"]),
-        ("phy_10", ["ඉලෙක්ට්‍රොනි", "ඩයෝඩ", "ට්‍රාන්සිස්ටර්", "තර්ක ද්වාර", "electronic", "diode", "transistor", "logic gate"]),
-        ("phy_11", ["යාන්ත්‍රික ගුණ", "පෘෂ්ඨික ආතති", "දුස්ස්‍රාවිතා", "ප්‍රත්‍යාස්ථතා", "elastic", "viscosity", "surface tension", "hooke"]),
-        ("phy_12", ["පදාර්ථය හා විකිරණ", "විකිරණ", "ක්වොන්ටම්", "න්‍යෂ්ටික", "ප්‍රකාශ විද්‍යුත්", "radiation", "quantum", "nuclear", "photoelectric"]),
+        ("phy_01", ["මිනුම්", "දෝෂ", "වර්නියර්", "මයික්‍රෝමීටර", "ඒකක", "මාන", "measurement", "vernier", "micrometer", "dimension"]),
+        ("phy_02", ["යාන්ත්‍ර", "චලිත", "වෘත්ත චලිත", "බල සමතුලිත", "සමතුලිතතා", "නිව්ටන්", "ගම්‍යතා", "භ්‍රමණ", "ද්‍රවස්ථිති", "ද්‍රව ගති", "බර්නුලි", "ඝර්ෂණ", "කාර්යය", "ශක්තිය", "mechanic", "motion", "fluid", "bernoulli", "equilibrium", "circular"]),
+        ("phy_03", ["දෝලන", "තරංග", "ධ්වනි", "ඩොප්ලර්", "සරල අනුවර්ත", "අනුනාද", "oscillation", "wave", "sound", "doppler"]),
+        ("phy_04", ["ප්‍රකාශ", "ආලෝක", "කාච", "දර්පණ", "ප්‍රිස්ම", "වර්තන", "පරාවර්තන", "optics", "lens", "mirror", "prism"]),
+        ("phy_05", ["තාප", "සිසිලන", "මිශ්‍රණ", "තාපගති", "සන්නයන", "තාපාංක", "උෂ්ණත්ව", "වායු නියම", "ප්‍රසාරණ", "thermal", "heat", "thermodynamic", "cooling"]),
+        ("phy_06", ["ගුරුත්වාකර්ෂණ", "ගුරුත්ව", "ග්‍රහලෝක", "කක්ෂ", "gravitational", "gravity", "orbit"]),
+        ("phy_07", ["ස්ථිති විද්‍යුත්", "විද්‍යුත් ක්ෂේත්‍ර", "විද්‍යුත් ක්ශේත්‍ර", "ධාරිත්‍රක", "කූලෝම්", "ගවුස්", "electrostatic", "electric field", "capacitor", "coulomb"]),
+        ("phy_08", ["චුම්බක", "ෆැරඩේ", "ලෙන්ස්", "ප්‍රේරණ", "magnetic", "faraday", "induction"]),
+        ("phy_09", ["ධාරා විද්‍යුත", "ධාරා විද්‍යුත්", "කර්චොෆ්", "ප්‍රතිරෝධ", "කෝෂ", "විභවමාන", "current electricity", "kirchhoff", "resistor"]),
+        ("phy_10", ["ඉලෙක්ට්‍රොනි", "ඩයෝඩ", "ට්‍රාන්සිස්ටර්", "තර්ක ද්වාර", "op-amp", "electronic", "diode", "transistor", "logic gate"]),
+        ("phy_11", ["යාන්ත්‍රික ගුණ", "පෘෂ්ඨික ආතති", "දුස්ස්‍රාවිතා", "ප්‍රත්‍යාස්ථතා", "ප්‍රත්‍යාස්ථ", "elastic", "viscosity", "surface tension", "hooke"]),
+        ("phy_12", ["පදාර්ථය හා විකිරණ", "විකිරණ", "ක්වොන්ටම්", "න්‍යෂ්ටික", "ප්‍රකාශ විද්‍යුත්", "x-කිරණ", "radiation", "quantum", "nuclear", "photoelectric"]),
     ],
     "chem_amila": [
         ("chem_01", ["පරමාණුක", "atomic structure"]),
@@ -918,15 +918,23 @@ def _extract_date_from_title(text: str, default_date: str) -> str:
 
 def _parse_quote_blocks_utf16(msg) -> List[Dict]:
     """
-    Splits a Telegram message into ordered quote-blocks:
-      Each block has: title, video_url, pdf_url
-    Uses UTF-16 byte offsets so Sinhala + custom emojis never break alignment.
+    Unified Mixed-Format Parser (UTF-16 exact offset order):
+      1. Handles Quoted Title Blocks (Blockquote / DAY XX header -> VIDEO: WATCH NOW -> PDF/TUTE: ACCESS/PDF)
+      2. Handles Hyperlinked Title Lines (entire Sinhala/English title is a YouTube link, optional PDF link right after)
+      3. Handles messages containing BOTH formats together, preserving exact top-to-bottom order!
     """
     text = msg.message or ""
     utf16 = text.encode("utf-16-le")
     total_units = len(utf16) // 2
 
-    # Collect all URL entities with their exact UTF-16 offset
+    def _clean_t(s: str) -> str:
+        s = re.sub(r"\s+", " ", s or "").strip()
+        s = re.sub(r"@\w[\w\-]*", "", s)
+        s = s.lstrip("“”\"'👉📌🔴🟢🔵🟣✨✅☑️▶️➡️•- \t\r\n")
+        s = s.rstrip("“”\"'✨🔥⬇️📥 \t\r\n").strip()
+        return s
+
+    # Collect all URL entities sorted by UTF-16 offset
     url_entities = []
     for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
         if isinstance(ent, MessageEntityTextUrl) and getattr(ent, "url", None):
@@ -940,43 +948,64 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
                 "url": ent.url.strip(),
             })
 
-    # Find blockquote boundaries or DAY XX header lines
-    headers = []
+    # 1. Detect Quote-Block headers (Blockquote entities)
+    quote_headers = []
     for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
-        cls_name = type(ent).__name__
-        if "Blockquote" in cls_name:
+        if "Blockquote" in type(ent).__name__:
             s = ent.offset * 2
             e = (ent.offset + ent.length) * 2
-            raw_title = utf16[s:e].decode("utf-16-le", errors="ignore").strip()
-            raw_title = re.sub(r"\s+", " ", raw_title)
-            if raw_title and ("DAY" in raw_title.upper() or "|" in raw_title or len(raw_title) >= 4):
-                headers.append({"offset": ent.offset, "end": ent.offset + ent.length, "title": raw_title})
+            raw_title = _clean_t(utf16[s:e].decode("utf-16-le", errors="ignore"))
+            if raw_title and len(raw_title) >= 4:
+                quote_headers.append({
+                    "kind": "quote",
+                    "offset": ent.offset,
+                    "end": ent.offset + ent.length,
+                    "title": raw_title,
+                })
 
-    # Fallback if no Blockquote entity is present: detect lines with DAY XX / quoted text
-    if not headers:
+    # 2. Detect Hyperlinked-Title video items (outside of quote headers, label is a real title, not "WATCH NOW"/"VIDEO")
+    generic_btn_labels = {"watch now", "watch", "video", "link", "click here", "pdf", "access", "tute", "tute pdf", "download"}
+    inline_items = []
+    for u in url_entities:
+        u_low = u["url"].lower()
+        lbl_clean = _clean_t(u["label"])
+        lbl_low = lbl_clean.lower()
+        is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
+        inside_quote = any(qh["offset"] <= u["offset"] < qh["end"] for qh in quote_headers)
+        if is_yt and not inside_quote and lbl_clean and lbl_low not in generic_btn_labels and len(lbl_clean) >= 5:
+            inline_items.append({
+                "kind": "inline",
+                "offset": u["offset"],
+                "end": u["end"],
+                "title": lbl_clean,
+                "video_url": u["url"],
+            })
+
+    # Combine quote headers + inline hyperlinked titles in exact top-to-bottom order
+    anchors = sorted(quote_headers + inline_items, key=lambda x: x["offset"])
+
+    # Fallback if neither Blockquote nor inline YouTube title was found: DAY XX plain-text header lines
+    if not anchors:
         cur_u16 = 0
         for line in text.splitlines(keepends=True):
             line_units = len(line.encode("utf-16-le")) // 2
-            clean = line.strip()
+            clean = _clean_t(line)
             upper = clean.upper()
-            is_video_pdf_line = (
-                upper.startswith("VIDEO") or upper.startswith("PDF")
-                or "WATCH NOW" in upper or upper.startswith("ACCESS")
-            )
-            if clean and not is_video_pdf_line and (
-                re.search(r"DAY\s*\d+", upper) or ("|" in clean and ("26R" in upper or "27R" in upper or "26T" in upper or "27T" in upper))
-            ):
-                headers.append({"offset": cur_u16, "end": cur_u16 + line_units, "title": clean})
+            is_vid_pdf = upper.startswith("VIDEO") or upper.startswith("PDF") or upper.startswith("TUTE") or "WATCH NOW" in upper
+            if clean and not is_vid_pdf and (re.search(r"DAY\s*\d+", upper) or "|" in clean):
+                anchors.append({"kind": "quote", "offset": cur_u16, "end": cur_u16 + line_units, "title": clean})
             cur_u16 += line_units
 
     blocks: List[Dict] = []
-    for i, h in enumerate(headers):
-        next_offset = headers[i + 1]["offset"] if i + 1 < len(headers) else total_units
-        block_links = [u for u in url_entities if h["offset"] <= u["offset"] < next_offset]
+    for i, a in enumerate(anchors):
+        next_offset = anchors[i + 1]["offset"] if i + 1 < len(anchors) else total_units
+        block_links = [u for u in url_entities if a["offset"] <= u["offset"] < next_offset]
 
-        video_url = ""
+        video_url = a.get("video_url", "")
         pdf_url = ""
         for bl in block_links:
+            if bl["url"] == video_url:
+                continue
             lbl_up = bl["label"].upper()
             u_low = bl["url"].lower()
             is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
@@ -987,11 +1016,9 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
                 if not pdf_url:
                     pdf_url = bl["url"]
 
-        title_clean = h["title"].lstrip("“”\"'👉📌🔴🟢🔵🟣✨ \t\r\n")
-        title_clean = title_clean.rstrip("“”\"' \t\r\n").strip()
-        if title_clean and (video_url or pdf_url):
+        if a["title"] and (video_url or pdf_url):
             blocks.append({
-                "title": title_clean,
+                "title": a["title"],
                 "video_url": video_url,
                 "pdf_url": pdf_url,
             })

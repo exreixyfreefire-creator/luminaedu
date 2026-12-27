@@ -835,7 +835,7 @@ window.LuminaAdmin = (() => {
     const year = document.getElementById("rec-year")?.value || "2026";
     const category = document.getElementById("rec-category")?.value || "revision";
     const teacherId = document.getElementById("rec-teacher")?.value || "";
-    const fallbackLessonId = document.getElementById("rec-lesson")?.value || "";
+    const fallbackLessonId = ""; // Purple Box auto-detects exact syllabus lesson from each title (never forces selected unit!)
     const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
     const link = (document.getElementById("smart-quote-link-input")?.value || "").trim();
     const logEl = document.getElementById("smart-quote-log");
