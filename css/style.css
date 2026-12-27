@@ -895,3 +895,102 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   from { opacity: 0; transform: translate(-50%, -12px) scale(0.95); }
   to { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
+
+
+/* v2.8: Recording Card YouTube Preview Thumbnail + Lesson Tutes List */
+.rec-card-layout {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+.rec-card-body {
+  flex: 1;
+  min-width: 0;
+}
+.yt-thumb-preview {
+  position: relative;
+  width: 176px;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0b1120;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+.yt-thumb-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.25s ease;
+}
+.yt-thumb-preview:hover img {
+  transform: scale(1.06);
+}
+.yt-thumb-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.28);
+}
+.yt-thumb-play i {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 59, 48, 0.92);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  padding-left: 2px;
+  box-shadow: 0 4px 14px rgba(255, 59, 48, 0.5);
+}
+@media (max-width: 600px) {
+  .rec-card-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .yt-thumb-preview {
+    width: 100%;
+  }
+}
+
+.tute-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.tute-list-info {
+  flex: 1;
+  min-width: 0;
+}
+.tute-list-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  word-break: break-word;
+}
+.tute-list-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .tute-list-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tute-list-actions {
+    justify-content: flex-end;
+  }
+}

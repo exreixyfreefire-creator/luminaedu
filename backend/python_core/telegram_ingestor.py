@@ -25,7 +25,8 @@ from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from telethon.tl.types import MessageEntityTextUrl, DocumentAttributeFilename
+from telethon.tl.types import MessageEntityTextUrl, DocumentAttributeFilename, InputMessagesFilterDocument
+from telethon.tl.functions.messages import ImportChatInviteRequest, CheckChatInviteRequest
 
 TELEGRAM_API_ID = int(os.getenv("TELEGRAM_API_ID", "0"))
 TELEGRAM_API_HASH = os.getenv("TELEGRAM_API_HASH", "")
@@ -430,3 +431,154 @@ async def ingest_telegram_message(
             "uploaded_files": uploaded_files,
             "elapsed_sec": round(time.perf_counter() - t0, 2),
         }
+
+
+TG_GROUP_RE = re.compile(r"https?://t\.me/(?:\+|joinchat/)([A-Za-z0-9_-]+)|https?://t\.me/([A-Za-z0-9_]+)/?$")
+
+
+def clean_display_tute_name(raw_name: str, fallback: str) -> str:
+    """Returns a clean human-readable PDF tute title without @channel handles."""
+    name = raw_name or fallback
+    name = re.sub(r"@\w[\w\-]*", "", name)
+    name = re.sub(r"©\s*[\w\-]+", "", name)
+    name = re.sub(r"\.pdf$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"[_]+", " ", name)
+    name = re.sub(r"\s{2,}", " ", name).strip(" -_.")
+    return name or fallback
+
+
+async def resolve_group_entity(client: TelegramClient, url: str):
+    """Resolves a public @username group/channel or private +invite link."""
+    m = TG_GROUP_RE.search((url or "").strip())
+    if not m:
+        return None
+    invite_hash, username = m.groups()
+    if username:
+        return await client.get_entity(username)
+    if invite_hash:
+        try:
+            chk = await client(CheckChatInviteRequest(invite_hash))
+            if hasattr(chk, "chat") and chk.chat:
+                return chk.chat
+        except Exception:
+            pass
+        try:
+            res = await client(ImportChatInviteRequest(invite_hash))
+            if hasattr(res, "chats") and res.chats:
+                return res.chats[0]
+        except Exception:
+            # Already a participant — fall back to get_entity
+            return await client.get_entity(url)
+    return None
+
+
+async def ingest_whole_tutes_from_telegram(
+    tute_link: str,
+    year: str,
+    category: str,
+    teacher_id: str,
+    lesson_id: str,
+    max_files: int = 80,
+) -> Dict:
+    """
+    Fetches ALL PDF tutes from a Telegram group/channel link, Telegram message/album link,
+    or direct PDF URL in parallel, sanitizes them via C++, and uploads them to Lumina R2 CDN.
+    """
+    t0 = time.perf_counter()
+    link = (tute_link or "").strip()
+    if not link:
+        raise ValueError("Please provide a Telegram group/message link or PDF URL.")
+
+    # Direct PDF URL shortcut
+    if "t.me/" not in link.lower():
+        raw_name = link.split("/")[-1].split("?")[0] or "Unit_Tute.pdf"
+        return {
+            "tutes": [{
+                "id": f"tute_{int(time.time() * 1000)}",
+                "name": clean_display_tute_name(raw_name, "Unit Tute"),
+                "url": link,
+                "date": time.strftime("%Y-%m-%d"),
+            }],
+            "count": 1,
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+        }
+
+    client = await get_telegram_client()
+    doc_entries: List[Tuple[str, object]] = []
+
+    msg_parsed = parse_telegram_link(link)
+    if msg_parsed:
+        peer, msg_id = msg_parsed
+        root_msg = await client.get_messages(peer, ids=msg_id)
+        if not root_msg:
+            raise ValueError("Telegram message not found or inaccessible.")
+        # Check if the message itself is a document/album
+        album = await fetch_album_documents(client, peer, msg_id)
+        doc_entries.extend(album)
+        # Also follow any embedded t.me links inside the post
+        for _, sub_url in extract_embedded_links(root_msg):
+            sub_p = parse_telegram_link(sub_url)
+            if sub_p:
+                sub_album = await fetch_album_documents(client, sub_p[0], sub_p[1])
+                doc_entries.extend(sub_album)
+    else:
+        entity = await resolve_group_entity(client, link)
+        if not entity:
+            raise ValueError("Could not resolve Telegram group/channel link.")
+        async for m in client.iter_messages(entity, filter=InputMessagesFilterDocument, limit=max_files):
+            if not m or not m.document:
+                continue
+            fname = ""
+            for attr in m.document.attributes:
+                if isinstance(attr, DocumentAttributeFilename):
+                    fname = attr.file_name
+            mime = getattr(m.document, "mime_type", "") or ""
+            if fname.lower().endswith(".pdf") or "pdf" in mime.lower():
+                doc_entries.append((fname or f"Tute_{m.id}.pdf", m))
+        # Reverse so oldest (Tute 01) appears first, newest at the bottom!
+        doc_entries.reverse()
+
+    if not doc_entries:
+        raise ValueError("No PDF tutes found at that Telegram link.")
+
+    # Deduplicate by message ID while preserving order
+    seen_ids = set()
+    unique_docs = []
+    for fname, m in doc_entries:
+        if m.id not in seen_ids:
+            seen_ids.add(m.id)
+            unique_docs.append((fname, m))
+
+    base_tmp = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    sem = asyncio.Semaphore(8)
+    prefix = f"{year}/{category}/{teacher_id}/{lesson_id}/whole_tutes"
+
+    with tempfile.TemporaryDirectory(prefix="lumina_tutes_", dir=base_tmp) as tmpdir:
+        tmp = Path(tmpdir)
+
+        async def handle_one_tute(idx: int, fname: str, doc_msg) -> Dict:
+            display_name = clean_display_tute_name(fname, f"Unit Tute {idx + 1:02d}")
+            _, cdn_url = await process_single_pdf(
+                client=client,
+                sem=sem,
+                doc_msg=doc_msg,
+                fname=fname,
+                fallback_title=f"{lesson_id}_tute_{idx + 1}",
+                tmp=tmp,
+                object_key_prefix=prefix,
+                med=f"t{idx}",
+            )
+            return {
+                "id": f"tute_{doc_msg.id}_{idx}",
+                "name": display_name,
+                "url": cdn_url,
+                "date": time.strftime("%Y-%m-%d"),
+            }
+
+        tutes = list(await asyncio.gather(*(handle_one_tute(i, fn, m) for i, (fn, m) in enumerate(unique_docs))))
+
+    return {
+        "tutes": tutes,
+        "count": len(tutes),
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+    }

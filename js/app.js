@@ -33,6 +33,7 @@ window.LuminaApp = (() => {
   let navState = { year: null, category: null, teacherId: null, lessonId: null };
   let activeView = "home";
   let liveResources = { ...window.LuminaSyllabus.sampleResources };
+  let liveLessonTutes = {};
 
   function normalizePaperSection(sec) {
     const raw = String(sec.label || "").toLowerCase();
@@ -357,11 +358,29 @@ window.LuminaApp = (() => {
 
     const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === navState.teacherId);
 
+    const getItemTimestamp = (item, fallbackIdx) => {
+      if (item && typeof item.createdAt === "number") return item.createdAt;
+      const m = String(item?.id || "").match(/(\d{10,13})/);
+      if (m) return Number(m[1].length === 10 ? Number(m[1]) * 1000 : m[1]);
+      return fallbackIdx;
+    };
+
+    const sortChronological = (arr) => arr
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => getItemTimestamp(a.item, a.idx) - getItemTimestamp(b.item, b.idx))
+      .map((x) => x.item);
+
+    const extractYouTubeId = (url) => {
+      if (!url) return null;
+      const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/|v\/))([a-zA-Z0-9_-]{11})/);
+      return m ? m[1] : null;
+    };
+
     // LEVEL 4A: Papers View
     if (navState.category === "papers") {
       const key = `${navState.year}_papers_${teacher.id}`;
       const rawPapers = liveResources[key] || [];
-      const papers = Array.isArray(rawPapers) ? rawPapers : Object.values(rawPapers);
+      const papers = sortChronological(Array.isArray(rawPapers) ? rawPapers : Object.values(rawPapers));
 
       if (!papers.length) {
         stage.innerHTML = `
@@ -448,26 +467,58 @@ window.LuminaApp = (() => {
 
     const lessonKey = `${navState.year}_${navState.category}_${teacher.id}_${navState.lessonId}`;
     const rawItems = liveResources[lessonKey] || [];
-    const items = (Array.isArray(rawItems) ? rawItems : Object.values(rawItems))
-      .slice()
-      .sort((a, b) => (b.wholeUnitTute ? 1 : 0) - (a.wholeUnitTute ? 1 : 0));
+    const items = sortChronological(Array.isArray(rawItems) ? rawItems : Object.values(rawItems));
+    const rawLessonTutes = liveLessonTutes[lessonKey] || [];
+    const sharedTutes = Array.isArray(rawLessonTutes) ? rawLessonTutes : Object.values(rawLessonTutes);
+
+    const buildTuteListForItem = (item) => {
+      const list = [];
+      const seen = new Set();
+      sharedTutes.forEach((t) => {
+        if (t && t.url && !seen.has(t.url)) {
+          list.push(t);
+          seen.add(t.url);
+        }
+      });
+      if (item.pdfUrl && !seen.has(item.pdfUrl)) {
+        list.push({ id: item.id + "_pdf", name: `${item.title} — Tute`, url: item.pdfUrl, date: item.date || "" });
+        seen.add(item.pdfUrl);
+      }
+      return list;
+    };
 
     stage.innerHTML = items.length
-      ? items.map((item) => `
-          <div class="paper-card" ${item.wholeUnitTute ? 'style="border-color:rgba(100,210,255,0.45);"' : ""}>
-            <div class="paper-card-header">
-              <div>
-                <h3>${item.title}</h3>
-                <span class="muted">${item.date || ""}</span>
+      ? items.map((item, idx) => {
+          const ytId = extractYouTubeId(item.videoUrl);
+          const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : "";
+          const tutesForCard = buildTuteListForItem(item);
+          const tuteBtnLabel = tutesForCard.length > 1
+            ? `View / Download Tutes (${tutesForCard.length})`
+            : "View / Download Tute";
+
+          return `
+            <div class="paper-card rec-card-layout">
+              ${thumbUrl ? `
+                <div class="yt-thumb-preview" data-open-video="${item.videoUrl}" data-res-title="${item.title}" title="Watch ${item.title}">
+                  <img src="${thumbUrl}" alt="${item.title}" loading="lazy" />
+                  <div class="yt-thumb-play"><i class="fa-solid fa-play"></i></div>
+                </div>
+              ` : ""}
+              <div class="rec-card-body">
+                <div class="paper-card-header" style="margin-bottom:8px;">
+                  <div>
+                    <h3>${item.title}</h3>
+                    <span class="muted">${item.date || ""}</span>
+                  </div>
+                </div>
+                <div class="medium-btn-group">
+                  ${item.videoUrl ? `<button class="resource-btn video" data-open-video="${item.videoUrl}" data-res-title="${item.title}"><i class="fa-solid fa-play"></i> Watch Recording</button>` : ""}
+                  ${tutesForCard.length ? `<button class="resource-btn" data-open-tutes-idx="${idx}"><i class="fa-solid fa-file-pdf"></i> ${tuteBtnLabel}</button>` : ""}
+                </div>
               </div>
-              ${item.wholeUnitTute ? '<span class="paper-tag"><i class="fa-solid fa-book"></i> Whole Unit Tute</span>' : ""}
             </div>
-            <div class="medium-btn-group">
-              ${item.videoUrl ? `<button class="resource-btn video" data-open-video="${item.videoUrl}" data-res-title="${item.title}"><i class="fa-solid fa-play"></i> Watch Recording</button>` : ""}
-              ${item.pdfUrl ? `<button class="resource-btn" data-open-pdf="${item.pdfUrl}" data-res-title="${item.title}"><i class="fa-solid fa-file-pdf"></i> View / Download Tute</button>` : ""}
-            </div>
-          </div>
-        `).join("")
+          `;
+        }).join("")
       : `
         <div class="glass-card" style="text-align:center;padding:36px 20px;">
           <i class="fa-solid fa-video" style="font-size:2rem;color:var(--accent);margin-bottom:10px;"></i>
@@ -475,7 +526,75 @@ window.LuminaApp = (() => {
           <p class="muted">Recordings and tutes for this lesson will appear here once published from Admin.</p>
         </div>
       `;
+
+    stage.querySelectorAll("[data-open-tutes-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = items[Number(btn.dataset.openTutesIdx)];
+        if (!item) return;
+        openLessonTutesModal(item.title, buildTuteListForItem(item));
+      });
+    });
+
     bindResourceTriggers(stage);
+  }
+
+  async function downloadTuteDirect(url, name) {
+    const safeName = (name || "Lumina_Tute").replace(/[^a-zA-Z0-9 _.-]/g, "").trim() + ".pdf";
+    window.LuminaToast?.(`Downloading ${safeName}...`);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Fetch blocked");
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+    } catch {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  function openLessonTutesModal(lessonTitle, tutes) {
+    const modal = document.getElementById("lesson-tutes-modal");
+    const listEl = document.getElementById("lt-tutes-list");
+    const titleEl = document.getElementById("lt-modal-title");
+    if (!modal || !listEl) return;
+
+    if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-book"></i> ${lessonTitle || "Lesson Tutes"}`;
+    listEl.innerHTML = tutes.map((t, i) => `
+      <div class="tute-list-row">
+        <div class="tute-list-info">
+          <div class="tute-list-name"><i class="fa-solid fa-file-pdf" style="color:#ff453a;margin-right:6px;"></i>${t.name || `Unit Tute ${i + 1}`}</div>
+          ${t.date ? `<div class="muted" style="font-size:0.74rem;margin-top:2px;">${t.date}</div>` : ""}
+        </div>
+        <div class="tute-list-actions">
+          <button type="button" class="btn-primary sm" data-lt-view="${i}"><i class="fa-solid fa-eye"></i> View</button>
+          <button type="button" class="btn-glass sm" data-lt-dl="${i}"><i class="fa-solid fa-download"></i> Download</button>
+        </div>
+      </div>
+    `).join("");
+
+    listEl.querySelectorAll("[data-lt-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = tutes[Number(btn.dataset.ltView)];
+        if (!t) return;
+        modal.classList.add("hidden");
+        window.LuminaPDFViewer.open(t.url, t.name || "Lumina Tute");
+      });
+    });
+
+    listEl.querySelectorAll("[data-lt-dl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const t = tutes[Number(btn.dataset.ltDl)];
+        if (t) downloadTuteDirect(t.url, t.name);
+      });
+    });
+
+    modal.classList.remove("hidden");
   }
 
   function bindResourceTriggers(root) {
@@ -647,6 +766,9 @@ window.LuminaApp = (() => {
     });
 
     document.getElementById("open-info-btn")?.addEventListener("click", openTrilingualInfoBox);
+    document.getElementById("close-lesson-tutes-modal")?.addEventListener("click", () => {
+      document.getElementById("lesson-tutes-modal")?.classList.add("hidden");
+    });
     document.getElementById("close-info-modal")?.addEventListener("click", () => {
       document.getElementById("trilingual-info-modal").classList.add("hidden");
     });
@@ -882,6 +1004,10 @@ window.LuminaApp = (() => {
         window.LuminaFirebase.db.ref("resources").on("value", (snap) => {
           const val = snap.val();
           liveResources = { ...window.LuminaSyllabus.sampleResources, ...(val || {}) };
+          renderClassesStage();
+        });
+        window.LuminaFirebase.db.ref("lessonTutes").on("value", (snap) => {
+          liveLessonTutes = snap.val() || {};
           renderClassesStage();
         });
         window.LuminaFirebase.db.ref("config").on("value", (snap) => {

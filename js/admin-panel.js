@@ -50,6 +50,7 @@ window.LuminaAdmin = (() => {
     } catch {}
       renderLoggedInUsers();
       refreshDiscussionPapersDropdown();
+    populateManageDropdowns();
       return;
     }
     document.getElementById("admin-lock-error")?.classList.add("hidden");
@@ -118,6 +119,7 @@ window.LuminaAdmin = (() => {
         document.getElementById(`admin-tab-${tabId}`)?.classList.add("active");
         if (tabId === "users") renderLoggedInUsers();
         if (tabId === "discussions") refreshDiscussionPapersDropdown();
+        if (tabId === "manage") renderManageList();
       });
     });
   }
@@ -224,11 +226,204 @@ window.LuminaAdmin = (() => {
     window.LuminaToast?.(`Discussion YouTube link(s) added to ${target.title}!`);
   }
 
+  function populateManageDropdowns() {
+    const teacherSel = document.getElementById("mgr-teacher");
+    const yearSel = document.getElementById("mgr-year");
+    const catSel = document.getElementById("mgr-category");
+    const lessonSel = document.getElementById("mgr-lesson");
+    const lessonWrap = document.getElementById("mgr-lesson-wrap");
+    if (!teacherSel || !catSel || !lessonSel) return;
+
+    teacherSel.innerHTML = window.LuminaSyllabus.teachers
+      .map((t) => `<option value="${t.id}">${t.name}</option>`)
+      .join("");
+
+    const syncLessons = () => {
+      const isPapers = catSel.value === "papers";
+      lessonWrap?.classList.toggle("hidden", isPapers);
+      const t = window.LuminaSyllabus.teachers.find((x) => x.id === teacherSel.value);
+      const lessons = t ? window.LuminaApp.getSyllabusForSubject(t.subjectId) : [];
+      lessonSel.innerHTML = lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
+      renderManageList();
+    };
+
+    yearSel?.addEventListener("change", renderManageList);
+    catSel.addEventListener("change", syncLessons);
+    teacherSel.addEventListener("change", syncLessons);
+    lessonSel.addEventListener("change", renderManageList);
+    syncLessons();
+  }
+
+  function getManageResourceKey() {
+    const year = document.getElementById("mgr-year")?.value || "2027";
+    const cat = document.getElementById("mgr-category")?.value || "papers";
+    const teacherId = document.getElementById("mgr-teacher")?.value || "";
+    const lessonId = document.getElementById("mgr-lesson")?.value || "";
+    return cat === "papers"
+      ? `${year}_papers_${teacherId}`
+      : `${year}_${cat}_${teacherId}_${lessonId}`;
+  }
+
+  async function renderManageList() {
+    const listEl = document.getElementById("mgr-items-list");
+    const tutesSec = document.getElementById("mgr-tutes-section");
+    const tutesEl = document.getElementById("mgr-tutes-list");
+    if (!listEl) return;
+
+    const cat = document.getElementById("mgr-category")?.value || "papers";
+    const key = getManageResourceKey();
+    listEl.innerHTML = `<div class="muted" style="font-size:0.85rem;">Loading...</div>`;
+
+    let items = [];
+    let tutes = [];
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const snap = await window.LuminaFirebase.db.ref(`resources/${key}`).once("value").catch(() => null);
+      const raw = snap?.val();
+      items = Array.isArray(raw) ? raw : Object.values(raw || {});
+      if (cat !== "papers") {
+        const tSnap = await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).once("value").catch(() => null);
+        const rawT = tSnap?.val();
+        tutes = Array.isArray(rawT) ? rawT : Object.values(rawT || {});
+      }
+    }
+
+    if (!items.length) {
+      listEl.innerHTML = `<div class="muted" style="font-size:0.85rem;padding:12px 0;">No uploaded ${cat} found for this selection.</div>`;
+    } else {
+      listEl.innerHTML = items.map((item, idx) => `
+        <div class="tute-list-row" data-mgr-row="${idx}" style="flex-direction:column;align-items:stretch;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;font-size:0.92rem;">${idx + 1}. ${item.title || "Untitled"}</div>
+              <div class="muted" style="font-size:0.76rem;">${item.date || ""}${item.paperType ? ` • ${item.paperType}` : ""}${item.videoUrl ? " • Video" : ""}${item.pdfUrl ? " • PDF" : ""}</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-shrink:0;">
+              <button type="button" class="btn-glass sm" data-mgr-edit="${idx}"><i class="fa-solid fa-pen"></i> Edit</button>
+              <button type="button" class="btn-glass sm" style="color:#ff453a;border-color:rgba(255,69,58,0.4);" data-mgr-del="${idx}"><i class="fa-solid fa-trash"></i> Delete</button>
+            </div>
+          </div>
+          <div class="hidden" id="mgr-edit-form-${idx}" style="display:none;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.1);">
+            <div class="form-grid-2">
+              <div class="input-group"><label>Title</label><input type="text" id="mgr-ed-title-${idx}" value="${(item.title || "").replace(/"/g, "&quot;")}" /></div>
+              <div class="input-group"><label>Date</label><input type="text" id="mgr-ed-date-${idx}" value="${(item.date || "").replace(/"/g, "&quot;")}" /></div>
+            </div>
+            ${cat !== "papers" ? `
+              <div class="form-grid-2">
+                <div class="input-group"><label>YouTube Video URL</label><input type="url" id="mgr-ed-vid-${idx}" value="${(item.videoUrl || "").replace(/"/g, "&quot;")}" /></div>
+                <div class="input-group"><label>Individual PDF URL</label><input type="url" id="mgr-ed-pdf-${idx}" value="${(item.pdfUrl || "").replace(/"/g, "&quot;")}" /></div>
+              </div>
+            ` : `
+              <div class="input-group"><label>Paper Type</label><input type="text" id="mgr-ed-ptype-${idx}" value="${(item.paperType || "Full Paper").replace(/"/g, "&quot;")}" /></div>
+            `}
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn-primary sm" data-mgr-save="${idx}"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+              <button type="button" class="btn-glass sm" data-mgr-cancel="${idx}">Cancel</button>
+            </div>
+          </div>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll("[data-mgr-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const form = document.getElementById(`mgr-edit-form-${btn.dataset.mgrEdit}`);
+          if (form) {
+            const isOpen = form.style.display === "flex";
+            form.style.display = isOpen ? "none" : "flex";
+            form.classList.toggle("hidden", isOpen);
+          }
+        });
+      });
+      listEl.querySelectorAll("[data-mgr-cancel]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const form = document.getElementById(`mgr-edit-form-${btn.dataset.mgrCancel}`);
+          if (form) { form.style.display = "none"; form.classList.add("hidden"); }
+        });
+      });
+      listEl.querySelectorAll("[data-mgr-save]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const idx = Number(btn.dataset.mgrSave);
+          if (!items[idx]) return;
+          items[idx].title = document.getElementById(`mgr-ed-title-${idx}`)?.value.trim() || items[idx].title;
+          items[idx].date = document.getElementById(`mgr-ed-date-${idx}`)?.value.trim() || items[idx].date;
+          if (cat !== "papers") {
+            items[idx].videoUrl = document.getElementById(`mgr-ed-vid-${idx}`)?.value.trim() || "";
+            items[idx].pdfUrl = document.getElementById(`mgr-ed-pdf-${idx}`)?.value.trim() || "";
+          } else {
+            items[idx].paperType = document.getElementById(`mgr-ed-ptype-${idx}`)?.value.trim() || items[idx].paperType;
+          }
+          await window.LuminaFirebase.db.ref(`resources/${key}`).set(items);
+          window.LuminaToast?.("Updated cleanly!");
+          renderManageList();
+        });
+      });
+      listEl.querySelectorAll("[data-mgr-del]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const idx = Number(btn.dataset.mgrDel);
+          const target = items[idx];
+          if (!target) return;
+          if (!confirm(`Delete "${target.title}"? This cannot be undone.`)) return;
+          items.splice(idx, 1);
+          await window.LuminaFirebase.db.ref(`resources/${key}`).set(items);
+          window.LuminaToast?.(`Deleted "${target.title}".`);
+          renderManageList();
+        });
+      });
+    }
+
+    if (cat === "papers" || !tutesSec || !tutesEl) {
+      tutesSec?.classList.add("hidden");
+      return;
+    }
+    tutesSec.classList.remove("hidden");
+    if (!tutes.length) {
+      tutesEl.innerHTML = `<div class="muted" style="font-size:0.84rem;">No whole-lesson tutes linked yet.</div>`;
+      return;
+    }
+    tutesEl.innerHTML = tutes.map((t, idx) => `
+      <div class="tute-list-row">
+        <div class="tute-list-info">
+          <div class="tute-list-name">${idx + 1}. ${t.name || "Unit Tute"}</div>
+        </div>
+        <div class="tute-list-actions">
+          <button type="button" class="btn-glass sm" data-tute-rename="${idx}"><i class="fa-solid fa-pen"></i> Rename</button>
+          <button type="button" class="btn-glass sm" style="color:#ff453a;border-color:rgba(255,69,58,0.4);" data-tute-del="${idx}"><i class="fa-solid fa-trash"></i> Delete</button>
+        </div>
+      </div>
+    `).join("");
+
+    tutesEl.querySelectorAll("[data-tute-rename]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.dataset.tuteRename);
+        const newName = prompt("Enter new tute name:", tutes[idx]?.name || "");
+        if (!newName || !newName.trim()) return;
+        tutes[idx].name = newName.trim();
+        await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).set(tutes);
+        window.LuminaToast?.("Tute renamed!");
+        renderManageList();
+      });
+    });
+    tutesEl.querySelectorAll("[data-tute-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.dataset.tuteDel);
+        if (!confirm(`Remove tute "${tutes[idx]?.name}" from this lesson?`)) return;
+        tutes.splice(idx, 1);
+        await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).set(tutes);
+        window.LuminaToast?.("Tute removed!");
+        renderManageList();
+      });
+    });
+  }
+
   function bindActions() {
     document.getElementById("exit-admin-btn")?.addEventListener("click", lockAndExit);
     document.getElementById("run-ingest-btn")?.addEventListener("click", runSmartPaperIngest);
     document.getElementById("save-discussion-btn")?.addEventListener("click", savePaperDiscussionLinks);
     document.getElementById("save-recording-btn")?.addEventListener("click", publishClassicRecording);
+    document.getElementById("add-whole-tute-btn")?.addEventListener("click", () => {
+      document.getElementById("whole-tute-panel")?.classList.toggle("hidden");
+      document.getElementById("whole-tute-link-input")?.focus();
+    });
+    document.getElementById("apply-whole-tute-btn")?.addEventListener("click", addWholeTuteAttachment);
     document.getElementById("admin-syl-subject")?.addEventListener("change", renderLessonEditor);
     document.getElementById("admin-add-lesson-btn")?.addEventListener("click", addNewLesson);
     document.getElementById("refresh-users-btn")?.addEventListener("click", renderLoggedInUsers);
@@ -323,7 +518,6 @@ window.LuminaAdmin = (() => {
     const videoUrl = document.getElementById("rec-video-url").value.trim();
     let pdfUrl = document.getElementById("rec-pdf-url").value.trim();
     const pdfFile = document.getElementById("rec-pdf-file")?.files?.[0];
-    const wholeUnitTute = document.getElementById("rec-whole-tute").checked;
     const crossTheory = document.getElementById("rec-cross-theory").checked;
     const sendPush = document.getElementById("rec-send-push").checked;
 
@@ -347,7 +541,6 @@ window.LuminaAdmin = (() => {
         date: new Date().toISOString().slice(0, 10),
         videoUrl: videoUrl || "",
         pdfUrl: pdfUrl || "",
-        wholeUnitTute: !!wholeUnitTute,
         createdAt: Date.now()
       };
 
@@ -361,7 +554,7 @@ window.LuminaAdmin = (() => {
           const ref = window.LuminaFirebase.db.ref(`resources/${key}`);
           const snap = await ref.once("value");
           const arr = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
-          arr.unshift(entry);
+          arr.push(entry);
           await ref.set(arr);
         }
       }
@@ -375,7 +568,7 @@ window.LuminaAdmin = (() => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title: `${year} ${category.toUpperCase()} — ${teacher?.name || "Lumina"}`,
-            body: `New ${wholeUnitTute ? "Whole Unit Tute" : "Recording"}: ${title}`,
+            body: `New Recording: ${title}`,
             topic: "all_users"
           })
         }).catch(() => {});
@@ -385,7 +578,6 @@ window.LuminaAdmin = (() => {
       document.getElementById("rec-video-url").value = "";
       document.getElementById("rec-pdf-url").value = "";
       if (document.getElementById("rec-pdf-file")) document.getElementById("rec-pdf-file").value = "";
-      document.getElementById("rec-whole-tute").checked = false;
       document.getElementById("rec-cross-theory").checked = false;
 
       window.LuminaToast?.(
@@ -398,6 +590,89 @@ window.LuminaAdmin = (() => {
     } finally {
       btn.disabled = false;
       btn.innerHTML = `<i class="fa-solid fa-plus"></i> Publish Recording / Tute`;
+    }
+  }
+
+  async function addWholeTuteAttachment() {
+    const year = document.getElementById("rec-year").value;
+    const category = document.getElementById("rec-category").value;
+    const teacherId = document.getElementById("rec-teacher").value;
+    const lessonId = document.getElementById("rec-lesson").value;
+    const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
+    const link = (document.getElementById("whole-tute-link-input")?.value || "").trim();
+    const logEl = document.getElementById("whole-tute-log");
+    const btn = document.getElementById("apply-whole-tute-btn");
+
+    if (!link) {
+      window.LuminaToast?.("Paste a Telegram group/message link or PDF URL first.");
+      return;
+    }
+
+    const cfg = window.LuminaApp.getIntegrations();
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Fetching Tutes...`;
+    logEl.classList.remove("hidden");
+    const t0 = performance.now();
+    logEl.textContent = "⚡ Scanning Telegram group & uploading all tutes in parallel... 0.0s";
+    const timer = setInterval(() => {
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      logEl.textContent = `⚡ Scanning Telegram group & uploading all tutes in parallel... ${sec}s`;
+    }, 100);
+
+    try {
+      const res = await fetch(`${backendUrl}/api/v1/ingest/whole-tutes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tute_link: link,
+          year,
+          category,
+          teacher_id: teacherId,
+          lesson_id: lessonId,
+          cross_theory: crossTheory
+        })
+      });
+      const data = await res.json();
+      clearInterval(timer);
+      if (!res.ok) throw new Error(data.detail || "Failed to fetch tutes");
+
+      const tutes = data.tutes || [];
+      // Mirror to Firebase RTDB client-side as guaranteed sync backup
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && tutes.length) {
+        const keys = [`${year}_${category}_${teacherId}_${lessonId}`];
+        if (crossTheory && category === "revision") {
+          keys.push(`${year}_theory_${teacherId}_${lessonId}`);
+        }
+        for (const key of keys) {
+          const ref = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
+          const snap = await ref.once("value");
+          const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+          const seen = new Set(existing.map((x) => x && x.url));
+          tutes.forEach((t) => {
+            if (t && t.url && !seen.has(t.url)) {
+              existing.push(t);
+              seen.add(t.url);
+            }
+          });
+          await ref.set(existing);
+        }
+      }
+
+      const sec = ((performance.now() - t0) / 1000).toFixed(2);
+      logEl.textContent = `⚡ Done in ${sec}s! Linked ${tutes.length} tute(s) to ALL recordings in this lesson:
+` +
+        tutes.map((t, i) => `  ${i + 1}. ${t.name}`).join("\n");
+      document.getElementById("whole-tute-link-input").value = "";
+      window.LuminaToast?.(`Linked ${tutes.length} whole-lesson tute(s) cleanly!`);
+    } catch (err) {
+      clearInterval(timer);
+      logEl.textContent = `Error: ${err.message}`;
+      window.LuminaToast?.(`Whole tute upload failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson`;
     }
   }
 

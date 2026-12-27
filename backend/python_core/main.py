@@ -30,6 +30,7 @@ from fcm_notifier import (
 )
 from telegram_ingestor import (
     ingest_telegram_message,
+    ingest_whole_tutes_from_telegram,
     shutdown_clients,
     upload_to_r2,
     warmup_clients,
@@ -106,7 +107,8 @@ def _save_to_firebase_rtdb(req: IngestRequest, result: dict):
     clean_record = {k: v for k, v in result.items() if k not in ("uploaded_files", "elapsed_sec")}
     clean_record["id"] = f"res_{int(time.time())}"
     clean_record["date"] = time.strftime("%Y-%m-%d")
-    existing.insert(0, clean_record)
+    clean_record["createdAt"] = int(time.time() * 1000)
+    existing.append(clean_record)
     db.reference(path).set(existing)
 
 
@@ -225,3 +227,48 @@ def notify_broadcast(req: BroadcastRequest, background_tasks: BackgroundTasks):
         image=req.image,
     )
     return {"status": "ok", "sent": True}
+
+
+class WholeTutesRequest(BaseModel):
+    tute_link: str
+    year: str
+    category: str
+    teacher_id: str
+    lesson_id: str
+    cross_theory: bool = False
+
+
+def _save_whole_tutes_rtdb(req: WholeTutesRequest, tutes: list):
+    if not init_firebase_admin():
+        return
+    from firebase_admin import db
+    keys = [f"{req.year}_{req.category}_{req.teacher_id}_{req.lesson_id}"]
+    if req.cross_theory and req.category == "revision":
+        keys.append(f"{req.year}_theory_{req.teacher_id}_{req.lesson_id}")
+    for key in keys:
+        ref = db.reference(f"lessonTutes/{key}")
+        existing = ref.get() or []
+        if not isinstance(existing, list):
+            existing = list(existing.values())
+        seen_urls = {t.get("url") for t in existing if isinstance(t, dict)}
+        for t in tutes:
+            if t.get("url") not in seen_urls:
+                existing.append(t)
+                seen_urls.add(t.get("url"))
+        ref.set(existing)
+
+
+@app.post("/api/v1/ingest/whole-tutes")
+async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
+    try:
+        result = await ingest_whole_tutes_from_telegram(
+            tute_link=req.tute_link,
+            year=req.year,
+            category=req.category,
+            teacher_id=req.teacher_id,
+            lesson_id=req.lesson_id,
+        )
+        await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
