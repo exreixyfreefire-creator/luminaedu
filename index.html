@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=4.1" />
+  <link rel="stylesheet" href="./css/style.css?v=5.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -332,7 +332,14 @@
               </div>
 
               <div class="sticker-popover glass-card hidden" id="sticker-popover">
-                <div class="mention-popover-header">Stickers</div>
+                <div class="sticker-popover-top">
+                  <div class="sticker-tabs">
+                    <button type="button" class="sticker-tab active" data-sticker-tab="favorites"><i class="fa-solid fa-star"></i> Favorites</button>
+                    <button type="button" class="sticker-tab" data-sticker-tab="emoji"><i class="fa-regular fa-face-smile"></i> Emoji</button>
+                  </div>
+                  <button type="button" class="btn-primary sm" id="create-media-sticker-btn" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-plus"></i> Photo / Video</button>
+                  <input type="file" id="sticker-media-input" class="hidden" accept="image/*,video/*" />
+                </div>
                 <div class="sticker-grid" id="sticker-grid"></div>
               </div>
 
@@ -343,8 +350,8 @@
 
               <div class="chat-composer glass-surface" id="chat-composer">
                 <button class="icon-btn" id="chat-sticker-btn" title="Stickers"><i class="fa-regular fa-face-smile"></i></button>
-                <button class="icon-btn" id="chat-attach-btn" title="Attach Photo / Video / PDF"><i class="fa-solid fa-paperclip"></i></button>
-                <input type="file" id="chat-file-input" class="hidden" accept="image/*,video/*,application/pdf" />
+                <button class="icon-btn" id="chat-attach-btn" title="Attach Photos, Album, Video, Music or Files"><i class="fa-solid fa-paperclip"></i></button>
+                <input type="file" id="chat-file-input" class="hidden" multiple accept="*/*" />
                 <div class="composer-input-wrap">
                   <input type="text" id="chat-message-input" placeholder="Message... Type @ to mention" autocomplete="off" />
                 </div>
@@ -360,14 +367,17 @@
         </div>
       </section>
 
-      <!-- 3. STATUS / STORIES VIEW -->
+      <!-- 3. STATUS / STORIES VIEW (WhatsApp Updates Style) -->
       <section id="view-status" class="app-view">
-        <div class="view-container">
-          <div class="section-header-row">
-            <h2>Status Updates</h2>
-            <button class="btn-primary" id="add-status-btn"><i class="fa-solid fa-plus"></i> New Status</button>
+        <div class="view-container wa-updates-container">
+          <div class="wa-updates-header">
+            <h1 class="wa-updates-title">Updates</h1>
+            <button class="icon-btn" id="add-status-btn" title="New Status"><i class="fa-solid fa-plus"></i></button>
           </div>
-          <div class="status-grid" id="status-list-container"></div>
+          <div class="wa-section-label">Status</div>
+          <div id="wa-my-status-row" class="wa-status-list-block"></div>
+          <div class="wa-section-sublabel" id="wa-recent-label">Recent updates</div>
+          <div class="wa-status-list" id="status-list-container"></div>
         </div>
       </section>
 
@@ -1008,28 +1018,37 @@
     </div>
   </div>
 
-  <!-- STATUS VIEWER MODAL -->
-  <div id="status-viewer-modal" class="modal-backdrop hidden">
-    <div class="glass-card auth-card">
-      <div class="modal-header">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img id="sv-dp" src="" style="width:38px;height:38px;border-radius:50%;object-fit:cover;" />
-          <div>
-            <strong id="sv-name"></strong>
-            <div class="muted" id="sv-time" style="font-size:0.75rem;"></div>
-          </div>
+  <!-- FULLSCREEN WHATSAPP STATUS VIEWER MODAL -->
+  <div id="status-viewer-modal" class="wa-status-viewer hidden">
+    <div class="wa-sv-progress-bar" id="sv-progress-bars"></div>
+    <div class="wa-sv-topbar">
+      <button type="button" class="wa-sv-back" id="close-status-viewer" aria-label="Close"><i class="fa-solid fa-chevron-left"></i></button>
+      <img id="sv-dp" src="./assets/lumina-logo.png" class="wa-sv-avatar" alt="" />
+      <div class="wa-sv-user-meta">
+        <strong id="sv-name">User</strong>
+        <span id="sv-time">Just now</span>
+      </div>
+      <button type="button" class="wa-sv-del-btn hidden" id="sv-delete-btn" title="Delete Status"><i class="fa-solid fa-trash"></i></button>
+    </div>
+    <div class="wa-sv-stage" id="sv-stage">
+      <div class="wa-sv-tap-prev" id="sv-tap-prev"></div>
+      <div class="wa-sv-tap-next" id="sv-tap-next"></div>
+      <div id="sv-media-box" class="wa-sv-media-box"></div>
+      <div id="sv-caption" class="wa-sv-caption hidden"></div>
+    </div>
+    <div class="wa-sv-footer">
+      <div id="sv-views-trigger-wrap" class="wa-sv-views-trigger hidden">
+        <button type="button" class="wa-sv-views-btn" id="sv-views-toggle-btn">
+          <i class="fa-solid fa-eye"></i> <span id="sv-views-count">0</span> Views
+        </button>
+        <div id="sv-views-section" class="wa-sv-views-drawer hidden">
+          <div id="sv-views-list" class="sv-views-list"></div>
         </div>
-        <button class="icon-btn" id="close-status-viewer"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <div id="sv-media-box" class="sv-media-box"></div>
-      <p id="sv-caption" style="margin:10px 0;"></p>
-      <div id="sv-views-section" class="sv-views-section">
-        <div class="muted" style="font-size:0.78rem;font-weight:700;margin-bottom:6px;"><i class="fa-solid fa-eye"></i> Status Views (<span id="sv-views-count">0</span>)</div>
-        <div id="sv-views-list" class="sv-views-list"></div>
-      </div>
-      <div class="inline-action" style="margin-top:12px;">
-        <input type="text" id="sv-reply-input" placeholder="Reply to this status..." style="flex:1;background:rgba(255,255,255,0.08);border:1px solid var(--glass-border);border-radius:12px;padding:10px;color:var(--text-primary);" />
-        <button class="btn-primary sm" id="sv-reply-send"><i class="fa-solid fa-paper-plane"></i></button>
+      <div id="sv-reply-bar" class="wa-sv-reply-bar">
+        <input type="text" id="sv-reply-input" placeholder="Reply to status..." autocomplete="off" />
+        <button type="button" class="wa-sv-mic-btn" id="sv-reply-voice-btn" title="Hold or tap to record voice reply"><i class="fa-solid fa-microphone"></i></button>
+        <button type="button" class="wa-sv-send-btn" id="sv-reply-send" title="Send Reply"><i class="fa-solid fa-paper-plane"></i></button>
       </div>
     </div>
   </div>
@@ -1056,26 +1075,38 @@
         <h3><i class="fa-solid fa-users"></i> Channel / Group Info</h3>
         <button class="icon-btn" id="close-room-info-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
-      <div style="text-align:center;margin-bottom:14px;">
-        <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/lumina-logo.png" alt="Channel DP" style="width:84px;height:84px;margin:0 auto 10px;display:block;border-radius:50%;object-fit:cover;" />
+      <div style="position:relative;margin-bottom:14px;text-align:center;">
+        <img id="ri-cover" class="clickable-zoom" src="https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80" alt="Group Cover" style="width:100%;height:110px;object-fit:cover;border-radius:14px;display:block;border:1px solid var(--glass-border);" />
+        <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/lumina-logo.png" alt="Group DP" style="width:82px;height:82px;margin:-42px auto 8px;display:block;border-radius:50%;object-fit:cover;position:relative;z-index:2;border:3px solid var(--bg-base);" />
         <h3 id="ri-name" style="margin-bottom:4px;">Lumina Edu LK</h3>
         <p id="ri-desc" class="muted" style="font-size:0.86rem;"></p>
       </div>
       <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
-        <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Edit Channel / Group</h4>
+        <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Controls</h4>
         <div class="input-group" style="margin-bottom:8px;">
-          <label>Name</label>
-          <input type="text" id="ri-edit-name" placeholder="Channel or Group Name" />
+          <label>Group / Channel Name</label>
+          <input type="text" id="ri-edit-name" placeholder="Name" />
         </div>
         <div class="input-group" style="margin-bottom:8px;">
           <label>Description</label>
           <textarea id="ri-edit-desc" rows="2" placeholder="Add a description..."></textarea>
         </div>
-        <div class="input-group" style="margin-bottom:10px;">
-          <label>Change Profile Picture</label>
-          <input type="file" id="ri-edit-dp-file" accept="image/*" />
+        <div class="form-grid-2" style="margin-bottom:10px;">
+          <div class="input-group" style="margin-bottom:0;">
+            <label>Profile Picture</label>
+            <input type="file" id="ri-edit-dp-file" accept="image/*" />
+          </div>
+          <div class="input-group" style="margin-bottom:0;">
+            <label>Cover Photo</label>
+            <input type="file" id="ri-edit-cover-file" accept="image/*" />
+          </div>
         </div>
         <button class="btn-primary full-width" id="ri-save-btn"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+        <div id="ri-add-member-wrap" class="hidden" style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);">
+          <label style="font-size:0.8rem;font-weight:700;display:block;margin-bottom:6px;"><i class="fa-solid fa-user-plus"></i> Add Members to Group</label>
+          <input type="text" id="ri-add-member-search" placeholder="Search @username or name..." style="width:100%;margin-bottom:6px;" />
+          <div id="ri-add-member-results" style="display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;"></div>
+        </div>
       </div>
       <div style="margin-top:6px;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -1119,11 +1150,41 @@
     </div>
   </div>
 
-  <!-- FULLSCREEN MEDIA LIGHTBOX -->
-  <div id="media-lightbox" class="modal-backdrop hidden">
-    <button class="icon-btn modal-close-abs" id="close-media-lightbox" style="top:20px;right:20px;"><i class="fa-solid fa-xmark"></i></button>
-    <img id="lightbox-img" src="" alt="Zoomed Media" style="max-width:94vw;max-height:88vh;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.75);" />
+  <!-- PRE-SEND MEDIA / ALBUM CAPTION MODAL -->
+  <div id="media-caption-modal" class="modal-backdrop hidden" style="z-index:130;">
+    <div class="glass-card modal-card" style="max-width:460px;">
+      <div class="modal-header">
+        <h3 id="mc-title"><i class="fa-solid fa-photo-film"></i> Send Media</h3>
+        <button class="icon-btn" id="close-media-caption-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="mc-preview-grid" class="mc-preview-grid"></div>
+      <div class="input-group" style="margin-top:12px;margin-bottom:12px;">
+        <input type="text" id="mc-caption-input" placeholder="Add a caption..." autocomplete="off" />
+      </div>
+      <button type="button" class="btn-primary full-width" id="mc-send-btn"><i class="fa-solid fa-paper-plane"></i> Send Original Quality</button>
+    </div>
   </div>
+
+  <!-- FULLSCREEN MEDIA / ALBUM LIGHTBOX WITH TOP-RIGHT TOOLBAR -->
+  <div id="media-lightbox" class="modal-backdrop hidden" style="z-index:170;background:rgba(0,0,0,0.95);flex-direction:column;">
+    <div class="lightbox-topbar">
+      <span id="lightbox-counter" class="lightbox-counter hidden">1 / 1</span>
+      <div class="lightbox-toolbar">
+        <button type="button" class="lb-tool-btn hidden" id="lb-save-btn" title="Save Photo"><i class="fa-solid fa-download"></i> <span id="lb-save-label">Save Photo</span></button>
+        <button type="button" class="lb-tool-btn hidden" id="lb-save-all-btn" title="Save All Photos"><i class="fa-solid fa-images"></i> <span>Save All</span></button>
+        <button type="button" class="lb-tool-btn danger hidden" id="lb-del-me-btn" title="Delete for Me"><i class="fa-solid fa-trash-can"></i> <span>Delete for Me</span></button>
+        <button type="button" class="lb-tool-btn danger hidden" id="lb-del-all-btn" title="Delete for Everyone"><i class="fa-solid fa-trash"></i> <span>Delete for Everyone</span></button>
+        <button type="button" class="icon-btn" id="close-media-lightbox" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+    </div>
+    <button type="button" class="lb-nav-btn prev hidden" id="lb-prev-btn"><i class="fa-solid fa-chevron-left"></i></button>
+    <img id="lightbox-img" src="" alt="Zoomed Media" style="max-width:94vw;max-height:76vh;object-fit:contain;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.8);" />
+    <button type="button" class="lb-nav-btn next hidden" id="lb-next-btn"><i class="fa-solid fa-chevron-right"></i></button>
+    <div id="lightbox-caption" class="lightbox-caption hidden"></div>
+  </div>
+
+  <!-- LIVE INCOMING CHAT NOTIFICATION BANNER (Circular DP + Name + Message) -->
+  <div id="live-chat-notif-banner" class="live-chat-notif-banner hidden" role="alert"></div>
 
   <div id="toast-container" class="toast-container"></div>
 
@@ -1132,12 +1193,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=4.1"></script>
-  <script src="./js/syllabus-data.js?v=4.1"></script>
-  <script src="./js/pdf-viewer.js?v=4.1"></script>
-  <script src="./js/video-player.js?v=4.1"></script>
-  <script src="./js/chat-engine.js?v=4.1"></script>
-  <script src="./js/admin-panel.js?v=4.1"></script>
-  <script src="./js/app.js?v=4.1"></script>
+  <script src="./js/firebase-config.js?v=5.0"></script>
+  <script src="./js/syllabus-data.js?v=5.0"></script>
+  <script src="./js/pdf-viewer.js?v=5.0"></script>
+  <script src="./js/video-player.js?v=5.0"></script>
+  <script src="./js/chat-engine.js?v=5.0"></script>
+  <script src="./js/admin-panel.js?v=5.0"></script>
+  <script src="./js/app.js?v=5.0"></script>
 </body>
 </html>

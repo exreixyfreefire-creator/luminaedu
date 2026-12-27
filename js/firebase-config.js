@@ -434,7 +434,7 @@ window.LuminaFirebase = (() => {
         const reg = await navigator.serviceWorker.ready;
         const token = await messaging.getToken({ vapidKey: LUMINA_VAPID_KEY, serviceWorkerRegistration: reg });
         if (token && currentUser && db) {
-          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.replace(/[.#$\[\]]/g, "_")}`).set(true);
+          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.replace(/[.#$\[\]]/g, "_")}`).set({ token, ts: Date.now() });
         }
       } catch (e) {
         console.warn("FCM token fetch skipped:", e);

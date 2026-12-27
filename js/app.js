@@ -16,10 +16,140 @@ window.LuminaToast = (message) => {
   setTimeout(() => el.remove(), 3400);
 };
 
+window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", silent = false) => {
+  if (!url) return false;
+  const labelMap = {
+    image: "Image saved successfully",
+    video: "Video saved successfully",
+    album: "Album saved successfully",
+    music: "Music saved successfully",
+    audio: "Music saved successfully",
+    file: "File saved successfully"
+  };
+  const toastMsg = labelMap[(kind || "file").toLowerCase()] || "File saved successfully";
+  try {
+    let blob = null;
+    if (url.startsWith("data:") || url.startsWith("blob:")) {
+      const r = await fetch(url);
+      blob = await r.blob();
+    } else {
+      const r = await fetch(url, { mode: "cors" });
+      if (!r.ok) throw new Error("fetch_failed");
+      blob = await r.blob();
+    }
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename || "lumina_media";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    if (!silent) window.LuminaToast?.(toastMsg);
+    return true;
+  } catch {
+    // Direct fallback anchor without Google Drive
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "lumina_media";
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (!silent) window.LuminaToast?.(toastMsg);
+    return true;
+  }
+};
+
 window.LuminaLightbox = (() => {
-  function open(src) {
-    if (!src) return;
-    document.getElementById("lightbox-img").src = src;
+  let state = { items: [], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
+  let bound = false;
+
+  function bindControls() {
+    if (bound) return;
+    bound = true;
+    document.getElementById("lb-prev-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.items.length > 1) {
+        state.index = (state.index - 1 + state.items.length) % state.items.length;
+        render();
+      }
+    });
+    document.getElementById("lb-next-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.items.length > 1) {
+        state.index = (state.index + 1) % state.items.length;
+        render();
+      }
+    });
+    document.getElementById("lb-save-btn")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const cur = state.items[state.index];
+      if (!cur) return;
+      await window.LuminaDirectSave(cur.url, cur.name || `Lumina_Photo_${Date.now()}.jpg`, "image");
+    });
+    document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      for (let i = 0; i < state.items.length; i++) {
+        const it = state.items[i];
+        await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true);
+        await new Promise((r) => setTimeout(r, 220));
+      }
+      window.LuminaToast?.("Album saved successfully");
+    });
+    document.getElementById("lb-del-me-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cb = state.onDeleteMe;
+      close();
+      cb?.();
+    });
+    document.getElementById("lb-del-all-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const cb = state.onDeleteEveryone;
+      close();
+      cb?.();
+    });
+  }
+
+  function render() {
+    const cur = state.items[state.index];
+    if (!cur) return;
+    document.getElementById("lightbox-img").src = cur.url;
+    const isAlbum = state.items.length > 1;
+    const counter = document.getElementById("lightbox-counter");
+    if (counter) {
+      counter.textContent = `${state.index + 1} / ${state.items.length}`;
+      counter.classList.toggle("hidden", !isAlbum);
+    }
+    document.getElementById("lb-prev-btn")?.classList.toggle("hidden", !isAlbum);
+    document.getElementById("lb-next-btn")?.classList.toggle("hidden", !isAlbum);
+    document.getElementById("lb-save-btn")?.classList.remove("hidden");
+    document.getElementById("lb-save-all-btn")?.classList.toggle("hidden", !isAlbum);
+    document.getElementById("lb-del-me-btn")?.classList.toggle("hidden", !state.onDeleteMe);
+    document.getElementById("lb-del-all-btn")?.classList.toggle("hidden", !(state.canDeleteEveryone && state.onDeleteEveryone));
+    const capEl = document.getElementById("lightbox-caption");
+    if (capEl) {
+      capEl.textContent = state.caption || "";
+      capEl.classList.toggle("hidden", !state.caption);
+    }
+  }
+
+  function open(srcOrOpts) {
+    if (!srcOrOpts) return;
+    bindControls();
+    if (typeof srcOrOpts === "string") {
+      state = { items: [{ url: srcOrOpts, name: "Lumina_Photo.jpg" }], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
+    } else {
+      state = {
+        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Lumina_Photo.jpg" }],
+        index: Number(srcOrOpts.index) || 0,
+        caption: srcOrOpts.caption || "",
+        canDeleteEveryone: !!srcOrOpts.canDeleteEveryone,
+        onDeleteMe: srcOrOpts.onDeleteMe || null,
+        onDeleteEveryone: srcOrOpts.onDeleteEveryone || null
+      };
+    }
+    render();
     document.getElementById("media-lightbox").classList.remove("hidden");
   }
   function close() {

@@ -158,7 +158,12 @@ async def upload_media(
         base_tmp = None  # Use /tmp disk to avoid 64MB /dev/shm limit
         with tempfile.TemporaryDirectory(prefix="lumina_up_", dir=base_tmp) as tmpdir:
             dest = Path(tmpdir) / safe_name
-            dest.write_bytes(await file.read())
+            with open(dest, "wb") as out_f:
+                while True:
+                    chunk = await file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out_f.write(chunk)
             key = f"{folder.strip('/')}/{safe_name}"
             url = await asyncio.to_thread(
                 upload_to_r2, dest, key, file.content_type or "application/octet-stream"
