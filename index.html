@@ -37,19 +37,22 @@
     <div class="orb orb-3"></div>
   </div>
 
-  <!-- Auth Overlay (Existing Login vs New Account Sign-Up with Name, @username, Phone, Study Year + Google) -->
+  <!-- Auth Overlay (Google-Only Login & New Account Sign-Up — No Password Needed) -->
   <div id="auth-overlay" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="brand-hero compact">
         <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
         <h1>Lumina Edu LK</h1>
-        <p class="subtitle">Existing members can log in directly. New students can register with their details & Google.</p>
+        <p class="subtitle">Log in with your registered Google account, or create a new student account.</p>
       </div>
       <div class="auth-tabs">
-        <button class="auth-tab active" data-auth-mode="login">Log In</button>
-        <button class="auth-tab" data-auth-mode="signup">New Account</button>
+        <button type="button" class="auth-tab active" data-auth-mode="login">Log In</button>
+        <button type="button" class="auth-tab" data-auth-mode="signup">New Account</button>
       </div>
       <form id="auth-form" autocomplete="on">
+        <div id="login-hint-text" class="muted" style="text-align:center;font-size:0.86rem;margin:10px 0 14px;">
+          Select your registered Google account to continue.
+        </div>
         <div id="signup-fields" class="hidden">
           <div class="input-group">
             <label for="auth-name">Full Name</label>
@@ -75,24 +78,11 @@
             </div>
           </div>
         </div>
-        <div class="input-group">
-          <label for="auth-email">Email Address</label>
-          <input type="email" id="auth-email" required placeholder="student@example.com" />
-        </div>
-        <div class="input-group">
-          <label for="auth-password">Password</label>
-          <input type="password" id="auth-password" required placeholder="••••••••" minlength="6" />
-        </div>
-        <div id="auth-error" class="error-banner hidden"></div>
-        <button type="submit" id="auth-submit-btn" class="btn-primary full-width">Log In</button>
-      </form>
-      <div class="divider-text"><span>or</span></div>
-      <div class="auth-alt-actions">
-        <button type="button" id="google-signin-btn" class="btn-glass full-width">
+        <div id="auth-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
+        <button type="submit" id="google-signin-btn" class="btn-primary full-width" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;font-size:0.95rem;">
           <i class="fa-brands fa-google"></i> <span id="google-btn-label">Log In with Google</span>
         </button>
-        <button type="button" id="guest-signin-btn" class="btn-ghost full-width">Continue as Guest</button>
-      </div>
+      </form>
     </div>
   </div>
 

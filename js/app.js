@@ -169,10 +169,25 @@ window.LuminaApp = (() => {
     renderAccountSwitcher();
   }
 
+  function showSwitchSuccessPopup(profile) {
+    const label = profile?.username ? `@${profile.username}` : (profile?.name || profile?.email || "Account");
+    document.getElementById("lumina-switch-popup")?.remove();
+    const pop = document.createElement("div");
+    pop.id = "lumina-switch-popup";
+    pop.className = "switch-success-popup";
+    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Switched successfully (${label})</span>`;
+    document.body.appendChild(pop);
+    setTimeout(() => {
+      pop.classList.add("fade-out");
+      setTimeout(() => pop.remove(), 220);
+    }, 1000);
+  }
+
   function onAccountSwitched(profile) {
     applyProfileToUI(profile);
     window.LuminaChat?.resetForAccount?.(profile);
     renderClassesStage();
+    showSwitchSuccessPopup(profile);
   }
 
   function pushNavHistory() {
@@ -497,24 +512,33 @@ window.LuminaApp = (() => {
   function renderAccountSwitcher() {
     const box = document.getElementById("account-switcher-list");
     if (!box) return;
-    const saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
-    const activeEmail = window.LuminaFirebase.profile?.email || "";
+    const saved = window.LuminaFirebase.getSavedAccounts
+      ? window.LuminaFirebase.getSavedAccounts()
+      : JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
+    const activeEmail = (window.LuminaFirebase.profile?.email || "").toLowerCase();
+    const activeUid = window.LuminaFirebase.profile?.uid || "";
+
     if (!saved.length) {
       box.innerHTML = `<div class="muted" style="font-size:0.84rem;">Sign in with up to 3 accounts to switch between them quickly.</div>`;
       return;
     }
+
     box.innerHTML = saved.map((acc, idx) => {
-      const isCurrent = acc.email === activeEmail;
+      const isCurrent = (acc.uid && acc.uid === activeUid) || (acc.email && acc.email.toLowerCase() === activeEmail);
+      const handleStr = acc.username ? `@${acc.username} • ` : "";
       return `
-        <div class="account-switch-row">
+        <div class="account-switch-row" style="${isCurrent ? "border-color:rgba(10,132,255,0.45);background:rgba(10,132,255,0.08);" : ""}">
           <img src="${acc.dp || "./assets/lumina-logo.png"}" alt="" />
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.88rem;">${acc.name || "Lumina User"}</div>
-            <div class="muted" style="font-size:0.76rem;">${acc.email} ${acc.provider === "google" ? "• Google" : ""}</div>
+            <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${acc.name || "Lumina User"}</div>
+            <div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${handleStr}${acc.email || ""}</div>
           </div>
           ${isCurrent
             ? '<span class="paper-tag">Active</span>'
-            : `<button class="btn-glass sm" data-switch-idx="${idx}">Switch</button>`}
+            : `<div style="display:flex;gap:6px;flex-shrink:0;">
+                <button class="btn-primary sm" data-switch-idx="${idx}" style="padding:6px 12px;">Switch</button>
+                <button class="icon-btn sm" data-remove-acc="${acc.email || acc.uid}" title="Remove"><i class="fa-solid fa-xmark"></i></button>
+              </div>`}
         </div>
       `;
     }).join("");
@@ -523,6 +547,11 @@ window.LuminaApp = (() => {
       btn.addEventListener("click", () => {
         const acc = saved[Number(btn.dataset.switchIdx)];
         if (acc) window.LuminaFirebase.switchToAccount(acc);
+      });
+    });
+    box.querySelectorAll("[data-remove-acc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        window.LuminaFirebase.removeSavedAccount?.(btn.dataset.removeAcc);
       });
     });
   }
@@ -674,14 +703,8 @@ window.LuminaApp = (() => {
       }
     });
 
-    document.getElementById("add-switch-account-btn")?.addEventListener("click", async () => {
-      if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
-        const provider = new firebase.auth.GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: "select_account" });
-        window.LuminaFirebase.auth.signInWithPopup(provider).catch(async () => {
-          await window.LuminaFirebase.auth.signOut();
-        });
-      }
+    document.getElementById("add-switch-account-btn")?.addEventListener("click", () => {
+      window.LuminaFirebase.addAnotherAccount?.();
     });
 
     document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
@@ -764,61 +787,64 @@ window.LuminaApp = (() => {
 
   function bindAuthModal() {
     let mode = "login";
-    document.querySelectorAll("[data-auth-mode]").forEach((t) => {
-      t.addEventListener("click", () => {
-        mode = t.dataset.authMode;
-        document.querySelectorAll("[data-auth-mode]").forEach((x) => x.classList.remove("active"));
-        t.classList.add("active");
-        document.getElementById("signup-fields").classList.toggle("hidden", mode !== "signup");
-        document.getElementById("auth-submit-btn").textContent = mode === "signup" ? "Create Account" : "Log In";
+    document.querySelectorAll("[data-auth-mode]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll("[data-auth-mode]").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        mode = tab.dataset.authMode;
+        document.getElementById("signup-fields")?.classList.toggle("hidden", mode !== "signup");
+        document.getElementById("login-hint-text")?.classList.toggle("hidden", mode === "signup");
+        document.getElementById("auth-error")?.classList.add("hidden");
         const gLabel = document.getElementById("google-btn-label");
         if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
       });
     });
 
-    const capturePendingSignup = () => {
-      if (mode !== "signup") return;
-      const name = document.getElementById("auth-name").value.trim();
-      const username = document.getElementById("auth-username").value.trim().replace(/^@/, "");
-      const phone = document.getElementById("auth-phone").value.trim();
-      const batchYear = document.getElementById("auth-batch-year").value;
-      window.LuminaFirebase.setPendingSignupData({ name, username, phone, batchYear });
-    };
-
-    document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!window.LuminaFirebase.isLive) return;
-      const email = document.getElementById("auth-email").value.trim();
-      const pass = document.getElementById("auth-password").value;
+    const handleGoogleAuth = async (e) => {
+      if (e) e.preventDefault();
+      if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) return;
       const errBox = document.getElementById("auth-error");
-      errBox.classList.add("hidden");
-      try {
-        if (mode === "signup") {
-          capturePendingSignup();
-          const cred = await window.LuminaFirebase.auth.createUserWithEmailAndPassword(email, pass);
-          const name = document.getElementById("auth-name").value.trim();
-          if (name) await cred.user.updateProfile({ displayName: name });
-        } else {
-          await window.LuminaFirebase.auth.signInWithEmailAndPassword(email, pass);
-        }
-      } catch (err) {
-        errBox.textContent = err.message;
-        errBox.classList.remove("hidden");
-      }
-    });
+      errBox?.classList.add("hidden");
 
-    document.getElementById("google-signin-btn")?.addEventListener("click", () => {
-      if (!window.LuminaFirebase.isLive) return;
-      capturePendingSignup();
+      if (mode === "signup") {
+        const name = (document.getElementById("auth-name")?.value || "").trim();
+        const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "");
+        const phone = (document.getElementById("auth-phone")?.value || "").trim();
+        const batchYear = document.getElementById("auth-batch-year")?.value || "2027";
+        if (!name || !username || !phone) {
+          if (errBox) {
+            errBox.textContent = "Please fill in your Full Name, Username, and Phone Number before signing up with Google.";
+            errBox.classList.remove("hidden");
+          }
+          return;
+        }
+        window.LuminaFirebase.setPendingSignupData({ name, username, phone, batchYear });
+        window.LuminaFirebase.setAuthFlowMode("signup");
+      } else {
+        window.LuminaFirebase.setPendingSignupData(null);
+        window.LuminaFirebase.setAuthFlowMode("login");
+      }
+
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
-      window.LuminaFirebase.auth.signInWithPopup(provider).catch((err) => window.LuminaToast?.(err.message));
-    });
+      try {
+        await window.LuminaFirebase.auth.signInWithPopup(provider);
+      } catch (err) {
+        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+          await window.LuminaFirebase.auth.signInWithRedirect(provider);
+        } else if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+          window.LuminaFirebase.setAuthFlowMode("");
+          if (errBox) {
+            errBox.textContent = err.message || "Google sign-in failed.";
+            errBox.classList.remove("hidden");
+          }
+        } else {
+          window.LuminaFirebase.setAuthFlowMode("");
+        }
+      }
+    };
 
-    document.getElementById("guest-signin-btn")?.addEventListener("click", () => {
-      if (!window.LuminaFirebase.isLive) return;
-      window.LuminaFirebase.auth.signInAnonymously().catch((err) => window.LuminaToast?.(err.message));
-    });
+    document.getElementById("auth-form")?.addEventListener("submit", handleGoogleAuth);
 
     document.getElementById("signout-btn")?.addEventListener("click", () => {
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
@@ -898,6 +924,8 @@ window.LuminaApp = (() => {
     updateBackButton,
     openOnboardingModal,
     onAccountSwitched,
+    renderAccountSwitcher,
+    showSwitchSuccessPopup,
     pushModalHistory: pushNavHistory
   };
 })();

@@ -43,6 +43,11 @@ window.LuminaAdmin = (() => {
   function requestOpenAdmin() {
     if (isAdminUnlocked) {
       window.LuminaApp.switchView("admin");
+    try {
+      const cfg = window.LuminaApp.getIntegrations();
+      const bUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+      fetch(`${bUrl}/health`, { mode: "cors" }).catch(() => {});
+    } catch {}
       renderLoggedInUsers();
       refreshDiscussionPapersDropdown();
       return;
@@ -268,7 +273,12 @@ window.LuminaAdmin = (() => {
     const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
 
     logEl.classList.remove("hidden");
-    logEl.textContent = "Connecting to Lumina Python + C++ Ingestion Engine...\n";
+    const t0 = performance.now();
+    logEl.textContent = "⚡ Turbo Parallel Engine running (Telegram + C++ + R2)... 0.0s";
+    const timer = setInterval(() => {
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      logEl.textContent = `⚡ Turbo Parallel Engine running (Telegram + C++ + R2)... ${sec}s`;
+    }, 100);
 
     const payload = {
       message_link: link,
@@ -289,14 +299,18 @@ window.LuminaAdmin = (() => {
         body: JSON.stringify(payload)
       });
       const data = await res.json();
+      clearInterval(timer);
       if (!res.ok) throw new Error(data.detail || "Ingestion failed");
-      logEl.textContent += `Success!\nTitle: ${data.title}\nUploaded Clean Files: ${(data.uploaded_files || []).length}\nPush Sent: ${data.push_sent ? "Yes" : "No"}`;
+      const totalSec = ((performance.now() - t0) / 1000).toFixed(2);
+      const srvSec = data.elapsed_sec ? ` (Engine: ${data.elapsed_sec}s)` : "";
+      logEl.textContent = `⚡ Success in ${totalSec}s${srvSec}!\nTitle: ${data.title}\nUploaded Clean Files: ${(data.uploaded_files || []).length}\nPush Sent: ${data.push_sent ? "Yes" : "No"}`;
       document.getElementById("ingest-link").value = "";
       if (document.getElementById("ingest-extra-yt")) document.getElementById("ingest-extra-yt").value = "";
       refreshDiscussionPapersDropdown();
-      window.LuminaToast?.("Paper processed and published cleanly to Lumina!");
+      window.LuminaToast?.(`Published in ${totalSec}s!`);
     } catch (err) {
-      logEl.textContent += `Error: ${err.message}`;
+      clearInterval(timer);
+      logEl.textContent = `Error: ${err.message}`;
     }
   }
 

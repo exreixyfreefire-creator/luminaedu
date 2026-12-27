@@ -45,57 +45,174 @@ window.LuminaChat = (() => {
   let activePlayBtn = null;
   let activeBlobCache = {};
 
-  let mutedRooms = JSON.parse(localStorage.getItem("lumina_muted_rooms") || "{}");
-  let archivedRooms = JSON.parse(localStorage.getItem("lumina_archived_rooms") || "{}");
-  let deletedRooms = JSON.parse(localStorage.getItem("lumina_deleted_rooms") || "{}");
-  let clearedAtByRoom = JSON.parse(localStorage.getItem("lumina_cleared_at") || "{}");
-  let hiddenMsgIds = JSON.parse(localStorage.getItem("lumina_hidden_msgs") || "{}");
-  let manualUnreadRooms = JSON.parse(localStorage.getItem("lumina_manual_unread") || "{}");
-  let lastReadByRoom = JSON.parse(localStorage.getItem("lumina_last_read") || "{}");
+  let currentAccountUid = null;
+  let roomMsgRefs = {};
+
+  let mutedRooms = {};
+  let archivedRooms = {};
+  let deletedRooms = {};
+  let clearedAtByRoom = {};
+  let hiddenMsgIds = {};
+  let manualUnreadRooms = {};
+  let lastReadByRoom = {};
 
   let mentionQueryStart = -1;
   let initializedAt = Date.now();
   let notifiedMsgIds = new Set();
 
+  function lsKey(base) {
+    return `${base}_${currentAccountUid || "anon"}`;
+  }
+
+  function loadScopedLocalState(uid) {
+    currentAccountUid = uid || "anon";
+    const readJson = (k, fallback) => {
+      try { return JSON.parse(localStorage.getItem(`${k}_${currentAccountUid}`) || fallback); }
+      catch { return JSON.parse(fallback); }
+    };
+    mutedRooms = readJson("lumina_muted_rooms", "{}");
+    archivedRooms = readJson("lumina_archived_rooms", "{}");
+    deletedRooms = readJson("lumina_deleted_rooms", "{}");
+    clearedAtByRoom = readJson("lumina_cleared_at", "{}");
+    hiddenMsgIds = readJson("lumina_hidden_msgs", "{}");
+    manualUnreadRooms = readJson("lumina_manual_unread", "{}");
+    lastReadByRoom = readJson("lumina_last_read", "{}");
+
+    // Instant 0ms hydration of cached rooms & older chat messages
+    const cachedRooms = readJson("lumina_rooms_cache", "{}");
+    const cachedMsgs = readJson("lumina_msg_cache", "{}");
+    Object.entries(cachedRooms).forEach(([id, r]) => {
+      if (isUserAllowedInRoom(r, currentAccountUid)) {
+        rooms[id] = { ...rooms[id], ...r, id };
+      }
+    });
+    Object.entries(cachedMsgs).forEach(([id, list]) => {
+      if (Array.isArray(list) && rooms[id]) {
+        messagesByRoom[id] = list;
+      }
+    });
+  }
+
+  let cacheSaveTimer = null;
+  function scheduleCacheSave() {
+    if (!currentAccountUid) return;
+    if (cacheSaveTimer) return;
+    cacheSaveTimer = setTimeout(() => {
+      cacheSaveTimer = null;
+      try {
+        localStorage.setItem(lsKey("lumina_rooms_cache"), JSON.stringify(rooms));
+        const slimMsgs = {};
+        Object.entries(messagesByRoom).forEach(([rid, list]) => {
+          if (!rooms[rid] || !Array.isArray(list)) return;
+          slimMsgs[rid] = list.slice(-50).map((m) => {
+            const copy = { ...m };
+            // Avoid blowing localStorage quota with huge base64 strings
+            if (copy.attachmentUrl && copy.attachmentUrl.startsWith("data:") && copy.attachmentUrl.length > 60000) delete copy.attachmentUrl;
+            if (copy.audioUrl && copy.audioUrl.startsWith("data:") && copy.audioUrl.length > 60000) delete copy.audioUrl;
+            return copy;
+          });
+        });
+        localStorage.setItem(lsKey("lumina_msg_cache"), JSON.stringify(slimMsgs));
+      } catch {}
+    }, 300);
+  }
+
+  function isSuperAdmin(profile) {
+    return !!window.LuminaFirebase?.isSuperAdmin?.(profile || window.LuminaFirebase?.profile);
+  }
+
+  function isRoomAdmin(room, profile) {
+    const p = profile || window.LuminaFirebase?.profile;
+    if (!room || !p) return false;
+    if (isSuperAdmin(p)) return true;
+    if (room.admins && p.uid && room.admins[p.uid] === true) return true;
+    // Default channels are STRICTLY rajithathejan21@gmail.com + explicitly added admins ONLY
+    if (room.id === "lumina_edu_lk" || room.id === "lumina_note_sharing" || room.type === "channel") {
+      return false;
+    }
+    return room.createdBy === p.uid;
+  }
+
+  function getStrictDmRoomId(uid1, uid2) {
+    if (!uid1 || !uid2) return null;
+    if (uid1 === uid2) return `dm_${uid1}_self`;
+    return ["dm", ...[uid1, uid2].sort()].join("_");
+  }
+
+  function isDmRoom(room, roomId) {
+    const id = roomId || room?.id || "";
+    return room?.type === "dm" || id.startsWith("dm_");
+  }
+
+  function isUserAllowedInRoom(room, uid) {
+    if (!room || !uid) return false;
+    const id = room.id || "";
+    if (id === "lumina_edu_lk" || id === "lumina_note_sharing" || room.type === "channel") return true;
+    if (id === `dm_${uid}_self`) return true;
+    const membersArr = Array.isArray(room.members)
+      ? room.members
+      : (room.members && typeof room.members === "object" ? Object.keys(room.members) : []);
+    if (isDmRoom(room, id)) {
+      if (id.endsWith("_self")) return id === `dm_${uid}_self`;
+      // Strict DM isolation: uid MUST be in the deterministic room ID AND in members
+      return id.includes(uid) && membersArr.includes(uid);
+    }
+    return membersArr.includes(uid);
+  }
+
   function init(profile) {
     initializedAt = Date.now();
     seedDefaultData(profile);
+    loadScopedLocalState(profile?.uid);
     if (!uiBound) {
       bindUI();
       renderStickerGrid();
       renderQuickReactionBar();
       uiBound = true;
     }
+    renderChatList();
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       attachFirebaseListeners();
     } else {
-      renderChatList();
       renderStatusFeed();
     }
   }
 
+  function detachAllFirebaseListeners() {
+    if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.db) return;
+    const db = window.LuminaFirebase.db;
+    try { db.ref("users").off(); } catch {}
+    try { db.ref("presence").off(); } catch {}
+    try { db.ref("rooms").off(); } catch {}
+    try { db.ref("statuses").off(); } catch {}
+    if (currentAccountUid) {
+      try { db.ref(`blocks/${currentAccountUid}`).off(); } catch {}
+    }
+    Object.values(roomMsgRefs).forEach((ref) => {
+      try { ref.off(); } catch {}
+    });
+    roomMsgRefs = {};
+    listenersAttached = false;
+  }
+
   function resetForAccount(profile) {
     closeRoom();
+    detachAllFirebaseListeners();
     rooms = {};
     messagesByRoom = {};
     blockedUsers = {};
     notifiedMsgIds = new Set();
     initializedAt = Date.now();
     seedDefaultData(profile);
+    loadScopedLocalState(profile?.uid);
+    renderChatList();
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      const db = window.LuminaFirebase.db;
-      db.ref("rooms").off();
-      db.ref("messages").off();
-      db.ref("blocks").off();
-      listenersAttached = false;
       attachFirebaseListeners();
-    } else {
-      renderChatList();
     }
   }
 
   function seedDefaultData(profile) {
-    usersDirectory[profile.uid] = profile;
+    if (profile?.uid) usersDirectory[profile.uid] = profile;
     rooms = {
       lumina_edu_lk: {
         id: "lumina_edu_lk",
@@ -107,7 +224,8 @@ window.LuminaChat = (() => {
         dp: "./assets/lumina-logo.png",
         description: "Official Lumina Edu LK announcements, paper releases, and updates.",
         pinnedText: "Welcome to Lumina Edu LK Official Channel! Turn on notifications for instant paper alerts.",
-        members: Object.keys(usersDirectory)
+        members: Object.keys(usersDirectory),
+        admins: {}
       },
       lumina_note_sharing: {
         id: "lumina_note_sharing",
@@ -119,7 +237,8 @@ window.LuminaChat = (() => {
         dp: "./assets/lumina-logo.png",
         description: "Share short notes, past paper tips, and study resources with fellow A/L students.",
         pinnedText: "Share short notes, past paper tips, and study resources here. Use @username to mention members.",
-        members: Object.keys(usersDirectory)
+        members: Object.keys(usersDirectory),
+        admins: {}
       }
     };
     messagesByRoom = { lumina_edu_lk: [], lumina_note_sharing: [] };
@@ -135,15 +254,14 @@ window.LuminaChat = (() => {
     if (room.id === "lumina_note_sharing") {
       return { name: room.name && room.name !== "Chat" ? room.name : "Lumina Note Sharing", dp: room.dp || "./assets/lumina-logo.png" };
     }
-    if (room.type === "dm" && myUid) {
-      const members = room.members || [];
-      if (members.length === 1 && members[0] === myUid) {
+    if (isDmRoom(room, room.id) && myUid) {
+      if (room.id === `dm_${myUid}_self` || ((room.members || []).length === 1 && room.members[0] === myUid)) {
         return { name: "My Notes (You)", dp: window.LuminaFirebase.profile?.dp || "./assets/lumina-logo.png" };
       }
-      const otherUid = members.find((u) => u !== myUid);
+      const otherUid = getOtherUserIdInDM(room);
       if (otherUid) {
         const u = usersDirectory[otherUid];
-        const fallbackName = room.memberNames?.[otherUid] || (room.name !== window.LuminaFirebase.profile?.name ? room.name : "Lumina Member");
+        const fallbackName = room.memberNames?.[otherUid] || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Lumina Member");
         const fallbackDp = room.memberDps?.[otherUid] || "./assets/lumina-logo.png";
         return {
           name: (u && u.name) || fallbackName || "Lumina Member",
@@ -154,11 +272,79 @@ window.LuminaChat = (() => {
     return { name: room.name || "Group", dp: room.dp || "./assets/lumina-logo.png" };
   }
 
+  function ensureRoomMessageListener(roomId) {
+    if (!roomId || roomMsgRefs[roomId]) return;
+    const db = window.LuminaFirebase.db;
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (!db || !myUid) return;
+    const room = rooms[roomId];
+    if (!isUserAllowedInRoom(room, myUid)) return;
+
+    const ref = db.ref(`messages/${roomId}`).limitToLast(150);
+    roomMsgRefs[roomId] = ref;
+
+    ref.on("value", (snap) => {
+      const activeUid = window.LuminaFirebase.profile?.uid;
+      if (!activeUid || activeUid !== myUid) return;
+      const curRoom = rooms[roomId];
+      if (!isUserAllowedInRoom(curRoom, activeUid)) return;
+
+      const msgsObj = snap.val() || {};
+      const prevLen = (messagesByRoom[roomId] || []).length;
+      const serverList = Object.entries(msgsObj)
+        .map(([id, m]) => ({ ...m, id }))
+        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+
+      // Keep any in-flight optimistic media/text uploads not yet echoed from server
+      const serverIds = new Set(serverList.map((m) => m.id));
+      const pendingLocal = (messagesByRoom[roomId] || []).filter((m) => m._optimistic && !serverIds.has(m.id));
+      const list = [...serverList, ...pendingLocal].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      messagesByRoom[roomId] = list;
+      scheduleCacheSave();
+
+      // Mark delivered / seen strictly for this room
+      serverList.forEach((m) => {
+        if (m.senderId && m.senderId !== activeUid && !m.deliveredAt) {
+          db.ref(`messages/${roomId}/${m.id}/deliveredAt`).set(Date.now()).catch(() => {});
+        }
+        if (activeRoomId === roomId && m.senderId && m.senderId !== activeUid && !m.seenAt && shouldSendReadReceipts()) {
+          db.ref(`messages/${roomId}/${m.id}/seenAt`).set(Date.now()).catch(() => {});
+        }
+      });
+
+      const myHandle = (window.LuminaFirebase.profile?.username || "").toLowerCase();
+      const latest = serverList[serverList.length - 1];
+      if (latest && latest.ts > initializedAt && latest.senderId !== activeUid && !notifiedMsgIds.has(latest.id)) {
+        notifiedMsgIds.add(latest.id);
+        if (!blockedUsers[latest.senderId]) {
+          delete deletedRooms[roomId];
+          localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
+          const isMentioned = (latest.mentions || []).some((h) => h.toLowerCase() === myHandle);
+          const isMuted = !!mutedRooms[roomId];
+          if ((!isMuted || isMentioned) && (document.hidden || activeRoomId !== roomId)) {
+            showIncomingNotification(roomId, latest, isMentioned);
+          }
+        }
+      }
+
+      if (activeRoomId === roomId) {
+        renderMessages(roomId, false);
+        if (list.length > prevLen) scrollToBottom(true);
+      }
+      renderChatList();
+    });
+  }
+
   function attachFirebaseListeners() {
     if (listenersAttached) return;
     listenersAttached = true;
     const db = window.LuminaFirebase.db;
     const myUid = window.LuminaFirebase.profile?.uid;
+    if (!db || !myUid) return;
+
+    // Immediately preload default channels so older messages are ready in 0ms
+    ensureRoomMessageListener("lumina_edu_lk");
+    ensureRoomMessageListener("lumina_note_sharing");
 
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
@@ -176,78 +362,55 @@ window.LuminaChat = (() => {
       renderNewChatUsersList();
     });
 
-    if (myUid) {
-      db.ref(`blocks/${myUid}`).on("value", (snap) => {
-        blockedUsers = snap.val() || {};
-        updateBlockedUI();
-      });
-    }
+    db.ref(`blocks/${myUid}`).on("value", (snap) => {
+      blockedUsers = snap.val() || {};
+      updateBlockedUI();
+    });
 
     db.ref("rooms").on("value", (snap) => {
       const val = snap.val() || {};
       const uid = window.LuminaFirebase.profile?.uid;
+      if (!uid) return;
+
+      const allowedIds = new Set(["lumina_edu_lk", "lumina_note_sharing"]);
       Object.entries(val).forEach(([id, r]) => {
-        const membersArr = r.members ? Object.keys(r.members) : Object.keys(usersDirectory);
-        if (r.type === "dm" && uid && !membersArr.includes(uid)) return;
+        if (!r || typeof r !== "object") return;
+        const membersArr = r.members ? Object.keys(r.members) : [];
+        const inferredType = r.type || (id.startsWith("dm_") ? "dm" : (id === "lumina_edu_lk" || id === "lumina_note_sharing" ? "channel" : "group"));
+        const candidate = { ...r, id, type: inferredType, members: membersArr };
+        if (!isUserAllowedInRoom(candidate, uid)) return;
+
+        allowedIds.add(id);
         const existing = rooms[id] || {};
         rooms[id] = {
           ...existing,
           ...r,
           id,
+          type: inferredType,
           name: r.name || existing.name || (id === "lumina_edu_lk" ? "Lumina Edu LK" : id === "lumina_note_sharing" ? "Lumina Note Sharing" : "Group"),
           dp: r.dp || existing.dp || "./assets/lumina-logo.png",
           description: r.description || existing.description || existing.pinnedText || "",
-          members: membersArr
+          members: membersArr.length ? membersArr : (existing.members || []),
+          admins: r.admins || existing.admins || {}
         };
+        // Preload messages immediately for EVERY allowed room -> 0ms open!
+        ensureRoomMessageListener(id);
       });
-      renderChatList();
-      refreshActiveRoomHeader();
-    });
 
-    db.ref("messages").on("value", (snap) => {
-      const val = snap.val() || {};
-      const uid = window.LuminaFirebase.profile?.uid;
-      const myHandle = (window.LuminaFirebase.profile?.username || "").toLowerCase();
-
-      Object.entries(val).forEach(([roomId, msgsObj]) => {
-        const prevLen = (messagesByRoom[roomId] || []).length;
-        const list = Object.entries(msgsObj || {})
-          .map(([id, m]) => ({ ...m, id }))
-          .sort((a, b) => (a.ts || 0) - (b.ts || 0));
-        messagesByRoom[roomId] = list;
-
-        const room = rooms[roomId];
-        if (uid && room) {
-          list.forEach((m) => {
-            if (m.senderId && m.senderId !== uid && !m.deliveredAt) {
-              db.ref(`messages/${roomId}/${m.id}/deliveredAt`).set(Date.now()).catch(() => {});
-            }
-            if (activeRoomId === roomId && m.senderId && m.senderId !== uid && !m.seenAt && shouldSendReadReceipts()) {
-              db.ref(`messages/${roomId}/${m.id}/seenAt`).set(Date.now()).catch(() => {});
-            }
-          });
-        }
-
-        const latest = list[list.length - 1];
-        if (latest && latest.ts > initializedAt && latest.senderId !== uid && !notifiedMsgIds.has(latest.id)) {
-          notifiedMsgIds.add(latest.id);
-          if (blockedUsers[latest.senderId]) return;
-          delete deletedRooms[roomId];
-          localStorage.setItem("lumina_deleted_rooms", JSON.stringify(deletedRooms));
-          const isMentioned = (latest.mentions || []).some((h) => h.toLowerCase() === myHandle);
-          const isMuted = !!mutedRooms[roomId];
-          if ((!isMuted || isMentioned) && (document.hidden || activeRoomId !== roomId)) {
-            showIncomingNotification(roomId, latest, isMentioned);
+      // Prune any room this account is NOT allowed in
+      Object.keys(rooms).forEach((id) => {
+        if (!allowedIds.has(id) && !isUserAllowedInRoom(rooms[id], uid)) {
+          delete rooms[id];
+          if (roomMsgRefs[id]) {
+            try { roomMsgRefs[id].off(); } catch {}
+            delete roomMsgRefs[id];
           }
         }
-
-        if (activeRoomId === roomId) {
-          renderMessages(roomId, false);
-          if (list.length > prevLen) scrollToBottom(true);
-        }
       });
 
+      scheduleCacheSave();
       renderChatList();
+      refreshActiveRoomHeader();
     });
 
     db.ref("statuses").on("value", (snap) => {
@@ -282,8 +445,18 @@ window.LuminaChat = (() => {
 
   function getOtherUserIdInDM(room) {
     const myUid = window.LuminaFirebase.profile?.uid;
-    if (!room || room.type !== "dm") return null;
-    return (room.members || []).find((u) => u !== myUid) || null;
+    if (!room || !myUid || !isDmRoom(room, room.id)) return null;
+    if (room.id === `dm_${myUid}_self`) return null;
+    const members = Array.isArray(room.members) ? room.members : Object.keys(room.members || {});
+    const found = members.find((u) => u && u !== myUid && u !== "self");
+    if (found) return found;
+    // Fallback: parse deterministic dm_<uid1>_<uid2>
+    if (room.id && room.id.startsWith("dm_")) {
+      const rest = room.id.slice(3);
+      if (rest.startsWith(myUid + "_")) return rest.slice(myUid.length + 1);
+      if (rest.endsWith("_" + myUid)) return rest.slice(0, rest.length - myUid.length - 1);
+    }
+    return null;
   }
 
   function refreshActiveRoomHeader() {
@@ -345,7 +518,29 @@ window.LuminaChat = (() => {
     }
   }
 
-  // ---- CHANNEL / GROUP INFO MODAL (Members List + Admin-Only Edit) ----
+  // ---- CHANNEL / GROUP INFO MODAL (Members List + Strict Admin Edit + Super Admin Promotion) ----
+  async function toggleRoomAdmin(roomId, targetUid, makeAdmin) {
+    if (!isSuperAdmin()) {
+      window.LuminaToast?.("Only rajithathejan21@gmail.com can add or remove channel admins.");
+      return;
+    }
+    const room = rooms[roomId];
+    if (!room) return;
+    room.admins = room.admins || {};
+    if (makeAdmin) room.admins[targetUid] = true;
+    else delete room.admins[targetUid];
+
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      if (makeAdmin) {
+        await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${targetUid}`).set(true).catch(() => {});
+      } else {
+        await window.LuminaFirebase.db.ref(`rooms/${roomId}/admins/${targetUid}`).remove().catch(() => {});
+      }
+    }
+    openRoomInfoModal(room);
+    window.LuminaToast?.(makeAdmin ? "Admin added to channel!" : "Admin removed from channel.");
+  }
+
   function openRoomInfoModal(room) {
     editingRoomId = room.id;
     const disp = getRoomDisplayInfo(room);
@@ -353,34 +548,55 @@ window.LuminaChat = (() => {
     document.getElementById("ri-name").textContent = disp.name;
     document.getElementById("ri-desc").textContent = room.description || room.pinnedText || "Lumina Edu LK Community";
 
-    const isAdmin = !!(window.LuminaFirebase.profile?.isAdmin || window.LuminaAdmin?.isUnlocked?.());
+    const canEdit = isRoomAdmin(room, window.LuminaFirebase.profile);
+    const iAmSuper = isSuperAdmin(window.LuminaFirebase.profile);
     const editBox = document.getElementById("ri-admin-edit-box");
-    editBox.classList.toggle("hidden", !isAdmin);
-    if (isAdmin) {
+    editBox.classList.toggle("hidden", !canEdit);
+    if (canEdit) {
       document.getElementById("ri-edit-name").value = disp.name;
       document.getElementById("ri-edit-desc").value = room.description || room.pinnedText || "";
     }
 
-    // List ALL members in this channel/group
-    const memberIds = Array.from(new Set([...(room.members || []), ...Object.keys(usersDirectory)])).filter((u) => u && u !== "u_admin");
-    document.getElementById("ri-members-count").textContent = String(memberIds.length);
+    const isChannel = room.id === "lumina_edu_lk" || room.id === "lumina_note_sharing" || room.type === "channel";
+    const memberIds = Array.from(new Set(isChannel ? [...(room.members || []), ...Object.keys(usersDirectory)] : (room.members || [])))
+      .filter((u) => u && u !== "u_admin");
+
+    document.getElementById("ri-members-count").textContent = `${memberIds.length} members`;
     const listEl = document.getElementById("ri-members-list");
     listEl.innerHTML = memberIds.map((uid) => {
       const u = usersDirectory[uid] || { uid, name: "Lumina Student", username: "student", dp: "./assets/lumina-logo.png" };
       const isOnline = !!(presenceMap[uid]?.online || u.online);
+      const isOwner = isSuperAdmin(u);
+      const isAddedAdmin = !!(room.admins && room.admins[uid] === true);
+      const badgeHtml = isOwner
+        ? '<span class="paper-tag" style="font-size:0.64rem;padding:2px 6px;background:rgba(255,204,0,0.2);color:#ffd60a;">Owner</span>'
+        : isAddedAdmin
+          ? '<span class="paper-tag" style="font-size:0.64rem;padding:2px 6px;">Admin</span>'
+          : "";
+      const promoteBtn = (iAmSuper && !isOwner)
+        ? `<button type="button" class="btn-glass sm" data-toggle-admin="${uid}" data-make-admin="${isAddedAdmin ? "0" : "1"}" style="font-size:0.72rem;padding:4px 8px;flex-shrink:0;">${isAddedAdmin ? "Remove Admin" : "+ Admin"}</button>`
+        : "";
       return `
-        <div class="new-chat-user-row" data-ri-member="${uid}">
+        <div class="new-chat-user-row" data-ri-member="${uid}" style="display:flex;align-items:center;gap:10px;">
           <div class="new-chat-avatar-wrap">
             <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Lumina Student")} ${u.isAdmin ? '<span class="paper-tag" style="font-size:0.65rem;padding:2px 6px;">Admin</span>' : ""}</div>
+            <div style="font-weight:700;font-size:0.88rem;">${escapeHtml(u.name || "Lumina Student")} ${badgeHtml}</div>
             <div class="muted" style="font-size:0.74rem;">@${escapeHtml(u.username || "student")}${u.batchYear ? ` • ${u.batchYear} A/L` : ""}</div>
           </div>
+          ${promoteBtn}
         </div>
       `;
     }).join("");
+
+    listEl.querySelectorAll("[data-toggle-admin]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggleRoomAdmin(room.id, btn.dataset.toggleAdmin, btn.dataset.makeAdmin === "1");
+      });
+    });
 
     listEl.querySelectorAll("[data-ri-member]").forEach((row) => {
       row.addEventListener("click", () => {
@@ -394,9 +610,8 @@ window.LuminaChat = (() => {
 
   async function saveRoomAdminEdits() {
     if (!editingRoomId || !rooms[editingRoomId]) return;
-    const isAdmin = !!(window.LuminaFirebase.profile?.isAdmin || window.LuminaAdmin?.isUnlocked?.());
-    if (!isAdmin) {
-      window.LuminaToast?.("Only Admins can edit channel details.");
+    if (!isRoomAdmin(rooms[editingRoomId], window.LuminaFirebase.profile)) {
+      window.LuminaToast?.("Only Channel Admins can edit channel details.");
       return;
     }
     const newName = document.getElementById("ri-edit-name").value.trim();
@@ -578,7 +793,7 @@ window.LuminaChat = (() => {
       closeChatPreviewMenu();
       if (!rId) return;
       manualUnreadRooms[rId] = !manualUnreadRooms[rId];
-      localStorage.setItem("lumina_manual_unread", JSON.stringify(manualUnreadRooms));
+      localStorage.setItem(lsKey("lumina_manual_unread"), JSON.stringify(manualUnreadRooms));
       renderChatList();
     });
     document.getElementById("cp-archive")?.addEventListener("click", () => {
@@ -586,7 +801,7 @@ window.LuminaChat = (() => {
       closeChatPreviewMenu();
       if (!rId) return;
       archivedRooms[rId] = !archivedRooms[rId];
-      localStorage.setItem("lumina_archived_rooms", JSON.stringify(archivedRooms));
+      localStorage.setItem(lsKey("lumina_archived_rooms"), JSON.stringify(archivedRooms));
       renderChatList();
       window.LuminaToast?.(archivedRooms[rId] ? "Chat archived" : "Chat unarchived");
     });
@@ -746,7 +961,7 @@ window.LuminaChat = (() => {
       window.LuminaToast?.("Deleted for everyone");
     } else {
       hiddenMsgIds[msg.id] = true;
-      localStorage.setItem("lumina_hidden_msgs", JSON.stringify(hiddenMsgIds));
+      localStorage.setItem(lsKey("lumina_hidden_msgs"), JSON.stringify(hiddenMsgIds));
       renderMessages(roomId, false);
       window.LuminaToast?.("Deleted for you");
     }
@@ -806,7 +1021,7 @@ window.LuminaChat = (() => {
 
   function toggleMuteRoom(roomId) {
     mutedRooms[roomId] = !mutedRooms[roomId];
-    localStorage.setItem("lumina_muted_rooms", JSON.stringify(mutedRooms));
+    localStorage.setItem(lsKey("lumina_muted_rooms"), JSON.stringify(mutedRooms));
     updateMuteIcon();
     window.LuminaToast?.(mutedRooms[roomId] ? "Chat muted (still notified on @mentions)" : "Chat unmuted");
   }
@@ -828,7 +1043,7 @@ window.LuminaChat = (() => {
 
   function clearChatMessages(roomId) {
     clearedAtByRoom[roomId] = Date.now();
-    localStorage.setItem("lumina_cleared_at", JSON.stringify(clearedAtByRoom));
+    localStorage.setItem(lsKey("lumina_cleared_at"), JSON.stringify(clearedAtByRoom));
     if (activeRoomId === roomId) renderMessages(roomId, false);
     renderChatList();
     window.LuminaToast?.("Chat cleared!");
@@ -840,7 +1055,7 @@ window.LuminaChat = (() => {
       return;
     }
     deletedRooms[roomId] = true;
-    localStorage.setItem("lumina_deleted_rooms", JSON.stringify(deletedRooms));
+    localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
     if (activeRoomId === roomId) closeRoom();
     renderChatList();
     window.LuminaToast?.("Chat deleted from your list.");
@@ -911,13 +1126,23 @@ window.LuminaChat = (() => {
 
   function getVisibleMessages(roomId) {
     const msgs = messagesByRoom[roomId] || [];
+    const room = rooms[roomId];
+    const myUid = window.LuminaFirebase.profile?.uid;
     const clearedAt = clearedAtByRoom[roomId] || 0;
-    const disappearMs = rooms[roomId]?.disappearMs || 0;
+    const disappearMs = room?.disappearMs || 0;
     const cutoff = disappearMs > 0 ? Date.now() - disappearMs : 0;
+
+    let allowedSenders = null;
+    if (room && isDmRoom(room, roomId) && myUid) {
+      const otherUid = getOtherUserIdInDM(room);
+      allowedSenders = new Set(otherUid ? [myUid, otherUid] : [myUid]);
+    }
+
     return msgs.filter((m) =>
       !hiddenMsgIds[m.id] &&
       (m.ts || 0) > clearedAt &&
-      (m.ts || 0) > cutoff
+      (m.ts || 0) > cutoff &&
+      (!allowedSenders || !m.senderId || allowedSenders.has(m.senderId))
     );
   }
 
@@ -934,8 +1159,8 @@ window.LuminaChat = (() => {
     const latestTs = msgs.length ? msgs[msgs.length - 1].ts : Date.now();
     lastReadByRoom[roomId] = Math.max(latestTs, Date.now());
     delete manualUnreadRooms[roomId];
-    localStorage.setItem("lumina_last_read", JSON.stringify(lastReadByRoom));
-    localStorage.setItem("lumina_manual_unread", JSON.stringify(manualUnreadRooms));
+    localStorage.setItem(lsKey("lumina_last_read"), JSON.stringify(lastReadByRoom));
+    localStorage.setItem(lsKey("lumina_manual_unread"), JSON.stringify(manualUnreadRooms));
 
     const myUid = window.LuminaFirebase.profile?.uid;
     if (myUid && shouldSendReadReceipts() && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
@@ -1156,6 +1381,7 @@ window.LuminaChat = (() => {
   }
 
   function renderMessages(roomId, scrollInitial) {
+    if (roomId !== activeRoomId) return;
     const listEl = document.getElementById("chat-messages-list");
     if (!listEl) return;
     const msgs = getVisibleMessages(roomId);
@@ -1342,23 +1568,39 @@ window.LuminaChat = (() => {
     popover.classList.remove("hidden");
   }
 
-  async function sendMessage(extraPayload = {}) {
-    if (!activeRoomId) return;
-    const room = rooms[activeRoomId];
-    const otherUid = getOtherUserIdInDM(room);
-    if (otherUid && blockedUsers[otherUid]) {
-      window.LuminaToast?.("Unblock this user to send a message.");
+  function sendMessage(extraPayload = {}) {
+    const payload = { ...extraPayload };
+    const targetRoomId = payload._targetRoomId || activeRoomId;
+    delete payload._targetRoomId;
+    if (!targetRoomId) return;
+
+    const room = rooms[targetRoomId];
+    const me = window.LuminaFirebase.profile;
+    if (!room || !me || !isUserAllowedInRoom(room, me.uid)) {
+      window.LuminaToast?.("Cannot send message to this chat.");
       return;
     }
 
-    const input = document.getElementById("chat-message-input");
-    const text = extraPayload.text !== undefined ? extraPayload.text : (input?.value || "").trim();
-    if (!text && !extraPayload.attachmentUrl && !extraPayload.audioUrl) return;
+    const otherUid = getOtherUserIdInDM(room);
+    if (isDmRoom(room, targetRoomId)) {
+      const expectedDmId = otherUid ? getStrictDmRoomId(me.uid, otherUid) : `dm_${me.uid}_self`;
+      if (targetRoomId !== expectedDmId) {
+        window.LuminaToast?.("DM security check blocked cross-room send.");
+        return;
+      }
+      if (otherUid && blockedUsers[otherUid]) {
+        window.LuminaToast?.("Unblock this user to send a message.");
+        return;
+      }
+    }
 
-    const me = window.LuminaFirebase.profile;
+    const input = document.getElementById("chat-message-input");
+    const text = payload.text !== undefined ? payload.text : (input?.value || "").trim();
+    if (!text && !payload.attachmentUrl && !payload.audioUrl) return;
+
     const mentions = [...String(text).matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
     const recipientOnline = otherUid ? !!(presenceMap[otherUid]?.online || usersDirectory[otherUid]?.online) : false;
-    const isSelfChat = room?.type === "dm" && !otherUid;
+    const isSelfChat = isDmRoom(room, targetRoomId) && !otherUid;
 
     const msg = {
       senderId: me.uid,
@@ -1370,26 +1612,39 @@ window.LuminaChat = (() => {
       ts: Date.now(),
       deliveredAt: (recipientOnline || isSelfChat) ? Date.now() : null,
       seenAt: isSelfChat ? Date.now() : null,
-      ...extraPayload
+      ...payload
     };
 
-    if (extraPayload.text === undefined && input) input.value = "";
+    if (payload.text === undefined && input) input.value = "";
     replyingTo = null;
-    document.getElementById("reply-preview-bar").classList.add("hidden");
-    document.getElementById("mention-popover").classList.add("hidden");
+    document.getElementById("reply-preview-bar")?.classList.add("hidden");
+    document.getElementById("mention-popover")?.classList.add("hidden");
 
+    // ZERO-DELAY OPTIMISTIC UI: render immediately in 0ms, sync to Firebase in background
+    let msgId = "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    let pushRef = null;
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      await window.LuminaFirebase.db.ref(`messages/${activeRoomId}`).push(msg);
-    } else {
-      msg.id = "msg_" + Date.now();
-      messagesByRoom[activeRoomId] = messagesByRoom[activeRoomId] || [];
-      messagesByRoom[activeRoomId].push(msg);
-      renderMessages(activeRoomId, false);
-      scrollToBottom(true);
-      renderChatList();
+      pushRef = window.LuminaFirebase.db.ref(`messages/${targetRoomId}`).push();
+      msgId = pushRef.key;
     }
 
-    triggerChatPushNotification(activeRoomId, msg);
+    messagesByRoom[targetRoomId] = messagesByRoom[targetRoomId] || [];
+    messagesByRoom[targetRoomId].push({ ...msg, id: msgId, _optimistic: true });
+    scheduleCacheSave();
+
+    if (activeRoomId === targetRoomId) {
+      renderMessages(targetRoomId, false);
+      scrollToBottom(true);
+    }
+    renderChatList();
+
+    if (pushRef) {
+      pushRef.set(msg).catch(() => {
+        window.LuminaToast?.("Message failed to sync. Check connection.");
+      });
+    }
+
+    triggerChatPushNotification(targetRoomId, msg);
   }
 
   async function triggerChatPushNotification(roomId, msg) {
@@ -1437,19 +1692,50 @@ window.LuminaChat = (() => {
 
   async function handleFileAttachment(e) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const lockedRoomId = activeRoomId;
+    if (!file || !lockedRoomId) return;
+    const me = window.LuminaFirebase.profile;
+    if (!isUserAllowedInRoom(rooms[lockedRoomId], me?.uid)) return;
+
     const progressEl = document.getElementById("chat-upload-progress");
     const labelEl = document.getElementById("chat-upload-label");
-    if (labelEl) labelEl.textContent = `Uploading ${file.name}...`;
+    if (labelEl) labelEl.textContent = `Sending ${file.name}...`;
     progressEl?.classList.remove("hidden");
+
+    // Instant optimistic preview bubble
+    const tempId = "opt_media_" + Date.now();
+    const localPreviewUrl = URL.createObjectURL(file);
+    messagesByRoom[lockedRoomId] = messagesByRoom[lockedRoomId] || [];
+    messagesByRoom[lockedRoomId].push({
+      id: tempId,
+      _optimistic: true,
+      senderId: me.uid,
+      senderName: me.name,
+      senderDp: me.dp || "./assets/lumina-logo.png",
+      text: "",
+      attachmentUrl: localPreviewUrl,
+      attachmentName: file.name,
+      attachmentType: file.type,
+      ts: Date.now()
+    });
+    if (activeRoomId === lockedRoomId) {
+      renderMessages(lockedRoomId, false);
+      scrollToBottom(true);
+    }
+
     try {
       const url = await uploadFileToR2(file, "chat_media");
-      await sendMessage({
+      messagesByRoom[lockedRoomId] = (messagesByRoom[lockedRoomId] || []).filter((m) => m.id !== tempId);
+      sendMessage({
+        _targetRoomId: lockedRoomId,
         attachmentUrl: url,
         attachmentName: file.name,
-        attachmentType: file.type
+        attachmentType: file.type,
+        text: ""
       });
     } catch {
+      messagesByRoom[lockedRoomId] = (messagesByRoom[lockedRoomId] || []).filter((m) => m.id !== tempId);
+      if (activeRoomId === lockedRoomId) renderMessages(lockedRoomId, false);
       window.LuminaToast?.("Upload failed. Please try again.");
     } finally {
       progressEl?.classList.add("hidden");
@@ -1519,12 +1805,15 @@ window.LuminaChat = (() => {
       if (labelEl) labelEl.textContent = "Uploading voice note...";
       progressEl?.classList.remove("hidden");
 
+      const lockedRoomId = activeRoomId;
       try {
         const { blob, durationSec } = encodeWavBlob(wavSamples, srcRate, wavSampleRate);
         wavSamples = [];
+        if (!lockedRoomId) return;
         const voiceFile = new File([blob], `voice_${Date.now()}.wav`, { type: "audio/wav" });
         const permanentUrl = await uploadFileToR2(voiceFile, "voice_notes");
-        await sendMessage({
+        sendMessage({
+          _targetRoomId: lockedRoomId,
           audioUrl: permanentUrl,
           audioType: "audio/wav",
           audioDuration: Math.max(1, Math.round(durationSec)),
@@ -1618,6 +1907,7 @@ window.LuminaChat = (() => {
         }).catch(() => {});
       }
     }
+    ensureRoomMessageListener(selfId);
     window.LuminaApp?.switchView("messages");
     openRoom(selfId);
   }
@@ -1626,7 +1916,7 @@ window.LuminaChat = (() => {
     const me = window.LuminaFirebase.profile;
     const dmId = ["dm", ...[me.uid, otherUser.uid].sort()].join("_");
     delete deletedRooms[dmId];
-    localStorage.setItem("lumina_deleted_rooms", JSON.stringify(deletedRooms));
+    localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
     const memberNames = { [me.uid]: me.name, [otherUser.uid]: otherUser.name };
     const memberDps = { [me.uid]: me.dp || "./assets/lumina-logo.png", [otherUser.uid]: otherUser.dp || "./assets/lumina-logo.png" };
     if (!rooms[dmId]) {
@@ -1650,6 +1940,7 @@ window.LuminaChat = (() => {
         }).catch(() => {});
       }
     }
+    ensureRoomMessageListener(dmId);
     window.LuminaApp?.switchView("messages");
     openRoom(dmId);
   }

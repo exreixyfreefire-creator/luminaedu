@@ -1,9 +1,10 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
+   LUMINA EDU LK v2.4 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
    - Real-time Online / Last Seen via .info/connected + onDisconnect()
-   - Working 3-Account Switcher (Google select_account + login_hint & Email)
+   - Bulletproof 3-Account Switcher (always shows BOTH active + added accounts,
+     Google select_account popup with mobile redirect fallback, 1s switch popup)
+   - Strict Super Admin for Default Channels: rajithathejan21@gmail.com ONLY
    - Auto-seeds official channel names ("Lumina Edu LK" & "Lumina Note Sharing")
-   - Clean state reset when switching between accounts
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
@@ -18,10 +19,7 @@ const LUMINA_FIREBASE_CONFIG = {
 };
 
 const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
-const LUMINA_ADMIN_EMAILS = [
-  "rajithathejan21@gmail.com",
-  "admin@luminaedulk.com"
-];
+const LUMINA_SUPER_ADMIN_EMAIL = "rajithathejan21@gmail.com";
 
 window.LuminaFirebase = (() => {
   let app = null;
@@ -35,6 +33,13 @@ window.LuminaFirebase = (() => {
   let pendingSignupData = null;
   const authReadyListeners = [];
 
+  function isSuperAdmin(profileOrEmail) {
+    const email = typeof profileOrEmail === "string"
+      ? profileOrEmail
+      : (profileOrEmail?.email || currentProfile?.email || currentUser?.email || "");
+    return email.trim().toLowerCase() === LUMINA_SUPER_ADMIN_EMAIL;
+  }
+
   function init() {
     const configured =
       LUMINA_FIREBASE_CONFIG.apiKey &&
@@ -43,8 +48,9 @@ window.LuminaFirebase = (() => {
 
     if (!configured) {
       isLive = false;
-      currentUser = { uid: "local_01", email: "rajithathejan21@gmail.com", displayName: "Lumina Admin", photoURL: "./assets/lumina-logo.png" };
-      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", phone: "", batchYear: "2027", email: "rajithathejan21@gmail.com", dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
+      currentUser = { uid: "local_01", email: LUMINA_SUPER_ADMIN_EMAIL, displayName: "Lumina Admin", photoURL: "./assets/lumina-logo.png" };
+      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", phone: "", batchYear: "2027", email: LUMINA_SUPER_ADMIN_EMAIL, dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
+      saveAccountToSwitcher(currentProfile, "google");
       notifyReady(currentUser, currentProfile);
       return;
     }
@@ -57,6 +63,7 @@ window.LuminaFirebase = (() => {
     try { messaging = firebase.messaging(); } catch {}
 
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
+    auth.getRedirectResult().catch(() => {});
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && auth && auth.currentUser) {
@@ -74,8 +81,39 @@ window.LuminaFirebase = (() => {
         return;
       }
 
+      const flowMode = sessionStorage.getItem("lumina_auth_flow_mode") || "";
+      if (flowMode === "login") {
+        const regSnap = await db.ref(`users/${user.uid}`).once("value").catch(() => null);
+        if (!regSnap || !regSnap.exists()) {
+          sessionStorage.removeItem("lumina_auth_flow_mode");
+          sessionStorage.removeItem("lumina_pending_switch");
+          await auth.signOut().catch(() => {});
+          const errBox = document.getElementById("auth-error");
+          if (errBox) {
+            errBox.textContent = "User Not Found! Please Create A NEW ACCOUNT";
+            errBox.classList.remove("hidden");
+          }
+          document.getElementById("auth-overlay")?.classList.remove("hidden");
+          window.LuminaToast?.("User Not Found! Please Create A NEW ACCOUNT");
+          return;
+        }
+      }
+      sessionStorage.removeItem("lumina_auth_flow_mode");
+
+      if (!pendingSignupData) {
+        try {
+          const savedPending = sessionStorage.getItem("lumina_pending_signup");
+          if (savedPending) pendingSignupData = JSON.parse(savedPending);
+        } catch {}
+      }
+      sessionStorage.removeItem("lumina_pending_signup");
+
       document.getElementById("auth-overlay")?.classList.add("hidden");
-      const switchedAccount = lastActiveUid && lastActiveUid !== user.uid;
+      const hadPendingSwitch = sessionStorage.getItem("lumina_pending_switch") === "1";
+      const switchedAccount = (lastActiveUid && lastActiveUid !== user.uid) || hadPendingSwitch;
+      if (hadPendingSwitch) sessionStorage.removeItem("lumina_pending_switch");
+
+      const prevUid = lastActiveUid;
       lastActiveUid = user.uid;
       currentUser = user;
 
@@ -86,10 +124,13 @@ window.LuminaFirebase = (() => {
       setupRealtimePresence(user.uid);
       await ensureDefaultChannelMembership(user.uid);
 
-      if (switchedAccount) {
+      if (switchedAccount && prevUid && prevUid !== user.uid) {
         window.LuminaApp?.onAccountSwitched?.(currentProfile);
       } else {
         notifyReady(currentUser, currentProfile);
+        if (hadPendingSwitch) {
+          window.LuminaApp?.showSwitchSuccessPopup?.(currentProfile);
+        }
       }
 
       if (needsOnboarding && !user.isAnonymous) {
@@ -103,6 +144,7 @@ window.LuminaFirebase = (() => {
     const connectedRef = db.ref(".info/connected");
     const presRef = db.ref(`presence/${uid}`);
     const userRef = db.ref(`users/${uid}`);
+    connectedRef.off();
     connectedRef.on("value", (snap) => {
       if (snap.val() === true) {
         const offlineState = { online: false, lastSeen: firebase.database.ServerValue.TIMESTAMP };
@@ -124,6 +166,17 @@ window.LuminaFirebase = (() => {
 
   function setPendingSignupData(data) {
     pendingSignupData = data;
+    try {
+      if (data) sessionStorage.setItem("lumina_pending_signup", JSON.stringify(data));
+      else sessionStorage.removeItem("lumina_pending_signup");
+    } catch {}
+  }
+
+  function setAuthFlowMode(mode) {
+    try {
+      if (mode) sessionStorage.setItem("lumina_auth_flow_mode", mode);
+      else sessionStorage.removeItem("lumina_auth_flow_mode");
+    } catch {}
   }
 
   async function syncOrMigrateUserProfile(user) {
@@ -132,7 +185,7 @@ window.LuminaFirebase = (() => {
     const existing = snap.val();
 
     if (existing) {
-      const updates = { lastSeen: Date.now(), online: true };
+      const updates = { lastSeen: Date.now(), online: true, email: user.email || existing.email || "" };
       if (!existing.username) {
         updates.username = (existing.name || user.displayName || "student")
           .toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4);
@@ -146,7 +199,7 @@ window.LuminaFirebase = (() => {
       }
       await userRef.update(updates).catch(() => {});
       return {
-        profile: { ...existing, ...updates, uid: user.uid, isAdmin: checkIsAdmin(user.email, existing) },
+        profile: { ...existing, ...updates, uid: user.uid, isAdmin: isSuperAdmin(user.email || existing.email) },
         needsOnboarding: false
       };
     }
@@ -170,7 +223,7 @@ window.LuminaFirebase = (() => {
       createdAt: Date.now(),
       lastSeen: Date.now(),
       online: true,
-      isAdmin: checkIsAdmin(user.email, null)
+      isAdmin: isSuperAdmin(user.email)
     };
     await userRef.set(newProfile).catch(() => {});
     const needsOnboarding = !p.phone && !p.batchYear;
@@ -178,32 +231,104 @@ window.LuminaFirebase = (() => {
   }
 
   function saveAccountToSwitcher(profile, provider = "password") {
-    if (!profile || !profile.email) return;
-    let saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
-    saved = saved.filter((a) => a.email !== profile.email);
-    saved.unshift({ uid: profile.uid, name: profile.name, email: profile.email, dp: profile.dp, provider });
+    if (!profile || (!profile.email && !profile.uid)) return;
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]"); } catch { saved = []; }
+    const key = (profile.email || profile.uid).toLowerCase();
+    const existing = saved.find((a) => (a.email || a.uid || "").toLowerCase() === key);
+    saved = saved.filter((a) => (a.email || a.uid || "").toLowerCase() !== key);
+    saved.unshift({
+      uid: profile.uid,
+      name: profile.name || existing?.name || "Lumina User",
+      username: profile.username || existing?.username || "",
+      email: profile.email || existing?.email || "",
+      dp: profile.dp || existing?.dp || "./assets/lumina-logo.png",
+      provider: provider || existing?.provider || "google"
+    });
     localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
   }
 
-  async function switchToAccount(acc) {
+  function getSavedAccounts() {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]"); } catch { saved = []; }
+    if (currentProfile && (currentProfile.email || currentProfile.uid)) {
+      const key = (currentProfile.email || currentProfile.uid).toLowerCase();
+      const idx = saved.findIndex((a) => (a.email || a.uid || "").toLowerCase() === key);
+      const isGoogle = (currentUser?.providerData || []).some((p) => p.providerId === "google.com");
+      const entry = {
+        uid: currentProfile.uid,
+        name: currentProfile.name || "Lumina User",
+        username: currentProfile.username || "",
+        email: currentProfile.email || "",
+        dp: currentProfile.dp || "./assets/lumina-logo.png",
+        provider: isGoogle ? "google" : (saved[idx]?.provider || "password")
+      };
+      if (idx >= 0) saved[idx] = { ...saved[idx], ...entry };
+      else saved.unshift(entry);
+      localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
+    }
+    return saved;
+  }
+
+  function removeSavedAccount(emailOrUid) {
+    let saved = getSavedAccounts();
+    const key = (emailOrUid || "").toLowerCase();
+    saved = saved.filter((a) => (a.email || a.uid || "").toLowerCase() !== key);
+    localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved));
+    window.LuminaApp?.renderAccountSwitcher?.();
+  }
+
+  async function addAnotherAccount() {
     if (!isLive || !auth) return;
-    if (currentUser) setPresence(currentUser.uid, false);
-    if (acc.provider === "google") {
-      try {
-        const provider = new firebase.auth.GoogleAuthProvider();
-        provider.setCustomParameters({ prompt: "select_account", login_hint: acc.email });
-        await auth.signInWithPopup(provider);
-        window.LuminaToast?.(`Switched to ${acc.name || acc.email}!`);
-      } catch (err) {
-        window.LuminaToast?.(err.message || "Could not switch Google account.");
-      }
+    if (currentProfile) {
+      const isGoogle = (currentUser?.providerData || []).some((p) => p.providerId === "google.com");
+      saveAccountToSwitcher(currentProfile, isGoogle ? "google" : "password");
+    }
+    const saved = getSavedAccounts();
+    if (saved.length >= 3) {
+      window.LuminaToast?.("You can save up to 3 accounts. Remove one to add another.");
       return;
     }
-    await auth.signOut();
-    const emailInput = document.getElementById("auth-email");
-    if (emailInput) emailInput.value = acc.email;
-    document.getElementById("auth-password")?.focus();
-    window.LuminaToast?.(`Enter password for ${acc.email}`);
+    sessionStorage.setItem("lumina_pending_switch", "1");
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      await auth.signInWithPopup(provider);
+    } catch (err) {
+      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+        await auth.signInWithRedirect(provider);
+      } else if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+        sessionStorage.removeItem("lumina_pending_switch");
+        window.LuminaToast?.(err.message || "Could not add account.");
+      } else {
+        sessionStorage.removeItem("lumina_pending_switch");
+      }
+    }
+  }
+
+  async function switchToAccount(acc) {
+    if (!isLive || !auth || !acc) return;
+    if (currentProfile && currentProfile.uid === acc.uid) return;
+    if (currentProfile) saveAccountToSwitcher(currentProfile, "google");
+    if (currentUser) setPresence(currentUser.uid, false);
+    sessionStorage.setItem("lumina_pending_switch", "1");
+    setAuthFlowMode("login");
+
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account", login_hint: acc.email || "" });
+    try {
+      await auth.signInWithPopup(provider);
+    } catch (err) {
+      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
+        await auth.signInWithRedirect(provider);
+      } else {
+        sessionStorage.removeItem("lumina_pending_switch");
+        setAuthFlowMode("");
+        if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+          window.LuminaToast?.(err.message || "Could not switch Google account.");
+        }
+      }
+    }
   }
 
   async function ensureDefaultChannelMembership(uid) {
@@ -228,7 +353,7 @@ window.LuminaFirebase = (() => {
     const updates = {};
     for (const [chId, meta] of Object.entries(defaults)) {
       const snap = await db.ref(`rooms/${chId}/name`).once("value").catch(() => null);
-      if (!snap || !snap.val()) {
+      if (!snap || !snap.val() || snap.val() === "Chat") {
         updates[`rooms/${chId}/name`] = meta.name;
         updates[`rooms/${chId}/type`] = meta.type;
         updates[`rooms/${chId}/verified`] = true;
@@ -239,12 +364,6 @@ window.LuminaFirebase = (() => {
       updates[`userRooms/${uid}/${chId}`] = true;
     }
     await db.ref().update(updates).catch(() => {});
-  }
-
-  function checkIsAdmin(email, existing) {
-    if (existing && existing.isAdmin === true) return true;
-    if (!email) return false;
-    return LUMINA_ADMIN_EMAILS.map((e) => e.toLowerCase()).includes(email.toLowerCase());
   }
 
   function onReady(cb) {
@@ -259,38 +378,50 @@ window.LuminaFirebase = (() => {
     }
   }
 
-  async function requestPushToken() {
-    if (!("Notification" in window)) return null;
+  async function enablePushNotifications() {
+    if (!("Notification" in window)) {
+      window.LuminaToast?.("Browser does not support push notifications.");
+      return false;
+    }
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") return null;
-
-    if (isLive && messaging && LUMINA_VAPID_KEY !== "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY") {
+    if (perm !== "granted") {
+      window.LuminaToast?.("Notification permission denied.");
+      return false;
+    }
+    if (messaging && LUMINA_VAPID_KEY && !LUMINA_VAPID_KEY.startsWith("YOUR_")) {
       try {
-        const reg = await navigator.serviceWorker.register("./firebase-messaging-sw.js");
+        const reg = await navigator.serviceWorker.ready;
         const token = await messaging.getToken({ vapidKey: LUMINA_VAPID_KEY, serviceWorkerRegistration: reg });
         if (token && currentUser && db) {
-          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.slice(-16)}`).set({ token, updatedAt: Date.now() });
+          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.replace(/[.#$\[\]]/g, "_")}`).set(true);
         }
-        return token;
-      } catch (err) {
-        console.warn("[FCM] Token error:", err);
+      } catch (e) {
+        console.warn("FCM token fetch skipped:", e);
       }
     }
-    return "browser_notifications_enabled";
+    window.LuminaToast?.("Notifications enabled!");
+    return true;
   }
 
   return {
     init,
     onReady,
-    requestPushToken,
+    enablePushNotifications,
     setPendingSignupData,
+    setAuthFlowMode,
     setPresence,
+    saveAccountToSwitcher,
+    getSavedAccounts,
+    removeSavedAccount,
+    addAnotherAccount,
     switchToAccount,
+    isSuperAdmin,
+    SUPER_ADMIN_EMAIL: LUMINA_SUPER_ADMIN_EMAIL,
     get isLive() { return isLive; },
     get auth() { return auth; },
     get db() { return db; },
     get user() { return currentUser; },
     get profile() { return currentProfile; },
-    setProfile(p) { currentProfile = p; }
+    set profile(p) { currentProfile = p; }
   };
 })();
