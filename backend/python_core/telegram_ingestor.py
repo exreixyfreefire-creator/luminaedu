@@ -1012,34 +1012,39 @@ async def ingest_quote_blocks_smart(
     today_str = time.strftime("%Y-%m-%d")
     base_ts = int(time.time() * 1000)
 
-    # Cache uploaded PDF results by source URL so we never download the same PDF link twice
+    # Pre-match target lessons for all blocks and fetch all unique PDF links IN PARALLEL (no Render timeout!)
+    block_targets = [_match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id) for blk in blocks]
+    unique_pdf_urls: Dict[str, str] = {}
+    for blk, targets in zip(blocks, block_targets):
+        if blk["pdf_url"] and blk["pdf_url"] not in unique_pdf_urls:
+            unique_pdf_urls[blk["pdf_url"]] = targets[0]
+
     pdf_cache: Dict[str, List[Dict]] = {}
+    pdf_sem = asyncio.Semaphore(3)
+
+    async def _fetch_one_pdf_link(p_url: str, primary_lesson: str):
+        async with pdf_sem:
+            try:
+                t_res = await ingest_whole_tutes_from_telegram(
+                    tute_link=p_url,
+                    year=year,
+                    category=category,
+                    teacher_id=teacher_id,
+                    lesson_id=primary_lesson,
+                    max_files=12,
+                )
+                pdf_cache[p_url] = t_res.get("tutes", [])
+            except Exception as exc:
+                print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
+                pdf_cache[p_url] = []
+
+    if unique_pdf_urls:
+        await asyncio.gather(*(_fetch_one_pdf_link(u, l_id) for u, l_id in unique_pdf_urls.items()))
+
     routed_items: List[Dict] = []
-
-    for idx, blk in enumerate(blocks):
-        target_lessons = _match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id)
+    for idx, (blk, target_lessons) in enumerate(zip(blocks, block_targets)):
         item_date = _extract_date_from_title(blk["title"], today_str)
-
-        block_tutes: List[Dict] = []
-        if blk["pdf_url"]:
-            p_url = blk["pdf_url"]
-            if p_url in pdf_cache:
-                block_tutes = pdf_cache[p_url]
-            else:
-                try:
-                    t_res = await ingest_whole_tutes_from_telegram(
-                        tute_link=p_url,
-                        year=year,
-                        category=category,
-                        teacher_id=teacher_id,
-                        lesson_id=target_lessons[0],
-                    )
-                    block_tutes = t_res.get("tutes", [])
-                    pdf_cache[p_url] = block_tutes
-                except Exception as exc:
-                    print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
-                    pdf_cache[p_url] = []
-
+        block_tutes = pdf_cache.get(blk["pdf_url"], []) if blk["pdf_url"] else []
         primary_pdf = block_tutes[0]["url"] if block_tutes else ""
 
         for l_id in target_lessons:
