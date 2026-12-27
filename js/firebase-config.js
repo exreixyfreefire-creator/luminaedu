@@ -6,8 +6,6 @@
 // Paste your EXISTING Lumina Firebase project credentials here so all
 // previous users are automatically recognized and logged in seamlessly.
 const LUMINA_FIREBASE_CONFIG = {
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
   apiKey: "AIzaSyAyZiC0KtZHpSd6vxqP7KiOM--ByD-uhqo",
   authDomain: "mindspark-chat.firebaseapp.com",
   databaseURL: "https://mindspark-chat-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -17,11 +15,10 @@ const firebaseConfig = {
   appId: "1:933215576537:web:21a75e305a0031583df9c8",
   measurementId: "G-8XEVR9GQ3E"
 };
-};
 
 const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
 const LUMINA_ADMIN_EMAILS = [
-  "admin@luminaedulk.com"
+  "rajithathejan21@gmail.com"
   // Add your admin Gmail/email here
 ];
 
