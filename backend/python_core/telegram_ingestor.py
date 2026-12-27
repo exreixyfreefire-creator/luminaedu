@@ -1,3 +1,4 @@
+import uuid
 """
 Lumina Edu LK v2.6 — TURBO PARALLEL Smart Telegram Core Ingestion Engine
 Speed Upgrades (10x-30x Faster):
@@ -262,19 +263,25 @@ async def process_single_pdf(
 ) -> Tuple[str, str]:
     """Downloads (512KB chunks), sanitizes via C++ in thread, and uploads to R2 concurrently."""
     clean_name = clean_filename(fname, fallback_title)
-    raw_path = tmp / f"raw_{doc_msg.id}_{med}.pdf"
-    san_path = tmp / f"{doc_msg.id}_{clean_name}"
+    uid = uuid.uuid4().hex[:8]
+    raw_path = tmp / f"raw_{doc_msg.id}_{med}_{uid}.pdf"
+    san_path = tmp / f"{doc_msg.id}_{uid}_{clean_name}"
     key = f"{object_key_prefix}/{clean_name}"
+    actual_raw = raw_path
 
     try:
         async with sem:
-            await client.download_media(doc_msg, file=str(raw_path))
+            downloaded = await client.download_media(doc_msg, file=str(raw_path))
+            if not downloaded:
+                raise FileNotFoundError(f"Telegram media download returned empty for message {doc_msg.id}")
+            actual_raw = Path(downloaded)
             # Run C++ sanitizer + R2 upload off the event loop and immediately delete temp files
-            await asyncio.to_thread(sanitize_pdf_with_cpp, raw_path, san_path)
-            raw_path.unlink(missing_ok=True)
+            await asyncio.to_thread(sanitize_pdf_with_cpp, actual_raw, san_path)
+            actual_raw.unlink(missing_ok=True)
             cdn_url = await asyncio.to_thread(upload_to_r2, san_path, key, "application/pdf")
         return med, cdn_url
     finally:
+        actual_raw.unlink(missing_ok=True)
         raw_path.unlink(missing_ok=True)
         san_path.unlink(missing_ok=True)
 
