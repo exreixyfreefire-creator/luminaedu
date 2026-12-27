@@ -1,10 +1,8 @@
 /* ============================================================
-   LUMINA EDU LK v2 — FIREBASE CONFIG & AUTH PERSISTENCE GATE
-   Preserves all existing Lumina users without requiring re-signup.
+   LUMINA EDU LK v2.1 — FIREBASE CONFIG & AUTH PERSISTENCE GATE
+   Pre-configured for existing mindspark-chat Firebase project.
    ============================================================ */
 
-// Paste your EXISTING Lumina Firebase project credentials here so all
-// previous users are automatically recognized and logged in seamlessly.
 const LUMINA_FIREBASE_CONFIG = {
   apiKey: "AIzaSyAyZiC0KtZHpSd6vxqP7KiOM--ByD-uhqo",
   authDomain: "mindspark-chat.firebaseapp.com",
@@ -18,8 +16,8 @@ const LUMINA_FIREBASE_CONFIG = {
 
 const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
 const LUMINA_ADMIN_EMAILS = [
-  "rajithathejan21@gmail.com"
-  // Add your admin Gmail/email here
+  "rajithathejan21@gmail.com",
+  "admin@luminaedulk.com"
 ];
 
 window.LuminaFirebase = (() => {
@@ -39,24 +37,9 @@ window.LuminaFirebase = (() => {
       typeof firebase !== "undefined";
 
     if (!configured) {
-      console.info("[LuminaFirebase] Running in Local Demo Mode until Firebase credentials are set.");
       isLive = false;
-      const savedLocal = JSON.parse(localStorage.getItem("lumina_local_user") || "null");
-      currentUser = savedLocal || {
-        uid: "local_admin_01",
-        email: "admin@luminaedulk.com",
-        displayName: "Lumina Admin",
-        photoURL: "https://api.dicebear.com/9.x/initials/svg?seed=LA"
-      };
-      currentProfile = {
-        uid: currentUser.uid,
-        name: currentUser.displayName,
-        username: (currentUser.displayName || "lumina_user").toLowerCase().replace(/[^a-z0-9_]/g, "_"),
-        email: currentUser.email,
-        dp: currentUser.photoURL,
-        bio: "Lumina Edu LK Member",
-        isAdmin: true
-      };
+      currentUser = { uid: "local_01", email: "rajithathejan21@gmail.com", displayName: "Lumina Admin", photoURL: "./assets/lumina-logo.png" };
+      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", email: "rajithathejan21@gmail.com", dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
       notifyReady(currentUser, currentProfile);
       return;
     }
@@ -66,16 +49,10 @@ window.LuminaFirebase = (() => {
     db = firebase.database();
     isLive = true;
 
-    try {
-      messaging = firebase.messaging();
-    } catch (e) {
-      console.warn("[LuminaFirebase] Messaging not supported in this browser:", e);
-    }
+    try { messaging = firebase.messaging(); } catch {}
 
-    // Permanent Persistence.LOCAL fix + onAuthStateChanged gate before RTDB listeners
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 
-    // Auto-refresh token on resume from background to prevent permission_denied
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && auth && auth.currentUser) {
         auth.currentUser.getIdToken(true).catch(() => {});
@@ -86,6 +63,7 @@ window.LuminaFirebase = (() => {
       if (!user) {
         currentUser = null;
         currentProfile = null;
+        document.getElementById("lumina-splash")?.classList.add("fade-out");
         document.getElementById("auth-overlay")?.classList.remove("hidden");
         return;
       }
@@ -93,55 +71,57 @@ window.LuminaFirebase = (() => {
       document.getElementById("auth-overlay")?.classList.add("hidden");
       currentUser = user;
       currentProfile = await syncOrMigrateUserProfile(user);
+      saveAccountToSwitcher(currentProfile);
       await ensureDefaultChannelMembership(user.uid);
       notifyReady(currentUser, currentProfile);
     });
   }
 
-  // Recognizes existing Lumina accounts in RTDB without wiping their data
   async function syncOrMigrateUserProfile(user) {
     const userRef = db.ref(`users/${user.uid}`);
     const snap = await userRef.once("value");
     const existing = snap.val();
 
     if (existing) {
-      const updates = {
-        lastSeen: Date.now(),
-        online: true
-      };
+      const updates = { lastSeen: Date.now(), online: true };
       if (!existing.username) {
         updates.username = (existing.name || user.displayName || "student")
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4);
+          .toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4);
       }
-      await userRef.update(updates);
+      await userRef.update(updates).catch(() => {});
       return { ...existing, ...updates, uid: user.uid, isAdmin: checkIsAdmin(user.email, existing) };
     }
 
-    // Brand-new account creation
     const fallbackName = user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student");
     const newProfile = {
       uid: user.uid,
       name: fallbackName,
       username: fallbackName.toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4),
       email: user.email || "",
-      dp: user.photoURL || `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(fallbackName)}`,
+      dp: user.photoURL || "./assets/lumina-logo.png",
+      cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
       bio: "Lumina Edu LK Student",
       createdAt: Date.now(),
       lastSeen: Date.now(),
       online: true,
       isAdmin: checkIsAdmin(user.email, null)
     };
-    await userRef.set(newProfile);
+    await userRef.set(newProfile).catch(() => {});
     return newProfile;
   }
 
-  // Auto-join BOTH "Lumina Edu LK" and "Lumina Note Sharing" for existing & new accounts
+  function saveAccountToSwitcher(profile) {
+    if (!profile || !profile.email) return;
+    let saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
+    saved = saved.filter((a) => a.email !== profile.email);
+    saved.unshift({ uid: profile.uid, name: profile.name, email: profile.email, dp: profile.dp });
+    localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
+  }
+
   async function ensureDefaultChannelMembership(uid) {
     if (!db || !uid) return;
-    const defaultChannels = ["lumina_edu_lk", "lumina_note_sharing"];
     const updates = {};
-    for (const chId of defaultChannels) {
+    for (const chId of ["lumina_edu_lk", "lumina_note_sharing"]) {
       updates[`rooms/${chId}/members/${uid}`] = true;
       updates[`userRooms/${uid}/${chId}`] = true;
     }
@@ -155,11 +135,8 @@ window.LuminaFirebase = (() => {
   }
 
   function onReady(cb) {
-    if (currentUser && currentProfile) {
-      cb(currentUser, currentProfile);
-    } else {
-      authReadyListeners.push(cb);
-    }
+    if (currentUser && currentProfile) cb(currentUser, currentProfile);
+    else authReadyListeners.push(cb);
   }
 
   function notifyReady(user, profile) {
@@ -179,17 +156,14 @@ window.LuminaFirebase = (() => {
         const reg = await navigator.serviceWorker.register("./firebase-messaging-sw.js");
         const token = await messaging.getToken({ vapidKey: LUMINA_VAPID_KEY, serviceWorkerRegistration: reg });
         if (token && currentUser && db) {
-          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.slice(-16)}`).set({
-            token,
-            updatedAt: Date.now()
-          });
+          await db.ref(`users/${currentUser.uid}/fcmTokens/${token.slice(-16)}`).set({ token, updatedAt: Date.now() });
         }
         return token;
       } catch (err) {
-        console.warn("[FCM] Token registration failed:", err);
+        console.warn("[FCM] Token error:", err);
       }
     }
-    return "local_browser_notifications_enabled";
+    return "browser_notifications_enabled";
   }
 
   return {

@@ -1,11 +1,13 @@
 """
-Lumina Edu LK v2 — Smart Telegram Core Ingestion Engine (Telethon MTProto)
-Handles:
-  1. Per-teacher Paper structures (AP Main Paper, AP Full Paper, SM/EM/TM grouped albums)
-  2. Theory & Revision structures (VIDEO : WATCH NOW + TUTE/PDF : ACCESS)
-  3. Automatic Sinhala Medium filtering for Tutes & Biology Papers (Sashanka Dhanujaya)
-  4. C++ PDF Sanitizer invocation to strip source metadata & verify byte ranges
-  5. Clean upload to Lumina R2/S3 storage with ZERO source Telegram links/names exposed
+Lumina Edu LK v2.1 — Smart Telegram Core Ingestion Engine (Telethon MTProto)
+Fixes & Upgrades:
+  1. UTF-16-LE entity offset slicing (fixes emoji shift bugs like 'Cq Papers' / 'Ssay Papers')
+  2. Clean standardized Paper labels: MCQ PAPERS, MCQ MARKINGS, ESSAY PAPERS,
+     ESSAY MARKINGS, FULL PAPERS, FULL MARKINGS, MCQ DISCUSSION, ESSAY DISCUSSION
+     (Only separates MCQ / ESSAY Discussion when both exist in the source link!)
+  3. Auto-fetches YouTube / video discussion links cleanly from the message
+  4. Strict Sinhala Medium filter for Biology Papers (Sashanka Dhanujaya)
+  5. C++17 PDF Sanitizer + Cloudflare R2 upload with ZERO source links/names exposed
 """
 
 import os
@@ -23,13 +25,13 @@ from telethon.tl.types import MessageEntityTextUrl, DocumentAttributeFilename
 
 TELEGRAM_API_ID = int(os.getenv("TELEGRAM_API_ID", "0"))
 TELEGRAM_API_HASH = os.getenv("TELEGRAM_API_HASH", "")
-TELEGRAM_SESSION = os.getenv("TELEGRAM_SESSION_STRING", "")
+TELEGRAM_SESSION = os.getenv("TELEGRAM_SESSION_STRING", "").strip()
 
 R2_ENDPOINT = os.getenv("R2_ENDPOINT_URL", "")
 R2_ACCESS_KEY = os.getenv("R2_ACCESS_KEY_ID", "")
 R2_SECRET_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "")
 R2_BUCKET = os.getenv("R2_BUCKET_NAME", "lumina-edu-lk-media")
-R2_PUBLIC_BASE = os.getenv("R2_PUBLIC_CDN_URL", "https://cdn.luminaedulk.com")
+R2_PUBLIC_BASE = os.getenv("R2_PUBLIC_CDN_URL", "https://lumina-cdn.alstudyhub6.workers.dev")
 
 CPP_SANITIZER_BIN = os.getenv("CPP_PDF_SANITIZER_BIN", "/app/bin/pdf_sanitizer")
 
@@ -50,12 +52,48 @@ def parse_telegram_link(url: str) -> Optional[Tuple[object, int]]:
     return peer, int(msg_id)
 
 
+def clean_text_label(text: str) -> str:
+    """Strips emojis, checkmarks, and stray symbols from Telegram titles/labels."""
+    cleaned = re.sub(r"[@©]\S+", "", text or "")
+    cleaned = re.sub(r"[^\x20-\x7E]+", " ", cleaned)
+    return re.sub(r"\s{2,}", " ", cleaned).strip(" |-_:.")
+
+
+def normalize_paper_section_label(raw_label: str, is_video: bool) -> str:
+    """Maps noisy Telegram link text to clean standard Lumina section titles."""
+    up = clean_text_label(raw_label).upper()
+
+    if is_video or "DISCUSSION" in up or "VIDEO" in up or "WATCH" in up:
+        if "MCQ" in up:
+            return "MCQ DISCUSSION"
+        if "ESSAY" in up:
+            return "ESSAY DISCUSSION"
+        if "EM" in up or "ENGLISH" in up:
+            return "DISCUSSION (ENGLISH MEDIUM)"
+        if "SM" in up or "SINHALA" in up:
+            return "DISCUSSION (SINHALA MEDIUM)"
+        return "PAPER DISCUSSION"
+
+    if "MCQ" in up and ("MARKING" in up or "REVIEW" in up or "SCHEME" in up):
+        return "MCQ MARKINGS"
+    if "ESSAY" in up and ("MARKING" in up or "REVIEW" in up or "SCHEME" in up):
+        return "ESSAY MARKINGS"
+    if "MCQ" in up:
+        return "MCQ PAPERS"
+    if "ESSAY" in up:
+        return "ESSAY PAPERS"
+    if "MARKING" in up or "REVIEW" in up or "SCHEME" in up:
+        return "FULL MARKINGS"
+    if "PAPER" in up:
+        return "FULL PAPERS"
+    return up or "PAPER PDF"
+
+
 def clean_filename(raw_name: str, fallback_title: str) -> str:
-    """Removes any external channel tags/handles and produces a clean Lumina filename."""
     name = raw_name or f"{fallback_title}.pdf"
-    # Strip @handles, copyright tags, or brackets referencing external groups
     name = re.sub(r"@\w[\w\-]*", "", name)
     name = re.sub(r"©\s*[\w\-]+", "", name)
+    name = re.sub(r"[^\w\s\.\-\(\)]", "", name)
     name = re.sub(r"\s{2,}", " ", name).strip(" -_.")
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
@@ -66,11 +104,10 @@ def detect_medium(text: str) -> str:
     for code, pat in MEDIUM_PATTERNS.items():
         if pat.search(text or ""):
             return code
-    return "sm"  # Default to Sinhala Medium if unlabeled
+    return "sm"
 
 
 def sanitize_pdf_with_cpp(input_path: Path, output_path: Path) -> Dict:
-    """Runs the compiled C++17 pdf_sanitizer for fast metadata stripping and hashing."""
     if os.path.exists(CPP_SANITIZER_BIN) and os.access(CPP_SANITIZER_BIN, os.X_OK):
         proc = subprocess.run(
             [CPP_SANITIZER_BIN, str(input_path), str(output_path)],
@@ -81,13 +118,11 @@ def sanitize_pdf_with_cpp(input_path: Path, output_path: Path) -> Dict:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             return json.loads(proc.stdout.strip())
-    # Safe fallback copy if C++ binary is not built locally
     output_path.write_bytes(input_path.read_bytes())
-    return {"status": "fallback_copy", "pages": 0, "sha256": ""}
+    return {"status": "fallback_copy", "pages": 0, "digest": ""}
 
 
-def upload_to_r2(local_path: Path, object_key: str) -> str:
-    """Uploads sanitized PDF to Lumina's Cloudflare R2 bucket and returns clean CDN URL."""
+def upload_to_r2(local_path: Path, object_key: str, content_type: str = "application/pdf") -> str:
     if not (R2_ENDPOINT and R2_ACCESS_KEY and R2_SECRET_KEY):
         return f"{R2_PUBLIC_BASE.rstrip('/')}/{object_key}"
 
@@ -102,7 +137,7 @@ def upload_to_r2(local_path: Path, object_key: str) -> str:
         R2_BUCKET,
         object_key,
         ExtraArgs={
-            "ContentType": "application/pdf",
+            "ContentType": content_type,
             "CacheControl": "public, max-age=31536000, immutable",
         },
     )
@@ -110,18 +145,24 @@ def upload_to_r2(local_path: Path, object_key: str) -> str:
 
 
 def extract_embedded_links(message) -> List[Tuple[str, str]]:
-    """Extracts (anchor_text, url) pairs from Telegram message entities."""
+    """
+    Accurately extracts (anchor_text, url) using UTF-16-LE code units
+    so emojis before links NEVER shift/cut off characters like 'MCQ' -> 'CQ'.
+    """
     results: List[Tuple[str, str]] = []
     raw_text = message.message or ""
+    utf16_bytes = raw_text.encode("utf-16-le")
+
     for ent in message.entities or []:
         if isinstance(ent, MessageEntityTextUrl):
-            label = raw_text[ent.offset : ent.offset + ent.length].strip()
+            start = ent.offset * 2
+            end = (ent.offset + ent.length) * 2
+            label = utf16_bytes[start:end].decode("utf-16-le", errors="ignore").strip()
             results.append((label, ent.url))
     return results
 
 
 async def fetch_album_documents(client: TelegramClient, peer, msg_id: int) -> List[Tuple[str, object]]:
-    """Fetches a message and any grouped album PDFs around msg_id."""
     msg = await client.get_messages(peer, ids=msg_id)
     if not msg:
         return []
@@ -151,16 +192,11 @@ async def ingest_telegram_message(
     paper_type: Optional[str] = None,
     filter_sinhala_tutes: bool = True,
 ) -> Dict:
-    """
-    Main smart ingestion pipeline.
-    Returns a clean Lumina resource object ready to save in Firebase RTDB.
-    Zero source Telegram URLs or channel names are kept in the output.
-    """
     parsed = parse_telegram_link(message_link)
     if not parsed:
         raise ValueError("Invalid Telegram message link format.")
     if not (TELEGRAM_API_ID and TELEGRAM_API_HASH and TELEGRAM_SESSION):
-        raise RuntimeError("Telegram Core credentials (API_ID, API_HASH, SESSION_STRING) are not configured.")
+        raise RuntimeError("Telegram Core credentials are not configured.")
 
     peer, msg_id = parsed
     bio_sinhala_only = teacher_id == "bio_sashanka" and category == "papers"
@@ -171,32 +207,50 @@ async def ingest_telegram_message(
         if not root_msg:
             raise ValueError("Message not found or inaccessible with current session.")
 
-        raw_lines = [ln.strip() for ln in (root_msg.message or "").splitlines() if ln.strip()]
-        # Clean title: remove emojis/external tags
-        title = re.sub(r"[@©]\S+", "", raw_lines[0] if raw_lines else f"{year} Resource").strip(" ✅🟢📌|")
+        raw_lines = [clean_text_label(ln) for ln in (root_msg.message or "").splitlines() if clean_text_label(ln)]
+        title = raw_lines[0] if raw_lines else f"{year} Paper"
         embedded = extract_embedded_links(root_msg)
 
         with tempfile.TemporaryDirectory(prefix="lumina_ingest_") as tmpdir:
             tmp = Path(tmpdir)
 
-            # ---- STRUCTURE A: PAPERS (e.g., AP Main Paper / Full Paper / Bio Paper) ----
             if category == "papers":
                 sections = []
-                for label, url in embedded:
-                    lbl_upper = label.upper()
-                    # Video discussion links (YouTube / direct stream)
-                    if "DISCUSSION" in lbl_upper or "VIDEO" in lbl_upper or "WATCH" in lbl_upper:
-                        med = detect_medium(label)
+                for raw_label, url in embedded:
+                    lbl_clean = clean_text_label(raw_label)
+                    lbl_upper = lbl_clean.upper()
+                    is_yt = "youtu.be" in url or "youtube.com" in url
+                    is_vid_label = "DISCUSSION" in lbl_upper or "VIDEO" in lbl_upper or "WATCH" in lbl_upper
+
+                    # Direct YouTube / Video Discussion link
+                    if is_yt or is_vid_label:
+                        sub_parsed = parse_telegram_link(url)
+                        final_vid_url = url
+                        # If discussion link points to another Telegram post containing a YouTube link, resolve it
+                        if sub_parsed and not is_yt:
+                            sub_msg = await client.get_messages(sub_parsed[0], ids=sub_parsed[1])
+                            if sub_msg:
+                                sub_links = extract_embedded_links(sub_msg)
+                                for _, su in sub_links:
+                                    if "youtu" in su:
+                                        final_vid_url = su
+                                        break
+                                if final_vid_url == url and sub_msg.message:
+                                    yt_m = re.search(r"https?://(?:www\.)?(?:youtube\.com|youtu\.be)/\S+", sub_msg.message)
+                                    if yt_m:
+                                        final_vid_url = yt_m.group(0)
+
+                        med = detect_medium(lbl_clean)
                         if bio_sinhala_only and med != "sm":
                             continue
                         sections.append({
-                            "label": label.title(),
+                            "label": normalize_paper_section_label(lbl_clean, is_video=True),
                             "kind": "video",
-                            "mediums": {med: url},
+                            "mediums": {med: final_vid_url},
                         })
                         continue
 
-                    # Sub-link pointing to a PDF or SM/EM/TM PDF album
+                    # Sub-link pointing to PDF or SM/EM/TM PDF album
                     sub_parsed = parse_telegram_link(url)
                     if sub_parsed:
                         sub_peer, sub_id = sub_parsed
@@ -206,7 +260,7 @@ async def ingest_telegram_message(
                             med = detect_medium(fname)
                             if bio_sinhala_only and med != "sm":
                                 continue
-                            clean_name = clean_filename(fname, f"{title}_{label}_{med}")
+                            clean_name = clean_filename(fname, f"{title}_{lbl_clean}_{med}")
                             raw_path = tmp / f"raw_{doc_msg.id}.pdf"
                             san_path = tmp / clean_name
                             await client.download_media(doc_msg, file=str(raw_path))
@@ -217,9 +271,8 @@ async def ingest_telegram_message(
                             uploaded_files.append(cdn_url)
 
                         if medium_urls:
-                            nice_label = f"Download or View {label.title()}"
                             sections.append({
-                                "label": nice_label,
+                                "label": normalize_paper_section_label(lbl_clean, is_video=False),
                                 "kind": "pdf",
                                 "mediums": medium_urls,
                             })
@@ -231,22 +284,19 @@ async def ingest_telegram_message(
                     "uploaded_files": uploaded_files,
                 }
 
-            # ---- STRUCTURE B: THEORY / REVISION (VIDEO : WATCH NOW + TUTE/PDF : ACCESS) ----
+            # Fallback Theory/Revision ingestion
             video_url = None
             pdf_url = None
-            for label, url in embedded:
-                lbl_upper = label.upper()
+            for raw_label, url in embedded:
+                lbl_upper = clean_text_label(raw_label).upper()
                 if "WATCH" in lbl_upper or "VIDEO" in lbl_upper or "youtu" in url:
                     video_url = url
                 elif "ACCESS" in lbl_upper or "TUTE" in lbl_upper or "PDF" in lbl_upper:
                     sub_parsed = parse_telegram_link(url)
                     if sub_parsed:
-                        sub_peer, sub_id = sub_parsed
-                        album_docs = await fetch_album_documents(client, sub_peer, sub_id)
+                        album_docs = await fetch_album_documents(client, sub_parsed[0], sub_parsed[1])
                         for fname, doc_msg in album_docs:
-                            med = detect_medium(fname)
-                            # Filter Sinhala Medium tutes only when enabled
-                            if filter_sinhala_tutes and med != "sm":
+                            if filter_sinhala_tutes and detect_medium(fname) != "sm":
                                 continue
                             clean_name = clean_filename(fname, f"{title}_tute")
                             raw_path = tmp / f"raw_{doc_msg.id}.pdf"

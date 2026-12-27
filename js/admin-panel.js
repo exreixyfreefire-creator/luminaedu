@@ -1,22 +1,112 @@
 /* ============================================================
-   LUMINA EDU LK v2 — ADMIN PANEL CONTROLLER
-   - Smart Telegram Link Ingestion -> Python/C++ Backend
-   - Dynamic Syllabus Editor (Insert anywhere, Rename, Reorder, Hide)
-   - Class Button Visibility Matrix (Hide/Show any Year/Theory/Revision/Paper)
-   - Google Sheets API Config & Live Sync Test
-   - Social & App Download Links Manager
-   - Trilingual Info Box Editor (Sinhala / Tamil / English)
-   - Instant Push Notification Broadcaster
+   LUMINA EDU LK v2.1 — ADMIN PANEL CONTROLLER
+   - Admin Lock Gate (default januzz / 0308 + Email Reset to rajithathejan21@gmail.com)
+   - Change Admin Username & Password inside Admin Panel
+   - Tab 1: Papers Smart Telegram Auto-Upload (+ Optional YouTube Override)
+   - Tab 2: Classic MindSpark Recordings & Whole Unit Tute Upload
+            (+ 2026 Revision -> 2026 Theory Cross-Publish)
+   - Tab 3: Syllabus & Visibility Matrix
+   - Tab 4: Logged-In Users Directory
+   - Tab 5: Push Broadcast
+   - Tab 6: Sheets, Links, Trilingual Info Box & Admin Lock Settings
    ============================================================ */
 
 window.LuminaAdmin = (() => {
+  let isAdminUnlocked = false;
+  let adminCreds = { username: "januzz", password: "0308", recoveryEmail: "rajithathejan21@gmail.com" };
+
   function init() {
+    loadAdminCredentials();
+    bindLockModal();
     bindTabs();
-    populateIngestDropdowns();
+    populateDropdowns();
     loadIntegrationsIntoForm();
     renderVisibilityMatrix();
     renderLessonEditor();
     bindActions();
+  }
+
+  function loadAdminCredentials() {
+    const local = JSON.parse(localStorage.getItem("lumina_admin_auth") || "null");
+    if (local && local.username && local.password) adminCreds = { ...adminCreds, ...local };
+
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/adminAuth").on("value", (snap) => {
+        const val = snap.val();
+        if (val && val.username && val.password) {
+          adminCreds = { ...adminCreds, ...val };
+          localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds));
+        }
+      });
+    }
+  }
+
+  function requestOpenAdmin() {
+    if (isAdminUnlocked) {
+      window.LuminaApp.switchView("admin");
+      renderLoggedInUsers();
+      return;
+    }
+    document.getElementById("admin-lock-error")?.classList.add("hidden");
+    document.getElementById("admin-lock-user").value = "";
+    document.getElementById("admin-lock-pass").value = "";
+    document.getElementById("admin-lock-modal").classList.remove("hidden");
+    document.getElementById("admin-lock-user")?.focus();
+  }
+
+  function lockAndExit() {
+    isAdminUnlocked = false;
+    window.LuminaApp.switchView("home");
+    window.LuminaToast?.("Admin Panel locked.");
+  }
+
+  function bindLockModal() {
+    document.getElementById("close-admin-lock")?.addEventListener("click", () => {
+      document.getElementById("admin-lock-modal").classList.add("hidden");
+    });
+
+    document.getElementById("admin-lock-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const u = document.getElementById("admin-lock-user").value.trim();
+      const p = document.getElementById("admin-lock-pass").value;
+      const errBox = document.getElementById("admin-lock-error");
+
+      if (u === adminCreds.username && p === adminCreds.password) {
+        isAdminUnlocked = true;
+        errBox.classList.add("hidden");
+        document.getElementById("admin-lock-modal").classList.add("hidden");
+        document.getElementById("cfg-admin-user").value = adminCreds.username;
+        window.LuminaApp.switchView("admin");
+        renderLoggedInUsers();
+        window.LuminaToast?.("Admin Panel unlocked!");
+      } else {
+        errBox.textContent = "Invalid Admin username or password.";
+        errBox.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("admin-forgot-btn")?.addEventListener("click", async () => {
+      const cfg = window.LuminaApp.getIntegrations();
+      const backend = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+      try {
+        const res = await fetch(`${backend}/api/v1/admin/reset-email`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "rajithathejan21@gmail.com",
+            username: adminCreds.username
+          })
+        });
+        const data = await res.json();
+        if (res.ok) {
+          window.LuminaToast?.(data.message || "Reset email sent to rajithathejan21@gmail.com!");
+        } else {
+          window.LuminaToast?.(data.detail || "Reset email queued for rajithathejan21@gmail.com.");
+        }
+      } catch {
+        window.LuminaToast?.("Reset request logged for rajithathejan21@gmail.com.");
+      }
+    });
   }
 
   function bindTabs() {
@@ -25,63 +115,84 @@ window.LuminaAdmin = (() => {
         document.querySelectorAll("[data-admin-tab]").forEach((b) => b.classList.remove("active"));
         document.querySelectorAll(".admin-panel-tab").forEach((p) => p.classList.remove("active"));
         btn.classList.add("active");
-        document.getElementById(`admin-tab-${btn.dataset.adminTab}`)?.classList.add("active");
+        const tabId = btn.dataset.adminTab;
+        document.getElementById(`admin-tab-${tabId}`)?.classList.add("active");
+        if (tabId === "users") renderLoggedInUsers();
       });
     });
   }
 
-  function populateIngestDropdowns() {
-    const teacherSel = document.getElementById("ingest-teacher");
-    if (!teacherSel) return;
-    teacherSel.innerHTML = window.LuminaSyllabus.teachers
+  function populateDropdowns() {
+    const teacherOptions = window.LuminaSyllabus.teachers
       .map((t) => `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`)
       .join("");
 
-    const updateLessonOptions = () => {
-      const cat = document.getElementById("ingest-category").value;
-      const isPaper = cat === "papers";
-      document.getElementById("ingest-lesson-wrap").classList.toggle("hidden", isPaper);
-      document.getElementById("ingest-papertype-wrap").classList.toggle("hidden", !isPaper);
+    const ingestTeacher = document.getElementById("ingest-teacher");
+    if (ingestTeacher) ingestTeacher.innerHTML = teacherOptions;
 
-      const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === teacherSel.value);
-      const lessons = window.LuminaApp.getSyllabusForSubject(teacher?.subjectId || "physics");
-      document.getElementById("ingest-lesson").innerHTML = lessons
-        .map((l) => `<option value="${l.id}">${l.title}</option>`)
-        .join("");
-    };
-
-    teacherSel.addEventListener("change", updateLessonOptions);
-    document.getElementById("ingest-category")?.addEventListener("change", updateLessonOptions);
-    updateLessonOptions();
+    const recTeacher = document.getElementById("rec-teacher");
+    if (recTeacher) {
+      recTeacher.innerHTML = teacherOptions;
+      const updateRecLessons = () => {
+        const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === recTeacher.value);
+        const lessons = window.LuminaApp.getSyllabusForSubject(teacher?.subjectId || "physics");
+        const lessonSel = document.getElementById("rec-lesson");
+        if (lessonSel) {
+          lessonSel.innerHTML = lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
+        }
+      };
+      recTeacher.addEventListener("change", updateRecLessons);
+      updateRecLessons();
+    }
   }
 
   function bindActions() {
-    document.getElementById("run-ingest-btn")?.addEventListener("click", runSmartIngest);
+    document.getElementById("exit-admin-btn")?.addEventListener("click", lockAndExit);
+    document.getElementById("run-ingest-btn")?.addEventListener("click", runSmartPaperIngest);
+    document.getElementById("save-recording-btn")?.addEventListener("click", publishClassicRecording);
     document.getElementById("admin-syl-subject")?.addEventListener("change", renderLessonEditor);
     document.getElementById("admin-add-lesson-btn")?.addEventListener("click", addNewLesson);
+    document.getElementById("refresh-users-btn")?.addEventListener("click", renderLoggedInUsers);
     document.getElementById("send-push-broadcast-btn")?.addEventListener("click", sendCustomBroadcast);
+    document.getElementById("save-admin-creds-btn")?.addEventListener("click", saveAdminCredentials);
     document.getElementById("save-integrations-btn")?.addEventListener("click", saveIntegrations);
     document.getElementById("test-sheets-btn")?.addEventListener("click", testGoogleSheetsSync);
     document.getElementById("save-links-btn")?.addEventListener("click", saveLinks);
     document.getElementById("save-info-box-btn")?.addEventListener("click", saveInfoBox);
   }
 
-  async function runSmartIngest() {
+  async function saveAdminCredentials() {
+    const newUser = document.getElementById("cfg-admin-user").value.trim();
+    const newPass = document.getElementById("cfg-admin-pass").value.trim();
+    if (!newUser || !newPass) {
+      window.LuminaToast?.("Enter both new username and new password.");
+      return;
+    }
+    adminCreds = { username: newUser, password: newPass, recoveryEmail: "rajithathejan21@gmail.com" };
+    localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds));
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      await window.LuminaFirebase.db.ref("config/adminAuth").set(adminCreds).catch(() => {});
+    }
+    document.getElementById("cfg-admin-pass").value = "";
+    window.LuminaToast?.("Admin Panel username & password updated!");
+  }
+
+  // ---- TAB 1: PAPERS SMART TELEGRAM AUTO-UPLOAD ----
+  async function runSmartPaperIngest() {
     const logEl = document.getElementById("ingest-status-log");
     const link = document.getElementById("ingest-link").value.trim();
     if (!link) {
-      window.LuminaToast?.("Please paste a valid message link.");
+      window.LuminaToast?.("Please paste a valid Telegram Paper link.");
       return;
     }
 
     const year = document.getElementById("ingest-year").value;
-    const category = document.getElementById("ingest-category").value;
     const teacherId = document.getElementById("ingest-teacher").value;
-    const lessonId = document.getElementById("ingest-lesson").value;
     const paperType = document.getElementById("ingest-papertype").value;
-    const smOnlyTutes = document.getElementById("ingest-sm-only").checked;
+    const extraYt = document.getElementById("ingest-extra-yt")?.value.trim() || "";
     const sendPush = document.getElementById("ingest-send-push").checked;
     const cfg = window.LuminaApp.getIntegrations();
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
 
     logEl.classList.remove("hidden");
     logEl.textContent = "Connecting to Lumina Python + C++ Ingestion Engine...\n";
@@ -89,24 +200,17 @@ window.LuminaAdmin = (() => {
     const payload = {
       message_link: link,
       year,
-      category,
+      category: "papers",
       teacher_id: teacherId,
-      lesson_id: category === "papers" ? null : lessonId,
-      paper_type: category === "papers" ? paperType : null,
-      filter_sinhala_tutes: smOnlyTutes,
+      lesson_id: null,
+      paper_type: paperType,
+      extra_youtube_url: extraYt || null,
+      filter_sinhala_tutes: true,
       send_push_notification: sendPush
     };
 
-    if (!cfg.backendUrl) {
-      logEl.textContent +=
-        "[Local Preview] No Backend URL configured yet under 'Sheets, Links & Info'.\n" +
-        "Payload ready for POST /api/v1/ingest/telegram:\n" +
-        JSON.stringify(payload, null, 2);
-      return;
-    }
-
     try {
-      const res = await fetch(`${cfg.backendUrl.replace(/\/$/, "")}/api/v1/ingest/telegram`, {
+      const res = await fetch(`${backendUrl}/api/v1/ingest/telegram`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -114,10 +218,142 @@ window.LuminaAdmin = (() => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Ingestion failed");
       logEl.textContent += `Success!\nTitle: ${data.title}\nUploaded Clean Files: ${(data.uploaded_files || []).length}\nPush Sent: ${data.push_sent ? "Yes" : "No"}`;
-      window.LuminaToast?.("Content processed and published cleanly to Lumina!");
+      document.getElementById("ingest-link").value = "";
+      if (document.getElementById("ingest-extra-yt")) document.getElementById("ingest-extra-yt").value = "";
+      window.LuminaToast?.("Paper processed and published cleanly to Lumina!");
     } catch (err) {
       logEl.textContent += `Error: ${err.message}`;
     }
+  }
+
+  // ---- TAB 2: CLASSIC MINDSPARK RECORDING & WHOLE UNIT TUTE UPLOAD ----
+  async function publishClassicRecording() {
+    const year = document.getElementById("rec-year").value;
+    const category = document.getElementById("rec-category").value;
+    const teacherId = document.getElementById("rec-teacher").value;
+    const lessonId = document.getElementById("rec-lesson").value;
+    const title = document.getElementById("rec-title").value.trim();
+    const videoUrl = document.getElementById("rec-video-url").value.trim();
+    let pdfUrl = document.getElementById("rec-pdf-url").value.trim();
+    const pdfFile = document.getElementById("rec-pdf-file")?.files?.[0];
+    const wholeUnitTute = document.getElementById("rec-whole-tute").checked;
+    const crossTheory = document.getElementById("rec-cross-theory").checked;
+    const sendPush = document.getElementById("rec-send-push").checked;
+
+    if (!title || (!videoUrl && !pdfUrl && !pdfFile)) {
+      window.LuminaToast?.("Enter a title and at least a YouTube URL or PDF Tute.");
+      return;
+    }
+
+    const btn = document.getElementById("save-recording-btn");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Publishing...`;
+
+    try {
+      if (pdfFile && window.LuminaChat?.uploadFileToR2) {
+        pdfUrl = await window.LuminaChat.uploadFileToR2(pdfFile, "tutes");
+      }
+
+      const entry = {
+        id: "rec_" + Date.now(),
+        title,
+        date: new Date().toISOString().slice(0, 10),
+        videoUrl: videoUrl || "",
+        pdfUrl: pdfUrl || "",
+        wholeUnitTute: !!wholeUnitTute,
+        createdAt: Date.now()
+      };
+
+      const keysToPublish = [`${year}_${category}_${teacherId}_${lessonId}`];
+      if (crossTheory && category === "revision") {
+        keysToPublish.push(`${year}_theory_${teacherId}_${lessonId}`);
+      }
+
+      for (const key of keysToPublish) {
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          const ref = window.LuminaFirebase.db.ref(`resources/${key}`);
+          const snap = await ref.once("value");
+          const arr = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+          arr.unshift(entry);
+          await ref.set(arr);
+        }
+      }
+
+      if (sendPush) {
+        const cfg = window.LuminaApp.getIntegrations();
+        const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+        const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === teacherId);
+        fetch(`${backendUrl}/api/v1/notify/broadcast`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: `${year} ${category.toUpperCase()} — ${teacher?.name || "Lumina"}`,
+            body: `New ${wholeUnitTute ? "Whole Unit Tute" : "Recording"}: ${title}`,
+            topic: "all_users"
+          })
+        }).catch(() => {});
+      }
+
+      document.getElementById("rec-title").value = "";
+      document.getElementById("rec-video-url").value = "";
+      document.getElementById("rec-pdf-url").value = "";
+      if (document.getElementById("rec-pdf-file")) document.getElementById("rec-pdf-file").value = "";
+      document.getElementById("rec-whole-tute").checked = false;
+      document.getElementById("rec-cross-theory").checked = false;
+
+      window.LuminaToast?.(
+        crossTheory && category === "revision"
+          ? `Published to both ${year} Revision and ${year} Theory!`
+          : "Recording / Tute published cleanly!"
+      );
+    } catch (err) {
+      window.LuminaToast?.(`Failed to publish: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="fa-solid fa-plus"></i> Publish Recording / Tute`;
+    }
+  }
+
+  // ---- TAB 4: LOGGED-IN USERS DIRECTORY ----
+  async function renderLoggedInUsers() {
+    const listEl = document.getElementById("admin-users-list");
+    const countEl = document.getElementById("admin-users-count");
+    if (!listEl) return;
+
+    let users = [];
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      try {
+        const snap = await window.LuminaFirebase.db.ref("users").once("value");
+        const val = snap.val() || {};
+        users = Object.entries(val).map(([uid, u]) => ({ ...u, uid }));
+      } catch {}
+    } else {
+      users = Object.values(window.LuminaChat?.getUsersDirectory?.() || {});
+    }
+
+    users.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+    if (countEl) countEl.textContent = String(users.length);
+
+    if (!users.length) {
+      listEl.innerHTML = `<div class="muted" style="padding:12px;">No registered users found yet.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = users.map((u) => {
+      const seenStr = u.lastSeen ? new Date(u.lastSeen).toLocaleString() : "Unknown";
+      return `
+        <div class="admin-lesson-item">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;" />
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${u.name || "Student"} <span class="muted">(@${u.username || "user"})</span></div>
+              <div class="muted" style="font-size:0.75rem;">${u.email || "Guest"} • Last seen: ${seenStr}</div>
+            </div>
+          </div>
+          <span class="paper-tag">${u.online ? "Online" : "Active"}</span>
+        </div>
+      `;
+    }).join("");
   }
 
   function renderVisibilityMatrix() {
@@ -174,7 +410,7 @@ window.LuminaAdmin = (() => {
       arr.forEach((item, i) => { item.order = i + 1; });
       window.LuminaApp.saveSyllabusForSubject(subjectId, arr);
       renderLessonEditor();
-      populateIngestDropdowns();
+      populateDropdowns();
     };
 
     listEl.querySelectorAll("[data-move-up]").forEach((b) => b.addEventListener("click", () => {
@@ -214,7 +450,7 @@ window.LuminaAdmin = (() => {
     window.LuminaApp.saveSyllabusForSubject(subjectId, lessons);
     document.getElementById("admin-new-lesson-title").value = "";
     renderLessonEditor();
-    populateIngestDropdowns();
+    populateDropdowns();
     window.LuminaToast?.("Lesson inserted into syllabus!");
   }
 
@@ -229,32 +465,24 @@ window.LuminaAdmin = (() => {
     }
 
     const cfg = window.LuminaApp.getIntegrations();
-    if (cfg.backendUrl) {
-      try {
-        await fetch(`${cfg.backendUrl.replace(/\/$/, "")}/api/v1/notify/broadcast`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title, body, topic, image })
-        });
-        window.LuminaToast?.("Push notification broadcast sent to all subscribers!");
-        return;
-      } catch (err) {
-        window.LuminaToast?.(`Broadcast failed: ${err.message}`);
-        return;
-      }
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+    try {
+      await fetch(`${backendUrl}/api/v1/notify/broadcast`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, body, topic, image })
+      });
+      window.LuminaToast?.("Push notification broadcast sent to all subscribers!");
+    } catch (err) {
+      window.LuminaToast?.(`Broadcast failed: ${err.message}`);
     }
-
-    if ("Notification" in window && Notification.permission === "granted") {
-      new Notification(title, { body, icon: image || "https://cdn-icons-png.flaticon.com/512/3135/3135715.png" });
-    }
-    window.LuminaToast?.("Broadcast queued (Connect Backend URL for global FCM delivery).");
   }
 
   function loadIntegrationsIntoForm() {
     const cfg = window.LuminaApp.getIntegrations();
     document.getElementById("cfg-sheets-url").value = cfg.sheetsUrl || "";
     document.getElementById("cfg-sheets-id").value = cfg.sheetsId || "";
-    document.getElementById("cfg-backend-url").value = cfg.backendUrl || "";
+    document.getElementById("cfg-backend-url").value = cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com";
 
     const links = window.LuminaApp.getSocialAndDownloadLinks();
     document.getElementById("link-tiktok").value = links.tiktok || "";
@@ -278,7 +506,7 @@ window.LuminaAdmin = (() => {
     const cfg = {
       sheetsUrl: document.getElementById("cfg-sheets-url").value.trim(),
       sheetsId: document.getElementById("cfg-sheets-id").value.trim(),
-      backendUrl: document.getElementById("cfg-backend-url").value.trim()
+      backendUrl: document.getElementById("cfg-backend-url").value.trim() || "https://lumina-edu-lk-core.onrender.com"
     };
     window.LuminaApp.saveIntegrations(cfg);
     window.LuminaToast?.("Google Sheets API & Backend config saved!");
@@ -327,5 +555,5 @@ window.LuminaAdmin = (() => {
     window.LuminaToast?.("Trilingual Info Box published!");
   }
 
-  return { init };
+  return { init, requestOpenAdmin, lockAndExit, renderLoggedInUsers };
 })();

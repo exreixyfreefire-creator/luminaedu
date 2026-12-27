@@ -1,7 +1,8 @@
 /* ============================================================
-   LUMINA EDU LK v2 — PREMIUM RECORDING VIDEO PLAYER
-   Supports MP4, HLS (.m3u8), YouTube Privacy-Enhanced Embed,
-   Speed 0.75x-2.0x, ±10s Skip, Resume Position & PiP
+   LUMINA EDU LK v2.1 — PREMIUM RECORDING VIDEO PLAYER
+   - YouTube Privacy-Enhanced Embed + Dismissible VPN Info Box
+   - Direct "Watch Recording via YouTube" button for VPN users
+   - MP4 / HLS (.m3u8), Speed 0.75x-2.0x, ±10s Skip, Resume & PiP
    ============================================================ */
 
 window.LuminaVideoPlayer = (() => {
@@ -12,9 +13,14 @@ window.LuminaVideoPlayer = (() => {
   const modal = () => document.getElementById("video-player-modal");
   const stage = () => document.getElementById("video-stage");
   const controlsBar = () => document.getElementById("video-custom-controls");
+  const vpnBanner = () => document.getElementById("vpn-info-banner");
+  const ytBtn = () => document.getElementById("watch-via-yt-btn");
 
   function init() {
     document.getElementById("video-close-btn")?.addEventListener("click", close);
+    document.getElementById("close-vpn-banner")?.addEventListener("click", () => {
+      vpnBanner()?.classList.add("hidden");
+    });
     document.getElementById("video-speed-select")?.addEventListener("change", (e) => {
       if (activeVideoEl) activeVideoEl.playbackRate = parseFloat(e.target.value);
     });
@@ -42,20 +48,24 @@ window.LuminaVideoPlayer = (() => {
   }
 
   function extractYouTubeId(url) {
-    const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    const m = String(url || "").match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
     return m ? m[1] : null;
   }
 
   function open(url, title = "Class Recording", subtitle = "") {
+    if (!url) return;
     cleanup();
     currentId = `lumina_vid_${btoa(unescape(encodeURIComponent(url))).slice(0, 24)}`;
     document.getElementById("video-title").textContent = title;
     document.getElementById("video-subtitle").textContent = subtitle;
     modal().classList.remove("hidden");
+    window.LuminaApp?.pushModalHistory?.("video");
 
     const ytId = extractYouTubeId(url);
     if (ytId) {
       controlsBar().classList.add("hidden");
+      if (ytBtn()) ytBtn().href = `https://www.youtube.com/watch?v=${ytId}`;
+      vpnBanner()?.classList.remove("hidden");
       stage().innerHTML = `
         <iframe
           src="https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1"
@@ -65,6 +75,7 @@ window.LuminaVideoPlayer = (() => {
       return;
     }
 
+    vpnBanner()?.classList.add("hidden");
     controlsBar().classList.remove("hidden");
     const video = document.createElement("video");
     video.controls = false;
@@ -82,7 +93,6 @@ window.LuminaVideoPlayer = (() => {
       video.src = url;
     }
 
-    // Resume last watched timestamp
     const savedSec = parseFloat(localStorage.getItem(currentId) || "0");
     video.addEventListener("loadedmetadata", () => {
       if (savedSec > 5 && savedSec < (video.duration - 10)) {
@@ -122,6 +132,7 @@ window.LuminaVideoPlayer = (() => {
     if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
     if (activeVideoEl) { activeVideoEl.pause(); activeVideoEl.src = ""; activeVideoEl = null; }
     stage().innerHTML = "";
+    vpnBanner()?.classList.add("hidden");
   }
 
   function close() {

@@ -1,10 +1,12 @@
 /* ============================================================
-   LUMINA EDU LK v2 — MAIN APPLICATION CONTROLLER
-   - Home Screen: 2026 / 2027 / 2028 / 2029 Theory + Revision & Papers
-   - Drill-down: Year -> Theory / Revision / Papers -> Teachers -> Lessons / Papers
-   - Medium full names shown ONLY when available (Bio Papers = Sinhala Medium only)
-   - Zero Sinhala in main UI; Trilingual Info Box with Close button
-   - App Downloads & Contact Us (TikTok, WhatsApp, Telegram, Instagram, Facebook)
+   LUMINA EDU LK v2.1 — MAIN APPLICATION CONTROLLER
+   - Splash screen & zero loading flash
+   - Apple-style in-app Back navigation + left-edge swipe back
+   - Global Refresh button (live-reloads Firebase data without restart)
+   - Default Render Backend URL + Live Firebase config/* sync
+   - Whole Unit Tutes pinned + Built-in PDF Viewer for Theory/Revision
+   - Cover Photo upload, 3-Account Switcher, Privacy, Media Lightbox
+   - Click Ripple & Desktop Cursor Glow animations
    ============================================================ */
 
 window.LuminaToast = (message) => {
@@ -17,8 +19,22 @@ window.LuminaToast = (message) => {
   setTimeout(() => el.remove(), 3400);
 };
 
+window.LuminaLightbox = (() => {
+  function open(src) {
+    if (!src) return;
+    document.getElementById("lightbox-img").src = src;
+    document.getElementById("media-lightbox").classList.remove("hidden");
+  }
+  function close() {
+    document.getElementById("media-lightbox").classList.add("hidden");
+  }
+  return { open, close };
+})();
+
 window.LuminaApp = (() => {
+  const DEFAULT_BACKEND_URL = "https://lumina-edu-lk-core.onrender.com";
   let navState = { year: null, category: null, teacherId: null, lessonId: null };
+  let activeView = "home";
   let liveResources = { ...window.LuminaSyllabus.sampleResources };
 
   function getVisibilityConfig() {
@@ -50,7 +66,8 @@ window.LuminaApp = (() => {
   }
 
   function getIntegrations() {
-    return JSON.parse(localStorage.getItem("lumina_integrations") || "{}");
+    const saved = JSON.parse(localStorage.getItem("lumina_integrations") || "{}");
+    return { backendUrl: DEFAULT_BACKEND_URL, ...saved, backendUrl: saved.backendUrl || DEFAULT_BACKEND_URL };
   }
   function saveIntegrations(cfg) {
     localStorage.setItem("lumina_integrations", JSON.stringify(cfg));
@@ -82,12 +99,12 @@ window.LuminaApp = (() => {
 
   function getInfoBoxConfig() {
     const defaults = {
-      title: "Welcome to Lumina Edu LK v2",
-      en: "Welcome to the redesigned Lumina Edu LK! Enjoy our fast built-in PDF viewer, upgraded recording player, and Lumina Note Sharing channel.",
+      title: "Welcome to Lumina Edu LK",
+      en: "Welcome to Lumina Edu LK! Enjoy our fast built-in PDF viewer, upgraded recording player, and Lumina Note Sharing channel.",
       si: "නවතම Lumina Edu LK වෙත සාදරයෙන් පිළිගනිමු! වේගවත් PDF Viewer පහසුකම, නවීන Recording Player එක සහ Lumina Note Sharing චැනලය දැන් ඔබට භාවිතා කළ හැක.",
       ta: "புதிய Lumina Edu LK தளத்திற்கு வரவேற்கிறோம்! வேகமான PDF பார்வையாளர், மேம்படுத்தப்பட்ட வீடியோ பிளேயர் மற்றும் Lumina Note Sharing சேனலை இப்போது பயன்படுத்தலாம்.",
       enabled: true,
-      version: 1
+      version: 2
     };
     return { ...defaults, ...JSON.parse(localStorage.getItem("lumina_info_box") || "{}") };
   }
@@ -107,12 +124,72 @@ window.LuminaApp = (() => {
     document.getElementById("trilingual-info-modal").classList.remove("hidden");
   }
 
+  // ---- APPLE-STYLE IN-APP NAVIGATION & BACK HANDLING ----
+  function pushNavHistory() {
+    try { history.pushState({ lumina: true, view: activeView, nav: { ...navState } }, ""); } catch {}
+  }
+
+  function updateBackButton() {
+    const btn = document.getElementById("ios-back-btn");
+    if (!btn) return;
+    const isDeepHome = activeView === "home" && !!navState.year;
+    const isOtherView = activeView !== "home";
+    const isChatRoom = window.LuminaChat?.isRoomOpen?.();
+    btn.classList.toggle("hidden", !(isDeepHome || isOtherView || isChatRoom));
+  }
+
+  function handleAppleBack() {
+    // 1. Close open fullscreen modals first
+    if (!document.getElementById("media-lightbox").classList.contains("hidden")) {
+      window.LuminaLightbox.close(); return;
+    }
+    if (!document.getElementById("pdf-viewer-modal").classList.contains("hidden")) {
+      window.LuminaPDFViewer.close(); return;
+    }
+    if (!document.getElementById("video-player-modal").classList.contains("hidden")) {
+      window.LuminaVideoPlayer.close(); return;
+    }
+    const openBackdrop = ["user-profile-modal", "status-viewer-modal", "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal"]
+      .find((id) => !document.getElementById(id)?.classList.contains("hidden"));
+    if (openBackdrop) {
+      document.getElementById(openBackdrop).classList.add("hidden"); return;
+    }
+
+    // 2. If inside an open chat room, go back to chat list
+    if (activeView === "messages" && window.LuminaChat?.isRoomOpen?.()) {
+      window.LuminaChat.closeRoom();
+      return;
+    }
+
+    // 3. If in another tab, return to Home
+    if (activeView !== "home") {
+      switchView("home");
+      return;
+    }
+
+    // 4. Step up Home class hierarchy
+    if (navState.lessonId) navState.lessonId = null;
+    else if (navState.teacherId) navState.teacherId = null;
+    else if (navState.category) navState.category = null;
+    else if (navState.year) navState.year = null;
+    renderClassesStage();
+  }
+
   function switchView(viewName) {
+    if (viewName !== "messages" && window.LuminaChat?.isRoomOpen?.()) {
+      document.body.classList.remove("in-chat-room");
+    } else if (viewName === "messages" && window.LuminaChat?.isRoomOpen?.()) {
+      document.body.classList.add("in-chat-room");
+    }
+    activeView = viewName;
     document.querySelectorAll(".app-view").forEach((v) => v.classList.remove("active"));
     document.getElementById(`view-${viewName}`)?.classList.add("active");
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.nav === viewName);
     });
+    if (viewName === "settings") renderAccountSwitcher();
+    updateBackButton();
+    pushNavHistory();
   }
 
   function renderBreadcrumb() {
@@ -145,13 +222,13 @@ window.LuminaApp = (() => {
 
   function renderClassesStage() {
     renderBreadcrumb();
+    updateBackButton();
     const stage = document.getElementById("classes-stage");
     const footer = document.getElementById("home-footer-widgets");
     const vis = getVisibilityConfig();
 
-    // LEVEL 1: Home Year Buttons (2026, 2027, 2028, 2029)
+    // LEVEL 1: Home Year Buttons
     if (!navState.year) {
-      footer.classList.remove("hidden");
       const visibleYears = window.LuminaSyllabus.years.filter((y) => vis[y]?.visible !== false);
       stage.innerHTML = `
         <div class="year-grid">
@@ -167,15 +244,16 @@ window.LuminaApp = (() => {
           `).join("")}
         </div>
       `;
+      footer.classList.remove("hidden");
       stage.querySelectorAll("[data-year]").forEach((b) => {
-        b.addEventListener("click", () => { navState.year = b.dataset.year; renderClassesStage(); });
+        b.addEventListener("click", () => { navState.year = b.dataset.year; pushNavHistory(); renderClassesStage(); });
       });
       return;
     }
 
     footer.classList.add("hidden");
 
-    // LEVEL 2: 3 Separate Buttons (e.g., 2026 Theory, 2026 Revision, 2026 Papers)
+    // LEVEL 2: Theory / Revision / Papers
     if (!navState.category) {
       const yCfg = vis[navState.year] || {};
       const visibleCats = window.LuminaSyllabus.categories.filter((c) => yCfg[c.id] !== false);
@@ -191,12 +269,12 @@ window.LuminaApp = (() => {
         </div>
       `;
       stage.querySelectorAll("[data-cat]").forEach((b) => {
-        b.addEventListener("click", () => { navState.category = b.dataset.cat; renderClassesStage(); });
+        b.addEventListener("click", () => { navState.category = b.dataset.cat; pushNavHistory(); renderClassesStage(); });
       });
       return;
     }
 
-    // LEVEL 3: Teachers List
+    // LEVEL 3: Teachers
     if (!navState.teacherId) {
       stage.innerHTML = `
         <div class="teacher-grid">
@@ -213,17 +291,19 @@ window.LuminaApp = (() => {
         </div>
       `;
       stage.querySelectorAll("[data-teacher]").forEach((b) => {
-        b.addEventListener("click", () => { navState.teacherId = b.dataset.teacher; renderClassesStage(); });
+        b.addEventListener("click", () => { navState.teacherId = b.dataset.teacher; pushNavHistory(); renderClassesStage(); });
       });
       return;
     }
 
     const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === navState.teacherId);
 
-    // LEVEL 4A: Papers View (Full Papers, Main Papers, Half Papers with Dynamic SM/EM/TM Mediums)
+    // LEVEL 4A: Papers View (Clean standardized labels + auto-fetched YouTube discussions)
     if (navState.category === "papers") {
       const key = `${navState.year}_papers_${teacher.id}`;
-      const papers = liveResources[key] || [];
+      const rawPapers = liveResources[key] || [];
+      const papers = Array.isArray(rawPapers) ? rawPapers : Object.values(rawPapers);
+
       if (!papers.length) {
         stage.innerHTML = `
           <div class="glass-card" style="text-align:center;padding:36px 20px;">
@@ -245,19 +325,18 @@ window.LuminaApp = (() => {
             <span class="paper-tag">${p.paperType || "Paper"}</span>
           </div>
           ${(p.sections || []).map((sec) => {
-            // Bio strictly Sinhala Medium only; others show full names ONLY for mediums that exist
             const allowedMediums = teacher.papersSinhalaOnly
               ? Object.entries(sec.mediums || {}).filter(([k]) => k === "sm")
               : Object.entries(sec.mediums || {});
-
+            if (!allowedMediums.length) return "";
             return `
               <div>
-                <div style="font-size:0.84rem;font-weight:700;margin-bottom:8px;color:var(--text-secondary);">${sec.label}</div>
+                <div style="font-size:0.82rem;font-weight:800;letter-spacing:0.03em;margin-bottom:8px;color:var(--text-secondary);">${sec.label}</div>
                 <div class="medium-btn-group">
                   ${allowedMediums.map(([medKey, url]) => {
                     const medLabel = window.LuminaSyllabus.mediumLabels[medKey] || medKey.toUpperCase();
                     if (sec.kind === "video") {
-                      return `<button class="resource-btn video" data-open-video="${url}" data-res-title="${p.title} — ${sec.label} (${medLabel})"><i class="fa-solid fa-play"></i> Watch (${medLabel})</button>`;
+                      return `<button class="resource-btn video" data-open-video="${url}" data-res-title="${p.title} — ${sec.label}"><i class="fa-solid fa-play"></i> Watch ${sec.label}${allowedMediums.length > 1 ? ` (${medLabel})` : ""}</button>`;
                     }
                     return `<button class="resource-btn" data-open-pdf="${url}" data-res-title="${p.title} — ${sec.label} (${medLabel})"><i class="fa-solid fa-file-pdf"></i> ${medLabel}</button>`;
                   }).join("")}
@@ -272,7 +351,7 @@ window.LuminaApp = (() => {
       return;
     }
 
-    // LEVEL 4B: Theory / Revision 2019 New A/L Syllabus Lessons
+    // LEVEL 4B: Theory / Revision Syllabus Lessons
     if (!navState.lessonId) {
       const lessons = getSyllabusForSubject(teacher.subjectId);
       stage.innerHTML = `
@@ -292,24 +371,31 @@ window.LuminaApp = (() => {
         </div>
       `;
       stage.querySelectorAll("[data-lesson-id]").forEach((row) => {
-        row.addEventListener("click", () => { navState.lessonId = row.dataset.lessonId; renderClassesStage(); });
+        row.addEventListener("click", () => { navState.lessonId = row.dataset.lessonId; pushNavHistory(); renderClassesStage(); });
       });
       return;
     }
 
-    // LEVEL 5: Recordings & Sinhala Medium Tutes inside a Lesson
+    // LEVEL 5: Recordings & Tutes (Whole Unit Tutes pinned on top, PDFs open in built-in PDF viewer)
     const lessonKey = `${navState.year}_${navState.category}_${teacher.id}_${navState.lessonId}`;
-    const items = liveResources[lessonKey] || [];
+    const rawItems = liveResources[lessonKey] || [];
+    const items = (Array.isArray(rawItems) ? rawItems : Object.values(rawItems))
+      .slice()
+      .sort((a, b) => (b.wholeUnitTute ? 1 : 0) - (a.wholeUnitTute ? 1 : 0));
+
     stage.innerHTML = items.length
       ? items.map((item) => `
-          <div class="paper-card">
+          <div class="paper-card" ${item.wholeUnitTute ? 'style="border-color:rgba(100,210,255,0.45);"' : ""}>
             <div class="paper-card-header">
-              <h3>${item.title}</h3>
-              <span class="muted">${item.date || ""}</span>
+              <div>
+                <h3>${item.title}</h3>
+                <span class="muted">${item.date || ""}</span>
+              </div>
+              ${item.wholeUnitTute ? '<span class="paper-tag"><i class="fa-solid fa-book"></i> Whole Unit Tute</span>' : ""}
             </div>
             <div class="medium-btn-group">
               ${item.videoUrl ? `<button class="resource-btn video" data-open-video="${item.videoUrl}" data-res-title="${item.title}"><i class="fa-solid fa-play"></i> Watch Recording</button>` : ""}
-              ${item.pdfUrl ? `<button class="resource-btn" data-open-pdf="${item.pdfUrl}" data-res-title="${item.title} Tute"><i class="fa-solid fa-file-pdf"></i> View / Download Tute</button>` : ""}
+              ${item.pdfUrl ? `<button class="resource-btn" data-open-pdf="${item.pdfUrl}" data-res-title="${item.title}"><i class="fa-solid fa-file-pdf"></i> View / Download Tute</button>` : ""}
             </div>
           </div>
         `).join("")
@@ -317,7 +403,7 @@ window.LuminaApp = (() => {
         <div class="glass-card" style="text-align:center;padding:36px 20px;">
           <i class="fa-solid fa-video" style="font-size:2rem;color:var(--accent);margin-bottom:10px;"></i>
           <h3>No Recordings Yet</h3>
-          <p class="muted">Recordings and Sinhala Medium tutes for this lesson will appear here once uploaded.</p>
+          <p class="muted">Recordings and tutes for this lesson will appear here once published from Admin.</p>
         </div>
       `;
     bindResourceTriggers(stage);
@@ -354,21 +440,148 @@ window.LuminaApp = (() => {
     }
   }
 
+  function renderAccountSwitcher() {
+    const box = document.getElementById("account-switcher-list");
+    if (!box) return;
+    const saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
+    const activeEmail = window.LuminaFirebase.profile?.email || "";
+    if (!saved.length) {
+      box.innerHTML = `<div class="muted" style="font-size:0.84rem;">Sign in with up to 3 accounts to switch between them quickly.</div>`;
+      return;
+    }
+    box.innerHTML = saved.map((acc) => {
+      const isCurrent = acc.email === activeEmail;
+      return `
+        <div class="account-switch-row">
+          <img src="${acc.dp || "./assets/lumina-logo.png"}" alt="" />
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.88rem;">${acc.name || "Lumina User"}</div>
+            <div class="muted" style="font-size:0.76rem;">${acc.email}</div>
+          </div>
+          ${isCurrent
+            ? '<span class="paper-tag">Active</span>'
+            : `<button class="btn-glass sm" data-switch-email="${acc.email}">Switch</button>`}
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll("[data-switch-email]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const email = btn.dataset.switchEmail;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
+          await window.LuminaFirebase.auth.signOut();
+          document.getElementById("auth-email").value = email;
+          document.getElementById("auth-password").focus();
+          window.LuminaToast?.(`Enter password to switch to ${email}`);
+        }
+      });
+    });
+  }
+
+  async function globalRefresh() {
+    const btn = document.getElementById("global-refresh-btn");
+    const icon = btn?.querySelector("i");
+    icon?.classList.add("fa-spin");
+
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      try {
+        const [resSnap, cfgSnap] = await Promise.all([
+          window.LuminaFirebase.db.ref("resources").once("value"),
+          window.LuminaFirebase.db.ref("config").once("value")
+        ]);
+        if (resSnap.val()) liveResources = { ...window.LuminaSyllabus.sampleResources, ...resSnap.val() };
+        applyRemoteConfig(cfgSnap.val());
+        renderClassesStage();
+        renderHomeFooterWidgets();
+        window.LuminaChat?.renderChatList?.();
+        window.LuminaToast?.("Refreshed latest recordings, papers & chats!");
+      } catch {
+        window.LuminaToast?.("Refresh failed. Check your connection.");
+      }
+    } else {
+      renderClassesStage();
+      window.LuminaToast?.("Refreshed!");
+    }
+
+    setTimeout(() => icon?.classList.remove("fa-spin"), 600);
+  }
+
+  function applyRemoteConfig(cfg) {
+    if (!cfg) return;
+    if (cfg.visibility) localStorage.setItem("lumina_visibility", JSON.stringify(cfg.visibility));
+    if (cfg.syllabus) localStorage.setItem("lumina_custom_syllabus", JSON.stringify(cfg.syllabus));
+    if (cfg.links) localStorage.setItem("lumina_links", JSON.stringify(cfg.links));
+    if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
+    if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
+  }
+
+  function initAnimations() {
+    // Desktop smooth cursor glow
+    const glow = document.getElementById("cursor-glow");
+    if (glow && window.matchMedia("(pointer: fine)").matches) {
+      window.addEventListener("mousemove", (e) => {
+        glow.style.transform = `translate(${e.clientX - 180}px, ${e.clientY - 180}px)`;
+      }, { passive: true });
+    }
+
+    // Click ripple on interactive elements
+    document.addEventListener("click", (e) => {
+      const target = e.target.closest("button, .year-card, .class-action-card, .lesson-row, .chat-item, .resource-btn");
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const ripple = document.createElement("span");
+      ripple.className = "click-ripple";
+      const size = Math.max(rect.width, rect.height);
+      ripple.style.width = ripple.style.height = `${size}px`;
+      ripple.style.left = `${e.clientX - rect.left - size / 2}px`;
+      ripple.style.top = `${e.clientY - rect.top - size / 2}px`;
+      if (getComputedStyle(target).position === "static") target.style.position = "relative";
+      target.style.overflow = "hidden";
+      target.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 550);
+    });
+
+    // Apple-style left-edge swipe back gesture
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    document.addEventListener("touchstart", (e) => {
+      swipeStartX = e.touches[0].clientX;
+      swipeStartY = e.touches[0].clientY;
+    }, { passive: true });
+    document.addEventListener("touchend", (e) => {
+      if (swipeStartX > 30) return;
+      const dx = e.changedTouches[0].clientX - swipeStartX;
+      const dy = Math.abs(e.changedTouches[0].clientY - swipeStartY);
+      if (dx > 65 && dy < 50) handleAppleBack();
+    }, { passive: true });
+
+    window.addEventListener("popstate", () => handleAppleBack());
+  }
+
   function bindGlobalUI() {
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.addEventListener("click", () => switchView(btn.dataset.nav));
     });
+    document.getElementById("ios-back-btn")?.addEventListener("click", handleAppleBack);
+    document.getElementById("global-refresh-btn")?.addEventListener("click", globalRefresh);
+
     document.getElementById("brand-home-trigger")?.addEventListener("click", () => {
       navState = { year: null, category: null, teacherId: null, lessonId: null };
       switchView("home");
       renderClassesStage();
     });
+
     document.getElementById("open-info-btn")?.addEventListener("click", openTrilingualInfoBox);
     document.getElementById("close-info-modal")?.addEventListener("click", () => {
       document.getElementById("trilingual-info-modal").classList.add("hidden");
     });
     document.getElementById("ack-info-modal")?.addEventListener("click", () => {
       document.getElementById("trilingual-info-modal").classList.add("hidden");
+    });
+
+    document.getElementById("close-media-lightbox")?.addEventListener("click", () => window.LuminaLightbox.close());
+    document.getElementById("media-lightbox")?.addEventListener("click", (e) => {
+      if (e.target.id === "media-lightbox") window.LuminaLightbox.close();
     });
 
     document.querySelectorAll("[data-lang]").forEach((tab) => {
@@ -382,9 +595,8 @@ window.LuminaApp = (() => {
       });
     });
 
-    document.getElementById("admin-quick-btn")?.addEventListener("click", () => switchView("admin"));
-    document.getElementById("open-admin-from-settings")?.addEventListener("click", () => switchView("admin"));
-    document.getElementById("exit-admin-btn")?.addEventListener("click", () => switchView("home"));
+    // Admin panel ALWAYS goes through the januzz / 0308 lock gate
+    document.getElementById("admin-quick-btn")?.addEventListener("click", () => window.LuminaAdmin.requestOpenAdmin());
     document.getElementById("top-profile-btn")?.addEventListener("click", () => switchView("settings"));
 
     document.getElementById("enable-push-btn")?.addEventListener("click", async () => {
@@ -401,6 +613,29 @@ window.LuminaApp = (() => {
         : `<i class="fa-solid fa-sun"></i> Light`;
     });
 
+    // Privacy controls
+    document.getElementById("privacy-last-seen")?.addEventListener("change", (e) => {
+      localStorage.setItem("lumina_privacy_last_seen", e.target.value);
+      const p = window.LuminaFirebase.profile;
+      if (p && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${p.uid}/privacy/lastSeen`).set(e.target.value).catch(() => {});
+      }
+      window.LuminaToast?.("Last Seen privacy updated.");
+    });
+    document.getElementById("privacy-read-receipts")?.addEventListener("change", (e) => {
+      localStorage.setItem("lumina_privacy_read_receipts", String(e.target.checked));
+      const p = window.LuminaFirebase.profile;
+      if (p && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${p.uid}/privacy/readReceipts`).set(e.target.checked).catch(() => {});
+      }
+    });
+
+    document.getElementById("add-switch-account-btn")?.addEventListener("click", async () => {
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
+        await window.LuminaFirebase.auth.signOut();
+      }
+    });
+
     document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
       const p = window.LuminaFirebase.profile;
       p.name = document.getElementById("settings-display-name").value.trim() || p.name;
@@ -408,22 +643,42 @@ window.LuminaApp = (() => {
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ name: p.name, username: p.username, bio: p.bio, dp: p.dp });
+        await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
+          name: p.name, username: p.username, bio: p.bio, dp: p.dp, cover: p.cover || ""
+        });
       }
       window.LuminaToast?.("Profile updated!");
     });
 
-    document.getElementById("settings-dp-file")?.addEventListener("change", (e) => {
+    document.getElementById("settings-dp-file")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        window.LuminaFirebase.profile.dp = reader.result;
-        document.getElementById("settings-dp-preview").src = reader.result;
-        document.getElementById("top-user-dp").src = reader.result;
-      };
-      reader.readAsDataURL(file);
+      window.LuminaToast?.("Uploading profile photo...");
+      const url = await window.LuminaChat.uploadFileToR2(file, "avatars");
+      window.LuminaFirebase.profile.dp = url;
+      document.getElementById("settings-dp-preview").src = url;
+      document.getElementById("top-user-dp").src = url;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${window.LuminaFirebase.profile.uid}/dp`).set(url).catch(() => {});
+      }
+      window.LuminaToast?.("Profile photo updated!");
     });
+
+    document.getElementById("settings-cover-file")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      window.LuminaToast?.("Uploading cover photo...");
+      const url = await window.LuminaChat.uploadFileToR2(file, "covers");
+      window.LuminaFirebase.profile.cover = url;
+      document.getElementById("settings-cover-preview").src = url;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${window.LuminaFirebase.profile.uid}/cover`).set(url).catch(() => {});
+      }
+      window.LuminaToast?.("Cover photo updated!");
+    });
+
+    document.getElementById("settings-dp-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));
+    document.getElementById("settings-cover-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));
 
     bindAuthModal();
   }
@@ -481,33 +736,50 @@ window.LuminaApp = (() => {
     });
   }
 
+  function hideSplash() {
+    const splash = document.getElementById("lumina-splash");
+    if (splash) {
+      splash.classList.add("fade-out");
+      setTimeout(() => splash.remove(), 450);
+    }
+  }
+
   function boot() {
     window.LuminaPDFViewer.init();
     window.LuminaVideoPlayer.init();
     bindGlobalUI();
+    initAnimations();
+
+    // Safety fallback so splash never stays stuck
+    setTimeout(hideSplash, 2600);
 
     window.LuminaFirebase.init();
     window.LuminaFirebase.onReady((user, profile) => {
-      document.getElementById("top-user-dp").src = profile.dp;
-      document.getElementById("settings-dp-preview").src = profile.dp;
+      document.getElementById("top-user-dp").src = profile.dp || "./assets/lumina-logo.png";
+      document.getElementById("settings-dp-preview").src = profile.dp || "./assets/lumina-logo.png";
+      if (profile.cover) document.getElementById("settings-cover-preview").src = profile.cover;
       document.getElementById("settings-display-name").value = profile.name || "";
       document.getElementById("settings-username").value = profile.username || "";
       document.getElementById("settings-bio").value = profile.bio || "";
-      if (profile.isAdmin) {
-        document.getElementById("admin-quick-btn").classList.remove("hidden");
-      }
 
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         window.LuminaFirebase.db.ref("resources").on("value", (snap) => {
           const val = snap.val();
-          if (val) { liveResources = { ...liveResources, ...val }; renderClassesStage(); }
+          if (val) { liveResources = { ...window.LuminaSyllabus.sampleResources, ...val }; renderClassesStage(); }
+        });
+        window.LuminaFirebase.db.ref("config").on("value", (snap) => {
+          applyRemoteConfig(snap.val());
+          renderClassesStage();
+          renderHomeFooterWidgets();
         });
       }
 
       renderClassesStage();
       renderHomeFooterWidgets();
+      renderAccountSwitcher();
       window.LuminaChat.init(profile);
       window.LuminaAdmin.init();
+      hideSplash();
 
       const info = getInfoBoxConfig();
       const seenVersion = localStorage.getItem("lumina_seen_info_v");
@@ -535,6 +807,8 @@ window.LuminaApp = (() => {
     saveSocialAndDownloadLinks,
     getInfoBoxConfig,
     saveInfoBoxConfig,
-    switchView
+    switchView,
+    updateBackButton,
+    pushModalHistory: pushNavHistory
   };
 })();

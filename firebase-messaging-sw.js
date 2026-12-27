@@ -1,19 +1,15 @@
-/* Lumina Edu LK v2 - Service Worker (FCM Push with Sender DP + Offline Cache) */
+/* Lumina Edu LK v2.1 - Service Worker (FCM Push with Sender DP + Real Lumina Icon) */
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
 
-const CACHE_NAME = 'lumina-edu-lk-v2-shell';
+const CACHE_NAME = 'lumina-edu-lk-v2.1-shell';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './css/style.css',
-  './js/firebase-config.js',
-  './js/syllabus-data.js',
-  './js/app.js',
-  './js/pdf-viewer.js',
-  './js/video-player.js',
-  './js/chat-engine.js',
-  './js/admin-panel.js',
+  './assets/lumina-logo.png',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
   './manifest.json'
 ];
 
@@ -48,7 +44,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Replace with your existing Firebase project config before deploying
 const firebaseConfig = {
   apiKey: "AIzaSyAyZiC0KtZHpSd6vxqP7KiOM--ByD-uhqo",
   authDomain: "mindspark-chat.firebaseapp.com",
@@ -61,40 +56,36 @@ const firebaseConfig = {
 };
 
 try {
-  if (firebaseConfig.apiKey !== "YOUR_FIREBASE_API_KEY") {
-    firebase.initializeApp(firebaseConfig);
-    const messaging = firebase.messaging();
+  firebase.initializeApp(firebaseConfig);
+  const messaging = firebase.messaging();
 
-    messaging.onBackgroundMessage((payload) => {
-      const data = payload.data || {};
-      const notif = payload.notification || {};
-      const title = data.title || notif.title || 'Lumina Edu LK';
-      const body = data.body || notif.body || 'New update available';
-      // Sender DP or Lumina brand icon
-      const icon = data.senderDp || notif.icon || 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png';
-      const badge = 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png';
+  messaging.onBackgroundMessage((payload) => {
+    const data = payload.data || {};
+    const notif = payload.notification || {};
+    const title = data.title || notif.title || 'Lumina Edu LK';
+    const body = data.body || notif.body || 'New update available';
+    const icon = data.senderDp || notif.icon || './assets/icon-192.png';
 
-      const options = {
-        body,
-        icon,
-        badge,
-        image: data.previewImage || undefined,
-        tag: data.tag || data.roomId || 'lumina-general',
-        renotify: true,
-        requireInteraction: data.isMention === 'true',
-        vibrate: data.isMention === 'true' ? [120, 60, 120, 60, 200] : [100, 50, 100],
-        data: {
-          url: data.clickUrl || './index.html',
-          roomId: data.roomId || '',
-          type: data.type || 'general'
-        }
-      };
+    const options = {
+      body,
+      icon,
+      badge: './assets/icon-192.png',
+      image: data.previewImage || undefined,
+      tag: data.tag || data.roomId || 'lumina-general',
+      renotify: true,
+      requireInteraction: data.isMention === 'true',
+      vibrate: data.isMention === 'true' ? [120, 60, 120, 60, 200] : [100, 50, 100],
+      data: {
+        url: data.clickUrl || './index.html',
+        roomId: data.roomId || '',
+        type: data.type || 'general'
+      }
+    };
 
-      self.registration.showNotification(title, options);
-    });
-  }
+    self.registration.showNotification(title, options);
+  });
 } catch (err) {
-  console.warn('[SW] FCM init skipped until config is populated:', err);
+  console.warn('[SW] FCM init error:', err);
 }
 
 self.addEventListener('notificationclick', (event) => {

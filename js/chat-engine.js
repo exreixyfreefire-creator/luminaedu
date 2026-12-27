@@ -1,18 +1,24 @@
 /* ============================================================
-   LUMINA EDU LK v2 — WHATSAPP-PARITY MESSAGING ENGINE
-   - Auto-joined channels: "Lumina Edu LK" & "Lumina Note Sharing"
-   - "You have Unread Messages (N)" banner + Scroll-to-Bottom button
-   - @Mention member picker -> clickable link -> User Profile Modal
-   - Mention Push Notification bypasses group/channel Mute
-   - Sender DP displayed in notifications
-   - Replies, Reactions, Voice Notes, Attachments, Mute, Search, Status
+   LUMINA EDU LK v2.1 — WHATSAPP-PARITY MESSAGING & STATUS ENGINE
+   - Hides Liquid Glass bottom nav when inside an open chat/group
+   - + New Chat modal listing ALL registered Firebase users
+   - Stickers picker, Photo/Video/PDF R2 uploads with progress ring
+   - Rich Status Composer (Photo/Video + Caption + Privacy)
+   - Status Viewer with Status Views list & Reply to Status
+   - Clickable Profile Popup (Cover + DP + Bio + Tap-to-Zoom Lightbox)
+   - Instant Notifications with Sender DP & @Mention Mute-Bypass
    ============================================================ */
 
 window.LuminaChat = (() => {
+  const DEFAULT_COVER = "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80";
+  const STICKERS = ["🔥", "🎉", "❤️", "😂", "👏", "📚", "🏆", "💯", "🧠", "✨", "🚀", "🙌", "😍", "🤯", "💪", "🎓"];
+
   let rooms = {};
   let messagesByRoom = {};
   let usersDirectory = {};
+  let statusesList = [];
   let activeRoomId = null;
+  let activeStatusId = null;
   let replyingTo = null;
   let currentFilter = "all";
   let mutedRooms = JSON.parse(localStorage.getItem("lumina_muted_rooms") || "{}");
@@ -20,10 +26,14 @@ window.LuminaChat = (() => {
   let mediaRecorder = null;
   let audioChunks = [];
   let mentionQueryStart = -1;
+  let initializedAt = Date.now();
+  let notifiedMsgIds = new Set();
 
   function init(profile) {
+    initializedAt = Date.now();
     seedDefaultData(profile);
     bindUI();
+    renderStickerGrid();
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       attachFirebaseListeners();
     } else {
@@ -39,26 +49,12 @@ window.LuminaChat = (() => {
         uid: "u_admin",
         name: "Lumina Official",
         username: "lumina_admin",
-        dp: "https://api.dicebear.com/9.x/initials/svg?seed=LO",
+        dp: "./assets/lumina-logo.png",
+        cover: DEFAULT_COVER,
         bio: "Official Lumina Edu LK Administration"
-      },
-      "u_nimal": {
-        uid: "u_nimal",
-        name: "Nimal Perera",
-        username: "nimal_27",
-        dp: "https://api.dicebear.com/9.x/avataaars/svg?seed=Nimal",
-        bio: "2027 Physical Science Student"
-      },
-      "u_kavindi": {
-        uid: "u_kavindi",
-        name: "Kavindi Silva",
-        username: "kavindi_bio",
-        dp: "https://api.dicebear.com/9.x/avataaars/svg?seed=Kavindi",
-        bio: "2027 Bio Science Student"
       }
     };
 
-    const now = Date.now();
     rooms = {
       lumina_edu_lk: {
         id: "lumina_edu_lk",
@@ -67,7 +63,7 @@ window.LuminaChat = (() => {
         verified: true,
         readOnly: false,
         autoJoin: true,
-        dp: "https://api.dicebear.com/9.x/initials/svg?seed=LE",
+        dp: "./assets/lumina-logo.png",
         pinnedText: "Welcome to Lumina Edu LK Official Channel! Turn on notifications for instant paper alerts.",
         members: Object.keys(usersDirectory)
       },
@@ -78,75 +74,52 @@ window.LuminaChat = (() => {
         verified: true,
         readOnly: false,
         autoJoin: true,
-        dp: "https://api.dicebear.com/9.x/initials/svg?seed=LN",
+        dp: "./assets/lumina-logo.png",
         pinnedText: "Share short notes, past paper tips, and study resources here. Use @username to mention members.",
         members: Object.keys(usersDirectory)
       }
     };
 
     messagesByRoom = {
-      lumina_edu_lk: [
-        {
-          id: "m1",
-          senderId: "u_admin",
-          senderName: "Lumina Official",
-          senderDp: usersDirectory.u_admin.dp,
-          text: "Welcome to Lumina Edu LK v2! New 2027 Main Paper 06 and Physics Optics recordings are live.",
-          ts: now - 3600000,
-          reactions: { "🔥": 14, "👍": 9 }
-        },
-        {
-          id: "m2",
-          senderId: "u_admin",
-          senderName: "Lumina Official",
-          senderDp: usersDirectory.u_admin.dp,
-          text: "All existing and new students have been automatically added to Lumina Note Sharing.",
-          ts: now - 1200000,
-          reactions: { "❤️": 21 }
-        }
-      ],
-      lumina_note_sharing: [
-        {
-          id: "n1",
-          senderId: "u_kavindi",
-          senderName: "Kavindi Silva",
-          senderDp: usersDirectory.u_kavindi.dp,
-          text: "Does anyone have the 07. Organic Chemistry reaction summary sheet? Tagging @nimal_27",
-          mentions: ["nimal_27"],
-          ts: now - 1800000,
-          reactions: { "👍": 3 }
-        },
-        {
-          id: "n2",
-          senderId: "u_nimal",
-          senderName: "Nimal Perera",
-          senderDp: usersDirectory.u_nimal.dp,
-          text: "Uploading my short notes PDF right now @kavindi_bio!",
-          mentions: ["kavindi_bio"],
-          ts: now - 600000,
-          reactions: { "🔥": 5 }
-        }
-      ]
+      lumina_edu_lk: [],
+      lumina_note_sharing: []
     };
   }
 
   function attachFirebaseListeners() {
     const db = window.LuminaFirebase.db;
+
     db.ref("users").on("value", (snap) => {
       const val = snap.val() || {};
       Object.entries(val).forEach(([uid, u]) => {
-        usersDirectory[uid] = { ...u, uid };
+        usersDirectory[uid] = { ...u, uid, dp: u.dp || "./assets/lumina-logo.png", cover: u.cover || DEFAULT_COVER };
       });
+      renderNewChatUsersList();
     });
 
     db.ref("rooms").on("value", (snap) => {
       const val = snap.val() || {};
+      const myUid = window.LuminaFirebase.profile?.uid;
       Object.entries(val).forEach(([id, r]) => {
+        const membersArr = r.members ? Object.keys(r.members) : Object.keys(usersDirectory);
+        // Only show DMs where I am a member; show all public channels/groups
+        if (r.type === "dm" && myUid && !membersArr.includes(myUid)) return;
+        let displayName = r.name;
+        let displayDp = r.dp || "./assets/lumina-logo.png";
+        if (r.type === "dm" && myUid) {
+          const otherUid = membersArr.find((u) => u !== myUid);
+          if (otherUid && usersDirectory[otherUid]) {
+            displayName = usersDirectory[otherUid].name || displayName;
+            displayDp = usersDirectory[otherUid].dp || displayDp;
+          }
+        }
         rooms[id] = {
           ...rooms[id],
           ...r,
           id,
-          members: r.members ? Object.keys(r.members) : Object.keys(usersDirectory)
+          name: displayName || "Chat",
+          dp: displayDp,
+          members: membersArr
         };
       });
       renderChatList();
@@ -154,15 +127,66 @@ window.LuminaChat = (() => {
 
     db.ref("messages").on("value", (snap) => {
       const val = snap.val() || {};
+      const myUid = window.LuminaFirebase.profile?.uid;
+      const myHandle = (window.LuminaFirebase.profile?.username || "").toLowerCase();
+
       Object.entries(val).forEach(([roomId, msgsObj]) => {
         const list = Object.entries(msgsObj || {})
           .map(([id, m]) => ({ ...m, id }))
           .sort((a, b) => (a.ts || 0) - (b.ts || 0));
         messagesByRoom[roomId] = list;
+
+        // Trigger live notification with Sender DP for brand-new incoming messages
+        const latest = list[list.length - 1];
+        if (
+          latest &&
+          latest.ts > initializedAt &&
+          latest.senderId !== myUid &&
+          !notifiedMsgIds.has(latest.id)
+        ) {
+          notifiedMsgIds.add(latest.id);
+          const isMentioned = (latest.mentions || []).some((h) => h.toLowerCase() === myHandle);
+          const isMuted = !!mutedRooms[roomId];
+          if ((!isMuted || isMentioned) && (document.hidden || activeRoomId !== roomId)) {
+            showIncomingNotification(roomId, latest, isMentioned);
+          }
+        }
       });
+
       renderChatList();
       if (activeRoomId) renderMessages(activeRoomId, false);
     });
+
+    db.ref("statuses").on("value", (snap) => {
+      const val = snap.val() || {};
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      statusesList = Object.entries(val)
+        .map(([id, s]) => ({ ...s, id }))
+        .filter((s) => (s.ts || 0) > cutoff)
+        .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      renderStatusFeed();
+      if (activeStatusId) updateOpenStatusViewer();
+    });
+  }
+
+  function showIncomingNotification(roomId, msg, isMentioned) {
+    const room = rooms[roomId];
+    const title = isMentioned
+      ? `${msg.senderName} mentioned you in ${room?.name || "Lumina Chat"}`
+      : `${msg.senderName} • ${room?.name || "Lumina Chat"}`;
+    const body = msg.isSticker ? `Sent a sticker ${msg.text}` : (msg.text || msg.attachmentName || "New message");
+
+    window.LuminaToast?.(`${msg.senderName}: ${body.slice(0, 60)}`);
+
+    if ("Notification" in window && Notification.permission === "granted") {
+      try {
+        new Notification(title, {
+          body,
+          icon: msg.senderDp || "./assets/lumina-logo.png",
+          badge: "./assets/icon-192.png"
+        });
+      } catch {}
+    }
   }
 
   function bindUI() {
@@ -176,12 +200,9 @@ window.LuminaChat = (() => {
       });
     });
 
-    document.getElementById("chat-back-btn")?.addEventListener("click", () => {
-      document.querySelector(".chat-layout")?.classList.remove("room-open");
-      activeRoomId = null;
-    });
+    document.getElementById("chat-back-btn")?.addEventListener("click", closeRoom);
+    document.getElementById("chat-send-btn")?.addEventListener("click", () => sendMessage());
 
-    document.getElementById("chat-send-btn")?.addEventListener("click", sendMessage);
     const input = document.getElementById("chat-message-input");
     input?.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -190,6 +211,44 @@ window.LuminaChat = (() => {
       }
     });
     input?.addEventListener("input", handleMentionInput);
+
+    // Stickers Popover
+    document.getElementById("chat-sticker-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      document.getElementById("sticker-popover")?.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      const pop = document.getElementById("sticker-popover");
+      if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target.id !== "chat-sticker-btn") {
+        pop.classList.add("hidden");
+      }
+    });
+
+    // Clickable Active Room Header -> Full Profile Modal
+    const openActiveRoomProfile = () => {
+      if (!activeRoomId) return;
+      const room = rooms[activeRoomId];
+      if (!room) return;
+      const myUid = window.LuminaFirebase.profile?.uid;
+      if (room.type === "dm") {
+        const otherUid = (room.members || []).find((u) => u !== myUid);
+        if (otherUid && usersDirectory[otherUid]) {
+          showProfileModal(usersDirectory[otherUid]);
+          return;
+        }
+      }
+      showProfileModal({
+        uid: room.id,
+        name: room.name,
+        username: room.type === "channel" ? "official_channel" : "study_group",
+        dp: room.dp || "./assets/lumina-logo.png",
+        cover: DEFAULT_COVER,
+        bio: room.pinnedText || `${(room.members || []).length} members in ${room.name}`,
+        isRoom: true
+      });
+    };
+    document.getElementById("active-room-meta-trigger")?.addEventListener("click", openActiveRoomProfile);
+    document.getElementById("active-room-dp")?.addEventListener("click", openActiveRoomProfile);
 
     document.getElementById("cancel-reply-btn")?.addEventListener("click", () => {
       replyingTo = null;
@@ -229,9 +288,83 @@ window.LuminaChat = (() => {
       document.getElementById("user-profile-modal").classList.add("hidden");
     });
 
-    document.getElementById("add-status-btn")?.addEventListener("click", addNewStatus);
+    // + New Chat All-Users Modal
+    document.getElementById("new-dm-btn")?.addEventListener("click", () => {
+      renderNewChatUsersList();
+      document.getElementById("new-chat-modal").classList.remove("hidden");
+      document.getElementById("new-chat-user-search")?.focus();
+    });
+    document.getElementById("close-new-chat-modal")?.addEventListener("click", () => {
+      document.getElementById("new-chat-modal").classList.add("hidden");
+    });
+    document.getElementById("new-chat-user-search")?.addEventListener("input", renderNewChatUsersList);
     document.getElementById("new-group-btn")?.addEventListener("click", createNewGroup);
-    document.getElementById("new-dm-btn")?.addEventListener("click", startQuickDM);
+
+    // Rich Status Composer & Viewer
+    document.getElementById("add-status-btn")?.addEventListener("click", () => {
+      document.getElementById("status-composer-modal").classList.remove("hidden");
+    });
+    document.getElementById("close-status-composer")?.addEventListener("click", () => {
+      document.getElementById("status-composer-modal").classList.add("hidden");
+    });
+    document.getElementById("publish-status-btn")?.addEventListener("click", publishRichStatus);
+
+    document.getElementById("close-status-viewer")?.addEventListener("click", () => {
+      activeStatusId = null;
+      document.getElementById("status-viewer-modal").classList.add("hidden");
+    });
+    document.getElementById("sv-reply-send")?.addEventListener("click", sendStatusReply);
+  }
+
+  function renderStickerGrid() {
+    const grid = document.getElementById("sticker-grid");
+    if (!grid) return;
+    grid.innerHTML = STICKERS.map((s) => `<button type="button" class="sticker-btn" data-sticker="${s}">${s}</button>`).join("");
+    grid.querySelectorAll("[data-sticker]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("sticker-popover")?.classList.add("hidden");
+        sendMessage({ text: btn.dataset.sticker, isSticker: true });
+      });
+    });
+  }
+
+  function renderNewChatUsersList() {
+    const listEl = document.getElementById("new-chat-users-list");
+    if (!listEl) return;
+    const q = (document.getElementById("new-chat-user-search")?.value || "").toLowerCase();
+    const myUid = window.LuminaFirebase.profile?.uid;
+    const allUsers = Object.values(usersDirectory)
+      .filter((u) => u && u.uid !== myUid && u.uid !== "u_admin")
+      .filter((u) =>
+        !q ||
+        (u.name || "").toLowerCase().includes(q) ||
+        (u.username || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q)
+      );
+
+    if (!allUsers.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:20px;">No other registered accounts found yet.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = allUsers.map((u) => `
+      <div class="new-chat-user-row" data-start-dm="${u.uid}">
+        <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.name || "Lumina Student")}</div>
+          <div class="muted" style="font-size:0.76rem;">@${escapeHtml(u.username || "student")}</div>
+        </div>
+        <i class="fa-solid fa-message" style="color:var(--accent);"></i>
+      </div>
+    `).join("");
+
+    listEl.querySelectorAll("[data-start-dm]").forEach((row) => {
+      row.addEventListener("click", () => {
+        const target = usersDirectory[row.dataset.startDm];
+        document.getElementById("new-chat-modal").classList.add("hidden");
+        if (target) openOrCreateDM(target);
+      });
+    });
   }
 
   function getUnreadCount(roomId) {
@@ -267,7 +400,7 @@ window.LuminaChat = (() => {
       if (currentFilter === "channels" && r.type !== "channel") return false;
       if (currentFilter === "groups" && r.type !== "group") return false;
       if (currentFilter === "unread" && getUnreadCount(r.id) === 0) return false;
-      if (q && !r.name.toLowerCase().includes(q)) return false;
+      if (q && !(r.name || "").toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -276,10 +409,10 @@ window.LuminaChat = (() => {
       const last = msgs[msgs.length - 1];
       const unread = getUnreadCount(r.id);
       const timeStr = last ? new Date(last.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-      const preview = last ? (last.text || (last.attachmentName ? `Attachment: ${last.attachmentName}` : "Voice Note")) : "No messages yet";
+      const preview = last ? (last.text || (last.attachmentName ? `Attachment: ${last.attachmentName}` : "Voice Note")) : "Tap to start chatting";
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
-          <img src="${r.dp}" alt="${escapeHtml(r.name)}" />
+          <img src="${r.dp || "./assets/lumina-logo.png"}" alt="${escapeHtml(r.name)}" />
           <div class="chat-item-body">
             <div class="chat-item-top">
               <span class="chat-item-name">${escapeHtml(r.name)} ${r.verified ? '<i class="fa-solid fa-circle-check" style="color:var(--accent);font-size:0.75rem;"></i>' : ""}</span>
@@ -305,16 +438,19 @@ window.LuminaChat = (() => {
     if (!room) return;
     activeRoomId = roomId;
     document.querySelector(".chat-layout")?.classList.add("room-open");
+    document.body.classList.add("in-chat-room"); // Hides Liquid Glass bottom nav inside open chat!
     document.getElementById("chat-empty-state").classList.add("hidden");
     document.getElementById("chat-active-shell").classList.remove("hidden");
 
-    document.getElementById("active-room-dp").src = room.dp;
+    document.getElementById("active-room-dp").src = room.dp || "./assets/lumina-logo.png";
     document.getElementById("active-room-name").textContent = room.name;
     document.getElementById("active-room-verified").classList.toggle("hidden", !room.verified);
     document.getElementById("active-room-sub").textContent =
       room.type === "channel"
         ? `Official Channel • ${(room.members || []).length} members`
-        : `${(room.members || []).length} participants • Online`;
+        : room.type === "dm"
+          ? "Tap name to view profile"
+          : `${(room.members || []).length} participants • Tap to view info`;
 
     const pinnedBar = document.getElementById("chat-pinned-bar");
     if (room.pinnedText) {
@@ -331,6 +467,14 @@ window.LuminaChat = (() => {
     updateMuteIcon();
     renderMessages(roomId, true);
     renderChatList();
+    window.LuminaApp?.updateBackButton?.();
+  }
+
+  function closeRoom() {
+    document.querySelector(".chat-layout")?.classList.remove("room-open");
+    document.body.classList.remove("in-chat-room");
+    activeRoomId = null;
+    window.LuminaApp?.updateBackButton?.();
   }
 
   function updateMuteIcon() {
@@ -363,22 +507,29 @@ window.LuminaChat = (() => {
 
       const mine = m.senderId === myUid;
       const timeStr = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      const formattedText = formatMessageWithMentions(m.text || "");
+      const formattedText = m.isSticker
+        ? `<div class="sticker-msg">${escapeHtml(m.text)}</div>`
+        : formatMessageWithMentions(m.text || "");
       const reactionsHtml = m.reactions
         ? `<div class="msg-reactions">${Object.entries(m.reactions).map(([em, c]) => `<span class="reaction-chip" data-react="${m.id}" data-emoji="${em}">${em} ${c}</span>`).join("")}</div>`
         : "";
 
-      const mediaHtml = m.audioUrl
-        ? `<audio controls src="${m.audioUrl}" style="max-width:220px;margin-top:6px;"></audio>`
-        : m.attachmentUrl
-          ? (m.attachmentType?.startsWith("image/")
-              ? `<img src="${m.attachmentUrl}" style="max-width:240px;border-radius:12px;margin-top:6px;display:block;" />`
-              : `<button class="resource-btn" style="margin-top:6px;" onclick="window.LuminaPDFViewer.open('${m.attachmentUrl}','${escapeHtml(m.attachmentName || "File.pdf")}')"><i class="fa-solid fa-file-pdf"></i> ${escapeHtml(m.attachmentName || "Open File")}</button>`)
-          : "";
+      let mediaHtml = "";
+      if (m.audioUrl) {
+        mediaHtml = `<audio controls src="${m.audioUrl}" style="max-width:220px;margin-top:6px;"></audio>`;
+      } else if (m.attachmentUrl) {
+        if (m.attachmentType?.startsWith("image/")) {
+          mediaHtml = `<img src="${m.attachmentUrl}" class="clickable-zoom" data-zoom-src="${m.attachmentUrl}" style="max-width:240px;border-radius:12px;margin-top:6px;display:block;cursor:zoom-in;" />`;
+        } else if (m.attachmentType?.startsWith("video/")) {
+          mediaHtml = `<video controls playsinline src="${m.attachmentUrl}" style="max-width:250px;border-radius:12px;margin-top:6px;display:block;"></video>`;
+        } else {
+          mediaHtml = `<button class="resource-btn" style="margin-top:6px;" onclick="window.LuminaPDFViewer.open('${m.attachmentUrl}','${escapeHtml(m.attachmentName || "File.pdf")}')"><i class="fa-solid fa-file-pdf"></i> ${escapeHtml(m.attachmentName || "Open File")}</button>`;
+        }
+      }
 
       htmlParts.push(`
         <div class="msg-row ${mine ? "mine" : ""}">
-          ${!mine ? `<img class="msg-avatar" src="${m.senderDp || ""}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+          ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/lumina-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
           <div class="msg-bubble" data-msg-id="${m.id}">
             <div class="msg-sender" data-profile-uid="${m.senderId}">${escapeHtml(m.senderName || "Student")}</div>
             ${m.replyTo ? `<div class="msg-reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong><div>${escapeHtml(m.replyTo.text)}</div></div>` : ""}
@@ -396,7 +547,6 @@ window.LuminaChat = (() => {
 
     listEl.innerHTML = htmlParts.join("");
 
-    // Bind clickable @mentions & avatars -> open User Profile Modal
     listEl.querySelectorAll("[data-mention-handle]").forEach((el) => {
       el.addEventListener("click", (e) => {
         e.preventDefault();
@@ -406,8 +556,10 @@ window.LuminaChat = (() => {
     listEl.querySelectorAll("[data-profile-uid]").forEach((el) => {
       el.addEventListener("click", () => openProfileByUid(el.dataset.profileUid));
     });
+    listEl.querySelectorAll("[data-zoom-src]").forEach((el) => {
+      el.addEventListener("click", () => window.LuminaLightbox?.open(el.dataset.zoomSrc));
+    });
 
-    // Double-click bubble to reply
     listEl.querySelectorAll(".msg-bubble").forEach((el) => {
       el.addEventListener("dblclick", () => {
         const found = msgs.find((x) => x.id === el.dataset.msgId);
@@ -427,12 +579,9 @@ window.LuminaChat = (() => {
 
     if (scrollInitial) {
       const anchor = document.getElementById("unread-banner-anchor");
-      if (anchor) {
-        anchor.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else {
-        scrollToBottom(false);
-      }
-      setTimeout(() => markRoomAsRead(roomId), 1500);
+      if (anchor) anchor.scrollIntoView({ behavior: "smooth", block: "center" });
+      else scrollToBottom(false);
+      setTimeout(() => markRoomAsRead(roomId), 1200);
     }
   }
 
@@ -458,10 +607,7 @@ window.LuminaChat = (() => {
 
     mentionQueryStart = caret - match[0].length;
     const query = match[1].toLowerCase();
-    const room = rooms[activeRoomId];
-    const memberIds = room?.members || Object.keys(usersDirectory);
-    const candidates = memberIds
-      .map((uid) => usersDirectory[uid])
+    const candidates = Object.values(usersDirectory)
       .filter(Boolean)
       .filter((u) =>
         (u.username || "").toLowerCase().includes(query) ||
@@ -476,7 +622,7 @@ window.LuminaChat = (() => {
     const list = document.getElementById("mention-list");
     list.innerHTML = candidates.map((u) => `
       <div class="mention-option" data-pick-handle="${escapeHtml(u.username)}">
-        <img src="${u.dp}" alt="" />
+        <img src="${u.dp || "./assets/lumina-logo.png"}" alt="" />
         <div>
           <div style="font-weight:700;font-size:0.86rem;">${escapeHtml(u.name)}</div>
           <div class="muted" style="font-size:0.75rem;">@${escapeHtml(u.username)}</div>
@@ -501,16 +647,16 @@ window.LuminaChat = (() => {
   async function sendMessage(extraPayload = {}) {
     if (!activeRoomId) return;
     const input = document.getElementById("chat-message-input");
-    const text = (input?.value || "").trim();
+    const text = extraPayload.text !== undefined ? extraPayload.text : (input?.value || "").trim();
     if (!text && !extraPayload.attachmentUrl && !extraPayload.audioUrl) return;
 
     const me = window.LuminaFirebase.profile;
-    const mentions = [...text.matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
+    const mentions = [...String(text).matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
     const msg = {
       id: "msg_" + Date.now(),
       senderId: me.uid,
       senderName: me.name,
-      senderDp: me.dp,
+      senderDp: me.dp || "./assets/lumina-logo.png",
       text,
       mentions,
       replyTo: replyingTo || null,
@@ -518,7 +664,7 @@ window.LuminaChat = (() => {
       ...extraPayload
     };
 
-    input.value = "";
+    if (extraPayload.text === undefined && input) input.value = "";
     replyingTo = null;
     document.getElementById("reply-preview-bar").classList.add("hidden");
     document.getElementById("mention-popover").classList.add("hidden");
@@ -533,12 +679,11 @@ window.LuminaChat = (() => {
       renderChatList();
     }
 
-    // Notify backend FCM engine (includes Sender DP + Mute-Bypass for @mentions)
     triggerChatPushNotification(activeRoomId, msg);
   }
 
   async function triggerChatPushNotification(roomId, msg) {
-    const cfg = JSON.parse(localStorage.getItem("lumina_integrations") || "{}");
+    const cfg = window.LuminaApp.getIntegrations();
     const room = rooms[roomId];
     if (cfg.backendUrl) {
       fetch(`${cfg.backendUrl.replace(/\/$/, "")}/api/v1/notify/chat`, {
@@ -558,19 +703,48 @@ window.LuminaChat = (() => {
     }
   }
 
-  function handleFileAttachment(e) {
+  async function uploadFileToR2(file, folder = "chat_media") {
+    const cfg = window.LuminaApp.getIntegrations();
+    if (cfg.backendUrl) {
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("folder", folder);
+        const res = await fetch(`${cfg.backendUrl.replace(/\/$/, "")}/api/v1/upload/media`, {
+          method: "POST",
+          body: fd
+        });
+        const data = await res.json();
+        if (res.ok && data.url) return data.url;
+      } catch {}
+    }
+    return await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleFileAttachment(e) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      sendMessage({
-        attachmentUrl: reader.result,
+    const progressEl = document.getElementById("chat-upload-progress");
+    const labelEl = document.getElementById("chat-upload-label");
+    if (labelEl) labelEl.textContent = `Uploading ${file.name}...`;
+    progressEl?.classList.remove("hidden");
+    try {
+      const url = await uploadFileToR2(file, "chat_media");
+      await sendMessage({
+        attachmentUrl: url,
         attachmentName: file.name,
         attachmentType: file.type
       });
-    };
-    reader.readAsDataURL(file);
-    e.target.value = "";
+    } catch {
+      window.LuminaToast?.("Upload failed. Please try again.");
+    } finally {
+      progressEl?.classList.add("hidden");
+      e.target.value = "";
+    }
   }
 
   async function toggleVoiceRecording() {
@@ -613,11 +787,19 @@ window.LuminaChat = (() => {
   }
 
   function showProfileModal(user) {
-    document.getElementById("popup-user-dp").src = user.dp;
-    document.getElementById("popup-user-name").textContent = user.name;
-    document.getElementById("popup-user-handle").textContent = `@${user.username}`;
+    const coverEl = document.getElementById("popup-user-cover");
+    const dpEl = document.getElementById("popup-user-dp");
+    coverEl.src = user.cover || DEFAULT_COVER;
+    dpEl.src = user.dp || "./assets/lumina-logo.png";
+    document.getElementById("popup-user-name").textContent = user.name || "Lumina Student";
+    document.getElementById("popup-user-handle").textContent = `@${user.username || "student"}`;
     document.getElementById("popup-user-bio").textContent = user.bio || "Lumina Edu LK Member";
+
+    coverEl.onclick = () => window.LuminaLightbox?.open(coverEl.src);
+    dpEl.onclick = () => window.LuminaLightbox?.open(dpEl.src);
+
     const dmBtn = document.getElementById("popup-dm-user-btn");
+    dmBtn.classList.toggle("hidden", !!user.isRoom || user.uid === window.LuminaFirebase.profile?.uid);
     dmBtn.onclick = () => {
       document.getElementById("user-profile-modal").classList.add("hidden");
       openOrCreateDM(user);
@@ -625,7 +807,7 @@ window.LuminaChat = (() => {
     document.getElementById("user-profile-modal").classList.remove("hidden");
   }
 
-  function openOrCreateDM(otherUser) {
+  async function openOrCreateDM(otherUser) {
     const me = window.LuminaFirebase.profile;
     const dmId = ["dm", ...[me.uid, otherUser.uid].sort()].join("_");
     if (!rooms[dmId]) {
@@ -633,71 +815,213 @@ window.LuminaChat = (() => {
         id: dmId,
         name: otherUser.name,
         type: "dm",
-        dp: otherUser.dp,
+        dp: otherUser.dp || "./assets/lumina-logo.png",
         members: [me.uid, otherUser.uid]
       };
       messagesByRoom[dmId] = [];
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`rooms/${dmId}`).set({
+          name: otherUser.name,
+          type: "dm",
+          dp: otherUser.dp || "./assets/lumina-logo.png",
+          members: { [me.uid]: true, [otherUser.uid]: true },
+          createdAt: Date.now()
+        }).catch(() => {});
+      }
     }
+    window.LuminaApp?.switchView("messages");
     openRoom(dmId);
   }
 
-  function createNewGroup() {
+  async function createNewGroup() {
     const name = prompt("Enter new group name:");
     if (!name) return;
     const id = "grp_" + Date.now();
-    rooms[id] = {
+    const myUid = window.LuminaFirebase.profile?.uid;
+    const roomObj = {
       id,
       name: name.trim(),
       type: "group",
-      dp: `https://api.dicebear.com/9.x/initials/svg?seed=${encodeURIComponent(name)}`,
+      dp: "./assets/lumina-logo.png",
       members: Object.keys(usersDirectory)
     };
+    rooms[id] = roomObj;
     messagesByRoom[id] = [];
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const membersMap = {};
+      Object.keys(usersDirectory).forEach((u) => { membersMap[u] = true; });
+      if (myUid) membersMap[myUid] = true;
+      await window.LuminaFirebase.db.ref(`rooms/${id}`).set({
+        name: roomObj.name,
+        type: "group",
+        dp: roomObj.dp,
+        members: membersMap,
+        createdAt: Date.now()
+      }).catch(() => {});
+    }
     renderChatList();
     openRoom(id);
   }
 
-  function startQuickDM() {
-    const others = Object.values(usersDirectory).filter((u) => u.uid !== window.LuminaFirebase.profile?.uid);
-    if (!others.length) return;
-    openOrCreateDM(others[0]);
+  // ---- RICH STATUS SYSTEM ----
+  async function publishRichStatus() {
+    const fileInput = document.getElementById("status-media-file");
+    const caption = (document.getElementById("status-caption-input")?.value || "").trim();
+    const privacy = document.getElementById("status-privacy-select")?.value || "everyone";
+    const file = fileInput?.files?.[0];
+
+    if (!caption && !file) {
+      window.LuminaToast?.("Add a photo, video, or caption for your status.");
+      return;
+    }
+
+    const btn = document.getElementById("publish-status-btn");
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Posting...`;
+
+    try {
+      let mediaUrl = "";
+      let mediaType = "";
+      if (file) {
+        mediaUrl = await uploadFileToR2(file, "statuses");
+        mediaType = file.type;
+      }
+
+      const me = window.LuminaFirebase.profile;
+      const statusObj = {
+        uid: me.uid,
+        name: me.name,
+        dp: me.dp || "./assets/lumina-logo.png",
+        caption,
+        mediaUrl,
+        mediaType,
+        privacy,
+        ts: Date.now(),
+        views: {}
+      };
+
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref("statuses").push(statusObj);
+      } else {
+        statusObj.id = "st_" + Date.now();
+        statusesList.unshift(statusObj);
+        renderStatusFeed();
+      }
+
+      document.getElementById("status-caption-input").value = "";
+      if (fileInput) fileInput.value = "";
+      document.getElementById("status-composer-modal").classList.add("hidden");
+      window.LuminaToast?.("Status posted!");
+    } catch {
+      window.LuminaToast?.("Could not post status.");
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Post Status`;
+    }
   }
 
   function renderStatusFeed() {
     const box = document.getElementById("status-list-container");
     if (!box) return;
-    const saved = JSON.parse(localStorage.getItem("lumina_statuses") || "[]");
-    const items = saved.length ? saved : [
-      {
-        name: "Lumina Official",
-        dp: usersDirectory.u_admin?.dp || "",
-        text: "2027 Main Paper 06 & Physics Optics recordings are now live!",
-        time: "1h ago"
-      }
-    ];
-    box.innerHTML = items.map((s) => `
-      <div class="status-card">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="${s.dp}" style="width:42px;height:42px;border-radius:50%;border:2px solid var(--accent);" />
-          <div>
-            <strong>${escapeHtml(s.name)}</strong>
-            <div class="muted" style="font-size:0.75rem;">${escapeHtml(s.time)}</div>
-          </div>
+    if (!statusesList.length) {
+      box.innerHTML = `
+        <div class="glass-card" style="text-align:center;padding:30px;grid-column:1/-1;">
+          <i class="fa-solid fa-circle-notch" style="font-size:2rem;color:var(--accent);margin-bottom:8px;"></i>
+          <h3>No Status Updates Yet</h3>
+          <p class="muted">Tap <strong>+ New Status</strong> to share a photo, video, or note with Everyone, Contacts, or Selected Friends.</p>
         </div>
-        <p style="font-size:0.9rem;">${escapeHtml(s.text)}</p>
-      </div>
-    `).join("");
+      `;
+      return;
+    }
+
+    box.innerHTML = statusesList.map((s) => {
+      const viewCount = Object.keys(s.views || {}).length;
+      const timeStr = new Date(s.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const thumb = s.mediaUrl
+        ? (s.mediaType?.startsWith("video/")
+            ? `<video src="${s.mediaUrl}" muted playsinline style="width:100%;max-height:150px;object-fit:cover;border-radius:10px;"></video>`
+            : `<img src="${s.mediaUrl}" style="width:100%;max-height:150px;object-fit:cover;border-radius:10px;" />`)
+        : "";
+      return `
+        <div class="status-card" data-open-status="${s.id}" style="cursor:pointer;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <img src="${s.dp || "./assets/lumina-logo.png"}" style="width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);" />
+            <div style="flex:1;min-width:0;">
+              <strong>${escapeHtml(s.name)}</strong>
+              <div class="muted" style="font-size:0.74rem;">${timeStr} • ${escapeHtml(s.privacy || "everyone")}</div>
+            </div>
+            <span class="muted" style="font-size:0.76rem;"><i class="fa-solid fa-eye"></i> ${viewCount}</span>
+          </div>
+          ${thumb}
+          ${s.caption ? `<p style="font-size:0.9rem;">${escapeHtml(s.caption)}</p>` : ""}
+        </div>
+      `;
+    }).join("");
+
+    box.querySelectorAll("[data-open-status]").forEach((card) => {
+      card.addEventListener("click", () => openStatusViewer(card.dataset.openStatus));
+    });
   }
 
-  function addNewStatus() {
-    const text = prompt("Share a 24-hour status update:");
-    if (!text) return;
+  function openStatusViewer(statusId) {
+    activeStatusId = statusId;
+    const s = statusesList.find((x) => x.id === statusId);
+    if (!s) return;
+
     const me = window.LuminaFirebase.profile;
-    const saved = JSON.parse(localStorage.getItem("lumina_statuses") || "[]");
-    saved.unshift({ name: me.name, dp: me.dp, text: text.trim(), time: "Just now" });
-    localStorage.setItem("lumina_statuses", JSON.stringify(saved));
-    renderStatusFeed();
-    window.LuminaToast?.("Status posted!");
+    if (me && s.uid !== me.uid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`statuses/${statusId}/views/${me.uid}`).set({
+        name: me.name,
+        dp: me.dp || "./assets/lumina-logo.png",
+        ts: Date.now()
+      }).catch(() => {});
+    }
+
+    updateOpenStatusViewer();
+    document.getElementById("status-viewer-modal").classList.remove("hidden");
+  }
+
+  function updateOpenStatusViewer() {
+    const s = statusesList.find((x) => x.id === activeStatusId);
+    if (!s) return;
+    document.getElementById("sv-dp").src = s.dp || "./assets/lumina-logo.png";
+    document.getElementById("sv-name").textContent = s.name;
+    document.getElementById("sv-time").textContent = `${new Date(s.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} • ${s.privacy || "everyone"}`;
+    document.getElementById("sv-caption").textContent = s.caption || "";
+
+    const mediaBox = document.getElementById("sv-media-box");
+    if (s.mediaUrl) {
+      mediaBox.innerHTML = s.mediaType?.startsWith("video/")
+        ? `<video controls autoplay playsinline src="${s.mediaUrl}" style="width:100%;max-height:320px;border-radius:12px;"></video>`
+        : `<img src="${s.mediaUrl}" onclick="window.LuminaLightbox?.open('${s.mediaUrl}')" style="width:100%;max-height:320px;object-fit:contain;border-radius:12px;cursor:zoom-in;" />`;
+    } else {
+      mediaBox.innerHTML = "";
+    }
+
+    const viewers = Object.values(s.views || {});
+    document.getElementById("sv-views-count").textContent = String(viewers.length);
+    document.getElementById("sv-views-list").innerHTML = viewers.length
+      ? viewers.map((v) => `<span class="sv-viewer-chip"><img src="${v.dp || "./assets/lumina-logo.png"}" /> ${escapeHtml(v.name)}</span>`).join("")
+      : `<span class="muted" style="font-size:0.78rem;">No views yet</span>`;
+  }
+
+  async function sendStatusReply() {
+    const input = document.getElementById("sv-reply-input");
+    const replyText = (input?.value || "").trim();
+    const s = statusesList.find((x) => x.id === activeStatusId);
+    if (!replyText || !s) return;
+
+    const target = usersDirectory[s.uid] || { uid: s.uid, name: s.name, dp: s.dp };
+    input.value = "";
+    document.getElementById("status-viewer-modal").classList.add("hidden");
+    activeStatusId = null;
+
+    await openOrCreateDM(target);
+    await sendMessage({
+      text: replyText,
+      replyTo: { id: s.id, senderName: `${s.name} (Status)`, text: (s.caption || "Media Status").slice(0, 80) }
+    });
+    window.LuminaToast?.("Replied to status!");
   }
 
   function scrollToBottom(smooth) {
@@ -714,5 +1038,13 @@ window.LuminaChat = (() => {
       .replace(/"/g, "&quot;");
   }
 
-  return { init, openRoom, renderChatList };
+  return {
+    init,
+    openRoom,
+    closeRoom,
+    isRoomOpen: () => !!activeRoomId,
+    renderChatList,
+    uploadFileToR2,
+    getUsersDirectory: () => usersDirectory
+  };
 })();
