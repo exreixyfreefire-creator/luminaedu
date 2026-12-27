@@ -559,6 +559,17 @@ window.LuminaApp = (() => {
 
     if (!navState.lessonId) {
       const lessons = getSyllabusForSubject(teacher.subjectId);
+      const countUploaded = (lId) => {
+        const k = `${navState.year}_${navState.category}_${teacher.id}_${lId}`;
+        const raw = liveResources[k] || [];
+        const arr = Array.isArray(raw) ? raw : Object.values(raw);
+        return arr.filter(Boolean).length;
+      };
+      const renderCountBadge = (cnt) => cnt > 0
+        ? `<span class="lesson-count-pill"><i class="fa-solid fa-circle-play"></i> ${cnt} ${cnt === 1 ? "Lesson" : "Lessons"}</span>`
+        : `<span class="lesson-count-pill empty">0 Lessons</span>`;
+
+      const spCount = teacher.hasSuperPracticals ? countUploaded("phy_super_practicals") : 0;
       const superPracticalsHtml = teacher.hasSuperPracticals ? `
         <div class="lesson-row super-practicals-row" data-lesson-id="phy_super_practicals">
           <div style="display:flex;align-items:center;gap:12px;">
@@ -566,7 +577,10 @@ window.LuminaApp = (() => {
             <div>
               <div class="super-practicals-badge"><i class="fa-solid fa-star"></i> Special Practicals</div>
               <div style="font-weight:800;">Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</div>
-              <div class="muted" style="font-size:0.78rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name} (Videos &amp; PDFs)</div>
+              <div class="lesson-sub-meta">
+                ${renderCountBadge(spCount)}
+                <span class="muted" style="font-size:0.76rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name}</span>
+              </div>
             </div>
           </div>
           <i class="fa-solid fa-chevron-right" style="color:var(--accent);"></i>
@@ -575,18 +589,24 @@ window.LuminaApp = (() => {
       stage.innerHTML = `
         <div class="lesson-list">
           ${superPracticalsHtml}
-          ${lessons.map((l, idx) => `
+          ${lessons.map((l, idx) => {
+            const cnt = countUploaded(l.id);
+            return `
             <div class="lesson-row" data-lesson-id="${l.id}">
               <div style="display:flex;align-items:center;gap:12px;">
                 <div class="lesson-num">${String(idx + 1).padStart(2, "0")}</div>
                 <div>
                   <div style="font-weight:700;">${l.title}</div>
-                  <div class="muted" style="font-size:0.78rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name}</div>
+                  <div class="lesson-sub-meta">
+                    ${renderCountBadge(cnt)}
+                    <span class="muted" style="font-size:0.76rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name}</span>
+                  </div>
                 </div>
               </div>
               <i class="fa-solid fa-chevron-right" style="color:var(--text-secondary);"></i>
             </div>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       `;
       stage.querySelectorAll("[data-lesson-id]").forEach((row) => {

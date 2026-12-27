@@ -5,7 +5,7 @@
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "lumina-edu-lk-v4.0-shell";
+const CACHE_NAME = "lumina-edu-lk-v4.1-shell";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
