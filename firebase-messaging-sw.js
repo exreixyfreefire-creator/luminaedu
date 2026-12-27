@@ -50,13 +50,14 @@ self.addEventListener('fetch', (event) => {
 
 // Replace with your existing Firebase project config before deploying
 const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyAyZiC0KtZHpSd6vxqP7KiOM--ByD-uhqo",
+  authDomain: "mindspark-chat.firebaseapp.com",
+  databaseURL: "https://mindspark-chat-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "mindspark-chat",
+  storageBucket: "mindspark-chat.firebasestorage.app",
+  messagingSenderId: "933215576537",
+  appId: "1:933215576537:web:21a75e305a0031583df9c8",
+  measurementId: "G-8XEVR9GQ3E"
 };
 
 try {
