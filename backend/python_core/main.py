@@ -153,7 +153,7 @@ async def upload_media(
     """Uploads images, videos, WAV voice notes, or PDFs directly to Lumina Cloudflare R2 CDN."""
     try:
         safe_name = f"{int(time.time())}_{Path(file.filename or 'file.bin').name.replace(' ', '_')}"
-        base_tmp = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+        base_tmp = None  # Use /tmp disk to avoid 64MB /dev/shm limit
         with tempfile.TemporaryDirectory(prefix="lumina_up_", dir=base_tmp) as tmpdir:
             dest = Path(tmpdir) / safe_name
             dest.write_bytes(await file.read())

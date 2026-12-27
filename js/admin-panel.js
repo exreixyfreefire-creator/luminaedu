@@ -19,6 +19,7 @@ window.LuminaAdmin = (() => {
     bindLockModal();
     bindTabs();
     populateDropdowns();
+    populateManageDropdowns();
     loadIntegrationsIntoForm();
     renderVisibilityMatrix();
     renderLessonEditor();
@@ -85,6 +86,7 @@ window.LuminaAdmin = (() => {
         window.LuminaApp.switchView("admin");
         renderLoggedInUsers();
         refreshDiscussionPapersDropdown();
+        populateManageDropdowns();
         window.LuminaToast?.("Admin Panel unlocked!");
       } else {
         errBox.textContent = "Invalid Admin username or password.";
@@ -119,7 +121,8 @@ window.LuminaAdmin = (() => {
         document.getElementById(`admin-tab-${tabId}`)?.classList.add("active");
         if (tabId === "users") renderLoggedInUsers();
         if (tabId === "discussions") refreshDiscussionPapersDropdown();
-        if (tabId === "manage") renderManageList();
+        if (tabId === "manage") populateManageDropdowns();
+        if (tabId === "themes") renderThemePicker();
       });
     });
   }
@@ -129,7 +132,7 @@ window.LuminaAdmin = (() => {
       .map((t) => `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`)
       .join("");
 
-    ["ingest-teacher", "disc-teacher", "rec-teacher"].forEach((id) => {
+    ["ingest-teacher", "disc-teacher", "rec-teacher", "mgr-teacher"].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = teacherOptions;
     });
@@ -141,7 +144,14 @@ window.LuminaAdmin = (() => {
         const lessons = window.LuminaApp.getSyllabusForSubject(teacher?.subjectId || "physics");
         const lessonSel = document.getElementById("rec-lesson");
         if (lessonSel) {
-          lessonSel.innerHTML = lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
+          const spOpt = teacher?.hasSuperPracticals
+            ? `<option value="phy_super_practicals">★ Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</option>`
+            : "";
+          lessonSel.innerHTML = spOpt + lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
+        }
+        const phyPanel = document.getElementById("phy-books-admin-panel");
+        if (phyPanel) {
+          phyPanel.classList.toggle("hidden", !teacher?.hasShadowReviewBooks);
         }
       };
       recTeacher.addEventListener("change", updateRecLessons);
@@ -226,6 +236,7 @@ window.LuminaAdmin = (() => {
     window.LuminaToast?.(`Discussion YouTube link(s) added to ${target.title}!`);
   }
 
+  let manageDropdownsBound = false;
   function populateManageDropdowns() {
     const teacherSel = document.getElementById("mgr-teacher");
     const yearSel = document.getElementById("mgr-year");
@@ -234,28 +245,42 @@ window.LuminaAdmin = (() => {
     const lessonWrap = document.getElementById("mgr-lesson-wrap");
     if (!teacherSel || !catSel || !lessonSel) return;
 
+    const prevTeacher = teacherSel.value;
     teacherSel.innerHTML = window.LuminaSyllabus.teachers
-      .map((t) => `<option value="${t.id}">${t.name}</option>`)
+      .map((t) => `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`)
       .join("");
+    if (prevTeacher) teacherSel.value = prevTeacher;
 
     const syncLessons = () => {
       const isPapers = catSel.value === "papers";
       lessonWrap?.classList.toggle("hidden", isPapers);
       const t = window.LuminaSyllabus.teachers.find((x) => x.id === teacherSel.value);
       const lessons = t ? window.LuminaApp.getSyllabusForSubject(t.subjectId) : [];
-      lessonSel.innerHTML = lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
+      const spOpt = t?.hasSuperPracticals
+        ? `<option value="phy_super_practicals">★ Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</option>`
+        : "";
+      lessonSel.innerHTML = spOpt + lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
       renderManageList();
     };
 
-    yearSel?.addEventListener("change", renderManageList);
-    catSel.addEventListener("change", syncLessons);
-    teacherSel.addEventListener("change", syncLessons);
-    lessonSel.addEventListener("change", renderManageList);
+    if (!manageDropdownsBound) {
+      manageDropdownsBound = true;
+      yearSel?.addEventListener("change", renderManageList);
+      catSel.addEventListener("change", syncLessons);
+      teacherSel.addEventListener("change", syncLessons);
+      lessonSel.addEventListener("change", renderManageList);
+    }
     syncLessons();
   }
 
   function getManageResourceKey() {
     const year = document.getElementById("mgr-year")?.value || "2027";
+    const teacherSel = document.getElementById("mgr-teacher");
+    if (teacherSel && !teacherSel.options.length && window.LuminaSyllabus?.teachers?.length) {
+      teacherSel.innerHTML = window.LuminaSyllabus.teachers
+        .map((t) => `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`)
+        .join("");
+    }
     const cat = document.getElementById("mgr-category")?.value || "papers";
     const teacherId = document.getElementById("mgr-teacher")?.value || "";
     const lessonId = document.getElementById("mgr-lesson")?.value || "";
@@ -281,9 +306,17 @@ window.LuminaAdmin = (() => {
       const raw = snap?.val();
       items = Array.isArray(raw) ? raw : Object.values(raw || {});
       if (cat !== "papers") {
-        const tSnap = await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).once("value").catch(() => null);
-        const rawT = tSnap?.val();
-        tutes = Array.isArray(rawT) ? rawT : Object.values(rawT || {});
+        const [tSnap, shSnap, mcqSnap] = await Promise.all([
+          window.LuminaFirebase.db.ref(`lessonTutes/${key}`).once("value").catch(() => null),
+          window.LuminaFirebase.db.ref(`lessonTutes/${key}__shadow`).once("value").catch(() => null),
+          window.LuminaFirebase.db.ref(`lessonTutes/${key}__mcqreview`).once("value").catch(() => null)
+        ]);
+        const toArr = (s) => { const v = s?.val(); return Array.isArray(v) ? v : Object.values(v || {}); };
+        tutes = [
+          ...toArr(tSnap).map((x, idx) => ({ ...x, _dbPath: `lessonTutes/${key}`, _idx: idx, _tag: "Whole Tute" })),
+          ...toArr(shSnap).map((x, idx) => ({ ...x, _dbPath: `lessonTutes/${key}__shadow`, _idx: idx, _tag: "Shadow Book" })),
+          ...toArr(mcqSnap).map((x, idx) => ({ ...x, _dbPath: `lessonTutes/${key}__mcqreview`, _idx: idx, _tag: "Mcq Review Book" }))
+        ];
       }
     }
 
@@ -382,7 +415,7 @@ window.LuminaAdmin = (() => {
     tutesEl.innerHTML = tutes.map((t, idx) => `
       <div class="tute-list-row">
         <div class="tute-list-info">
-          <div class="tute-list-name">${idx + 1}. ${t.name || "Unit Tute"}</div>
+          <div class="tute-list-name">${idx + 1}. ${t.name || "Unit Tute"} <span class="paper-tag" style="font-size:0.68rem;margin-left:6px;">${t._tag || "Tute"}</span></div>
         </div>
         <div class="tute-list-actions">
           <button type="button" class="btn-glass sm" data-tute-rename="${idx}"><i class="fa-solid fa-pen"></i> Rename</button>
@@ -393,22 +426,32 @@ window.LuminaAdmin = (() => {
 
     tutesEl.querySelectorAll("[data-tute-rename]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const idx = Number(btn.dataset.tuteRename);
-        const newName = prompt("Enter new tute name:", tutes[idx]?.name || "");
+        const target = tutes[Number(btn.dataset.tuteRename)];
+        if (!target) return;
+        const newName = prompt("Enter new PDF name:", target.name || "");
         if (!newName || !newName.trim()) return;
-        tutes[idx].name = newName.trim();
-        await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).set(tutes);
-        window.LuminaToast?.("Tute renamed!");
+        const ref = window.LuminaFirebase.db.ref(target._dbPath);
+        const snap = await ref.once("value");
+        const arr = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+        if (arr[target._idx]) {
+          arr[target._idx].name = newName.trim();
+          await ref.set(arr);
+        }
+        window.LuminaToast?.("Renamed cleanly!");
         renderManageList();
       });
     });
     tutesEl.querySelectorAll("[data-tute-del]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const idx = Number(btn.dataset.tuteDel);
-        if (!confirm(`Remove tute "${tutes[idx]?.name}" from this lesson?`)) return;
-        tutes.splice(idx, 1);
-        await window.LuminaFirebase.db.ref(`lessonTutes/${key}`).set(tutes);
-        window.LuminaToast?.("Tute removed!");
+        const target = tutes[Number(btn.dataset.tuteDel)];
+        if (!target) return;
+        if (!confirm(`Remove "${target.name}" (${target._tag}) from this lesson?`)) return;
+        const ref = window.LuminaFirebase.db.ref(target._dbPath);
+        const snap = await ref.once("value");
+        const arr = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+        arr.splice(target._idx, 1);
+        await ref.set(arr);
+        window.LuminaToast?.("Removed cleanly!");
         renderManageList();
       });
     });
@@ -424,6 +467,13 @@ window.LuminaAdmin = (() => {
       document.getElementById("whole-tute-link-input")?.focus();
     });
     document.getElementById("apply-whole-tute-btn")?.addEventListener("click", addWholeTuteAttachment);
+    document.getElementById("upload-phy-book-btn")?.addEventListener("click", uploadPhyBookPdf);
+    document.getElementById("apply-ui-theme-btn")?.addEventListener("click", () => {
+      const id = selectedUiDesignId || window.LuminaApp.getUiDesign();
+      window.LuminaApp.saveUiDesign(id);
+      const meta = (window.LuminaSyllabus.uiThemes || []).find((t) => t.id === id);
+      window.LuminaToast?.(`Applied "${meta?.name || id}" design for ALL Lumina users!`);
+    });
     document.getElementById("admin-syl-subject")?.addEventListener("change", renderLessonEditor);
     document.getElementById("admin-add-lesson-btn")?.addEventListener("click", addNewLesson);
     document.getElementById("refresh-users-btn")?.addEventListener("click", renderLoggedInUsers);
@@ -674,6 +724,117 @@ window.LuminaAdmin = (() => {
       btn.disabled = false;
       btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson`;
     }
+  }
+
+  async function uploadPhyBookPdf() {
+    const year = document.getElementById("rec-year").value;
+    const category = document.getElementById("rec-category").value;
+    const teacherId = document.getElementById("rec-teacher").value;
+    const lessonId = document.getElementById("rec-lesson").value;
+    const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
+    const bookType = document.getElementById("phy-book-type")?.value || "shadow";
+    const link = (document.getElementById("phy-book-link-input")?.value || "").trim();
+    const logEl = document.getElementById("phy-book-log");
+    const btn = document.getElementById("upload-phy-book-btn");
+
+    if (!link) {
+      window.LuminaToast?.("Paste a Telegram PDF link or direct PDF URL first.");
+      return;
+    }
+
+    const cfg = window.LuminaApp.getIntegrations();
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+    const bookLabel = bookType === "shadow" ? "Shadow Book" : "Mcq Review Book";
+    const storageLessonId = `${lessonId}__${bookType}`;
+
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Uploading ${bookLabel}...`;
+    logEl.classList.remove("hidden");
+    const t0 = performance.now();
+    logEl.textContent = `⚡ Fetching ${bookLabel} PDF & uploading to Lumina R2... 0.0s`;
+    const timer = setInterval(() => {
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      logEl.textContent = `⚡ Fetching ${bookLabel} PDF & uploading to Lumina R2... ${sec}s`;
+    }, 100);
+
+    try {
+      const res = await fetch(`${backendUrl}/api/v1/ingest/whole-tutes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tute_link: link,
+          year,
+          category,
+          teacher_id: teacherId,
+          lesson_id: storageLessonId,
+          cross_theory: crossTheory
+        })
+      });
+      const data = await res.json();
+      clearInterval(timer);
+      if (!res.ok) throw new Error(data.detail || `Failed to upload ${bookLabel}`);
+
+      const books = data.tutes || [];
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && books.length) {
+        const keys = [`${year}_${category}_${teacherId}_${storageLessonId}`];
+        if (crossTheory && category === "revision") {
+          keys.push(`${year}_theory_${teacherId}_${storageLessonId}`);
+        }
+        for (const key of keys) {
+          const ref = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
+          const snap = await ref.once("value");
+          const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+          const seen = new Set(existing.map((x) => x && x.url));
+          books.forEach((b) => {
+            if (b && b.url && !seen.has(b.url)) {
+              existing.push(b);
+              seen.add(b.url);
+            }
+          });
+          await ref.set(existing);
+        }
+      }
+
+      const sec = ((performance.now() - t0) / 1000).toFixed(2);
+      logEl.textContent = `⚡ Done in ${sec}s! Added ${books.length} ${bookLabel} PDF(s):\n` +
+        books.map((b, i) => `  ${i + 1}. ${b.name}`).join("\n");
+      document.getElementById("phy-book-link-input").value = "";
+      window.LuminaToast?.(`${bookLabel} attached cleanly to lesson!`);
+    } catch (err) {
+      clearInterval(timer);
+      logEl.textContent = `Error: ${err.message}`;
+      window.LuminaToast?.(`${bookLabel} upload failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> Fetch & Attach Book PDF to Lesson`;
+    }
+  }
+
+  let selectedUiDesignId = "";
+  function renderThemePicker() {
+    const grid = document.getElementById("admin-theme-grid");
+    if (!grid) return;
+    selectedUiDesignId = selectedUiDesignId || window.LuminaApp.getUiDesign();
+    const themes = window.LuminaSyllabus.uiThemes || [];
+
+    grid.innerHTML = themes.map((t) => `
+      <button type="button" class="theme-card ${t.id === selectedUiDesignId ? "active" : ""}" data-theme-pick="${t.id}">
+        <div class="theme-swatch" style="background:${t.swatch};"></div>
+        <div class="theme-card-title">
+          <span>${t.name}</span>
+          ${t.id === selectedUiDesignId ? `<i class="fa-solid fa-circle-check" style="color:var(--accent);"></i>` : ""}
+        </div>
+        <div class="theme-card-desc">${t.desc}</div>
+      </button>
+    `).join("");
+
+    grid.querySelectorAll("[data-theme-pick]").forEach((card) => {
+      card.addEventListener("click", () => {
+        selectedUiDesignId = card.dataset.themePick;
+        window.LuminaApp.applyUiDesign(selectedUiDesignId);
+        renderThemePicker();
+      });
+    });
   }
 
   async function renderLoggedInUsers() {

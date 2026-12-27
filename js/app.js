@@ -30,7 +30,7 @@ window.LuminaLightbox = (() => {
 
 window.LuminaApp = (() => {
   const DEFAULT_BACKEND_URL = "https://lumina-edu-lk-core.onrender.com";
-  let navState = { year: null, category: null, teacherId: null, lessonId: null };
+  let navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null };
   let activeView = "home";
   let liveResources = { ...window.LuminaSyllabus.sampleResources };
   let liveLessonTutes = {};
@@ -74,10 +74,38 @@ window.LuminaApp = (() => {
 
   function getSyllabusForSubject(subjectId, includeHidden = false) {
     const custom = JSON.parse(localStorage.getItem("lumina_custom_syllabus") || "{}");
-    const list = (custom[subjectId] || window.LuminaSyllabus.defaultSyllabus[subjectId] || [])
-      .slice()
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
+    const defaults = window.LuminaSyllabus.defaultSyllabus[subjectId] || [];
+    const defaultById = Object.fromEntries(defaults.map((d) => [d.id, d]));
+    const rawList = (custom[subjectId] || defaults).slice();
+    const list = rawList.map((item) => {
+      if (item && defaultById[item.id] && !String(item.title || "").includes("—")) {
+        return { ...item, title: defaultById[item.id].title };
+      }
+      return item;
+    }).sort((a, b) => (a.order || 0) - (b.order || 0));
     return includeHidden ? list : list.filter((l) => !l.hidden);
+  }
+
+  function getUiDesign() {
+    return localStorage.getItem("lumina_ui_design") || "liquid-glass";
+  }
+
+  function applyUiDesign(designId) {
+    const id = designId || "liquid-glass";
+    localStorage.setItem("lumina_ui_design", id);
+    const html = document.documentElement;
+    html.dataset.uiDesign = id;
+    const themeMeta = (window.LuminaSyllabus.uiThemes || []).find((t) => t.id === id);
+    if (themeMeta) {
+      html.dataset.theme = themeMeta.mode === "light" ? "light" : "dark";
+    }
+  }
+
+  function saveUiDesign(designId) {
+    applyUiDesign(designId);
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/uiDesign").set(designId).catch(() => {});
+    }
   }
   function saveSyllabusForSubject(subjectId, lessons) {
     const custom = JSON.parse(localStorage.getItem("lumina_custom_syllabus") || "{}");
@@ -217,7 +245,7 @@ window.LuminaApp = (() => {
     const openBackdrop = [
       "vpn-popup-modal", "room-info-modal", "msg-context-overlay", "chat-preview-overlay",
       "msg-info-modal", "forward-modal", "user-profile-modal", "status-viewer-modal",
-      "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal"
+      "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal", "phy-books-modal", "lesson-tutes-modal"
     ].find((id) => !document.getElementById(id)?.classList.contains("hidden"));
     if (openBackdrop) {
       document.getElementById(openBackdrop).classList.add("hidden"); return;
@@ -232,6 +260,7 @@ window.LuminaApp = (() => {
       return;
     }
     if (navState.lessonId) navState.lessonId = null;
+    else if (navState.paperSubtype) navState.paperSubtype = null;
     else if (navState.teacherId) navState.teacherId = null;
     else if (navState.category) navState.category = null;
     else if (navState.year) navState.year = null;
@@ -262,17 +291,23 @@ window.LuminaApp = (() => {
       return;
     }
     bar.classList.remove("hidden");
-    const crumbs = [{ label: "Home", action: () => { navState = { year: null, category: null, teacherId: null, lessonId: null }; renderClassesStage(); } }];
+    const crumbs = [{ label: "Home", action: () => { navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null }; renderClassesStage(); } }];
     if (navState.year) {
-      crumbs.push({ label: navState.year, action: () => { navState = { year: navState.year, category: null, teacherId: null, lessonId: null }; renderClassesStage(); } });
+      crumbs.push({ label: navState.year, action: () => { navState = { year: navState.year, category: null, teacherId: null, paperSubtype: null, lessonId: null }; renderClassesStage(); } });
     }
     if (navState.category) {
       const cat = window.LuminaSyllabus.categories.find((c) => c.id === navState.category);
-      crumbs.push({ label: `${navState.year} ${cat?.label || ""}`, action: () => { navState.teacherId = null; navState.lessonId = null; renderClassesStage(); } });
+      crumbs.push({ label: `${navState.year} ${cat?.label || ""}`, action: () => { navState.teacherId = null; navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
     }
     if (navState.teacherId) {
       const t = window.LuminaSyllabus.teachers.find((x) => x.id === navState.teacherId);
-      crumbs.push({ label: t?.name || "Teacher", action: () => { navState.lessonId = null; renderClassesStage(); } });
+      crumbs.push({ label: t?.name || "Teacher", action: () => { navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
+    }
+    if (navState.paperSubtype) {
+      crumbs.push({ label: navState.paperSubtype === "main" ? "Main Papers" : "Full Papers", action: () => { renderClassesStage(); } });
+    }
+    if (navState.lessonId === "phy_super_practicals") {
+      crumbs.push({ label: "Super Practicals", action: () => { renderClassesStage(); } });
     }
 
     bar.innerHTML = crumbs.map((c, idx) =>
@@ -376,11 +411,47 @@ window.LuminaApp = (() => {
       return m ? m[1] : null;
     };
 
-    // LEVEL 4A: Papers View
+    // LEVEL 4A: Papers View (Full Papers vs Main Papers split for Physics / Chemistry / Combined Maths)
     if (navState.category === "papers") {
       const key = `${navState.year}_papers_${teacher.id}`;
       const rawPapers = liveResources[key] || [];
-      const papers = sortChronological(Array.isArray(rawPapers) ? rawPapers : Object.values(rawPapers));
+      const allPapers = sortChronological(Array.isArray(rawPapers) ? rawPapers : Object.values(rawPapers));
+      const isMainPaper = (p) => String(p?.paperType || "").toLowerCase().includes("main");
+
+      if (teacher.splitFullMainPapers && !navState.paperSubtype) {
+        const fullCount = allPapers.filter((p) => !isMainPaper(p)).length;
+        const mainCount = allPapers.filter((p) => isMainPaper(p)).length;
+        stage.innerHTML = `
+          <div class="category-grid">
+            <button class="class-action-card" data-paper-subtype="full">
+              <div class="card-icon-circle" style="color:#38bdf8;background:rgba(56,189,248,0.16);">
+                <i class="fa-solid fa-file-circle-check"></i>
+              </div>
+              <h3>Full Papers</h3>
+              <p class="muted">${fullCount} uploaded • MCQ, Essay, Markings &amp; Discussions</p>
+            </button>
+            <button class="class-action-card" data-paper-subtype="main">
+              <div class="card-icon-circle" style="color:#f59e0b;background:rgba(245,158,11,0.16);">
+                <i class="fa-solid fa-file-signature"></i>
+              </div>
+              <h3>Main Papers</h3>
+              <p class="muted">${mainCount} uploaded • MCQ, Essay, Markings &amp; Discussions</p>
+            </button>
+          </div>
+        `;
+        stage.querySelectorAll("[data-paper-subtype]").forEach((b) => {
+          b.addEventListener("click", () => {
+            navState.paperSubtype = b.dataset.paperSubtype;
+            pushNavHistory();
+            renderClassesStage();
+          });
+        });
+        return;
+      }
+
+      const papers = teacher.splitFullMainPapers
+        ? allPapers.filter((p) => (navState.paperSubtype === "main" ? isMainPaper(p) : !isMainPaper(p)))
+        : allPapers;
 
       if (!papers.length) {
         stage.innerHTML = `
@@ -443,8 +514,22 @@ window.LuminaApp = (() => {
 
     if (!navState.lessonId) {
       const lessons = getSyllabusForSubject(teacher.subjectId);
+      const superPracticalsHtml = teacher.hasSuperPracticals ? `
+        <div class="lesson-row super-practicals-row" data-lesson-id="phy_super_practicals">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="lesson-num" style="background:var(--accent-grad);color:#fff;"><i class="fa-solid fa-flask-vial"></i></div>
+            <div>
+              <div class="super-practicals-badge"><i class="fa-solid fa-star"></i> Special Practicals</div>
+              <div style="font-weight:800;">Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</div>
+              <div class="muted" style="font-size:0.78rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name} (Videos &amp; PDFs)</div>
+            </div>
+          </div>
+          <i class="fa-solid fa-chevron-right" style="color:var(--accent);"></i>
+        </div>
+      ` : "";
       stage.innerHTML = `
         <div class="lesson-list">
+          ${superPracticalsHtml}
           ${lessons.map((l, idx) => `
             <div class="lesson-row" data-lesson-id="${l.id}">
               <div style="display:flex;align-items:center;gap:12px;">
@@ -487,7 +572,19 @@ window.LuminaApp = (() => {
       return list;
     };
 
-    stage.innerHTML = items.length
+    const showPhyBooksBanner = teacher.hasShadowReviewBooks && navState.lessonId !== "phy_super_practicals";
+    const phyBooksBannerHtml = showPhyBooksBanner ? `
+      <button type="button" class="phy-books-banner-btn" id="open-phy-books-btn">
+        <div class="phy-books-icon"><i class="fa-solid fa-book-bookmark"></i></div>
+        <div class="phy-books-text">
+          <div class="phy-books-title">Download Shadows &amp; MCQ REVIEW BOOKS</div>
+          <div class="phy-books-si">(සෙවනැලි ප්‍රශ්න හා බහුවරණ විවරණ පොත් Download කරගැනීමට හා බැලීමට)</div>
+        </div>
+        <i class="fa-solid fa-chevron-right" style="color:var(--accent);"></i>
+      </button>
+    ` : "";
+
+    stage.innerHTML = phyBooksBannerHtml + (items.length
       ? items.map((item, idx) => {
           const ytId = extractYouTubeId(item.videoUrl);
           const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : "";
@@ -525,7 +622,14 @@ window.LuminaApp = (() => {
           <h3>No Recordings Yet</h3>
           <p class="muted">Recordings and tutes for this lesson will appear here once published from Admin.</p>
         </div>
-      `;
+      `);
+
+    if (showPhyBooksBanner) {
+      document.getElementById("open-phy-books-btn")?.addEventListener("click", () => {
+        const lessonObj = getSyllabusForSubject(teacher.subjectId).find((l) => l.id === navState.lessonId);
+        openPhyBooksModal(lessonKey, lessonObj?.title || "Physics Lesson");
+      });
+    }
 
     stage.querySelectorAll("[data-open-tutes-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -595,6 +699,202 @@ window.LuminaApp = (() => {
     });
 
     modal.classList.remove("hidden");
+  }
+
+  let activePhyBooksKey = "";
+  let activePhyBooksTab = "shadow";
+
+  function renderPhyBooksTab(bookType) {
+    activePhyBooksTab = bookType;
+    document.querySelectorAll("[data-phy-book-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.phyBookTab === bookType);
+    });
+    const listEl = document.getElementById("phy-books-list");
+    if (!listEl) return;
+
+    const raw = liveLessonTutes[`${activePhyBooksKey}__${bookType}`] || [];
+    const books = Array.isArray(raw) ? raw : Object.values(raw);
+    const label = bookType === "shadow" ? "Shadow Book" : "Mcq Review Book";
+
+    if (!books.length) {
+      listEl.innerHTML = `
+        <div class="muted" style="text-align:center;padding:22px 12px;font-size:0.86rem;">
+          No ${label} PDF uploaded for this lesson yet.
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = books.map((b, i) => `
+      <div class="tute-list-row">
+        <div class="tute-list-info">
+          <div class="tute-list-name"><i class="fa-solid fa-file-pdf" style="color:#ff453a;margin-right:6px;"></i>${b.name || `${label} ${i + 1}`}</div>
+          ${b.date ? `<div class="muted" style="font-size:0.74rem;margin-top:2px;">${b.date}</div>` : ""}
+        </div>
+        <div class="tute-list-actions">
+          <button type="button" class="btn-primary sm" data-pb-view="${i}"><i class="fa-solid fa-eye"></i> View</button>
+          <button type="button" class="btn-glass sm" data-pb-dl="${i}"><i class="fa-solid fa-download"></i> Download</button>
+        </div>
+      </div>
+    `).join("");
+
+    listEl.querySelectorAll("[data-pb-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = books[Number(btn.dataset.pbView)];
+        if (b?.url) window.LuminaPDFViewer.open(b.url, b.name || label);
+      });
+    });
+    listEl.querySelectorAll("[data-pb-dl]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = books[Number(btn.dataset.pbDl)];
+        if (b?.url) downloadTuteDirect(b.url, b.name || label);
+      });
+    });
+  }
+
+  function openPhyBooksModal(lessonKey, lessonTitle) {
+    activePhyBooksKey = lessonKey;
+    const modal = document.getElementById("phy-books-modal");
+    const titleEl = document.getElementById("phy-books-modal-title");
+    if (!modal) return;
+    if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-book-bookmark"></i> ${lessonTitle}`;
+    renderPhyBooksTab("shadow");
+    modal.classList.remove("hidden");
+  }
+
+  function bindGlobalSearch() {
+    const input = document.getElementById("global-search-input");
+    const clearBtn = document.getElementById("global-search-clear");
+    const resultsBox = document.getElementById("global-search-results");
+    if (!input || !resultsBox) return;
+
+    const runSearch = () => {
+      const q = input.value.trim().toLowerCase();
+      clearBtn?.classList.toggle("hidden", !q);
+      if (q.length < 2) {
+        resultsBox.classList.add("hidden");
+        resultsBox.innerHTML = "";
+        return;
+      }
+
+      const matches = [];
+      const teacherMap = Object.fromEntries(window.LuminaSyllabus.teachers.map((t) => [t.id, t]));
+      const activeYear = navState.year || "2027";
+
+      // 1. Search uploaded Papers & Recordings in liveResources
+      Object.entries(liveResources || {}).forEach(([resKey, rawVal]) => {
+        const arr = Array.isArray(rawVal) ? rawVal : Object.values(rawVal || {});
+        if (!arr.length) return;
+        const parts = resKey.split("_");
+        const year = parts[0];
+        const cat = parts[1];
+        if (!year || !cat) return;
+
+        let teacherId = "";
+        let lessonId = "";
+        const rest = parts.slice(2).join("_");
+        const matchedTeacher = window.LuminaSyllabus.teachers.find((t) => rest === t.id || rest.startsWith(`${t.id}_`));
+        if (matchedTeacher) {
+          teacherId = matchedTeacher.id;
+          lessonId = rest.length > teacherId.length ? rest.slice(teacherId.length + 1) : "";
+        }
+
+        arr.forEach((item) => {
+          if (!item) return;
+          const title = String(item.title || "");
+          const hay = `${title} ${matchedTeacher?.name || ""} ${matchedTeacher?.subjectName || ""} ${year} ${cat}`.toLowerCase();
+          if (hay.includes(q)) {
+            const isMain = String(item.paperType || "").toLowerCase().includes("main");
+            matches.push({
+              kind: cat === "papers" ? "paper" : "rec",
+              badge: cat === "papers" ? (isMain ? "Main Paper" : "Full Paper") : `${year} ${cat.toUpperCase()}`,
+              title,
+              sub: `${year} • ${matchedTeacher?.subjectName || ""} — ${matchedTeacher?.name || ""}`,
+              action: () => {
+                navState = {
+                  year,
+                  category: cat,
+                  teacherId: teacherId || null,
+                  paperSubtype: cat === "papers" && matchedTeacher?.splitFullMainPapers ? (isMain ? "main" : "full") : null,
+                  lessonId: cat === "papers" ? null : (lessonId || null)
+                };
+                resultsBox.classList.add("hidden");
+                switchView("home");
+                renderClassesStage();
+              }
+            });
+          }
+        });
+      });
+
+      // 2. Search Bilingual Syllabus Lessons & Super Practicals
+      window.LuminaSyllabus.teachers.forEach((t) => {
+        if (t.hasSuperPracticals && ("super practicals සුපිරි ප්‍රායෝගික පරීක්ෂණ physics " + t.name).toLowerCase().includes(q)) {
+          matches.push({
+            kind: "lesson",
+            badge: "Practicals",
+            title: "Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ",
+            sub: `${activeYear} Theory • ${t.name} (Physics)`,
+            action: () => {
+              navState = { year: activeYear, category: "theory", teacherId: t.id, paperSubtype: null, lessonId: "phy_super_practicals" };
+              resultsBox.classList.add("hidden");
+              switchView("home");
+              renderClassesStage();
+            }
+          });
+        }
+        const lessons = getSyllabusForSubject(t.subjectId);
+        lessons.forEach((l) => {
+          const hay = `${l.title} ${t.subjectName} ${t.name}`.toLowerCase();
+          if (hay.includes(q)) {
+            matches.push({
+              kind: "lesson",
+              badge: t.subjectName,
+              title: l.title,
+              sub: `${activeYear} Theory • ${t.name}`,
+              action: () => {
+                navState = { year: activeYear, category: "theory", teacherId: t.id, paperSubtype: null, lessonId: l.id };
+                resultsBox.classList.add("hidden");
+                switchView("home");
+                renderClassesStage();
+              }
+            });
+          }
+        });
+      });
+
+      const top = matches.slice(0, 18);
+      if (!top.length) {
+        resultsBox.innerHTML = `<div class="muted" style="padding:14px;text-align:center;font-size:0.84rem;">No lessons, recordings, or papers matched "${input.value.trim()}".</div>`;
+      } else {
+        resultsBox.innerHTML = top.map((m, idx) => `
+          <button type="button" class="search-result-item" data-sr-idx="${idx}">
+            <div style="min-width:0;flex:1;">
+              <div class="search-result-title">${m.title}</div>
+              <div class="search-result-sub">${m.sub}</div>
+            </div>
+            <span class="search-type-pill ${m.kind}">${m.badge}</span>
+          </button>
+        `).join("");
+        resultsBox.querySelectorAll("[data-sr-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => top[Number(btn.dataset.srIdx)]?.action());
+        });
+      }
+      resultsBox.classList.remove("hidden");
+    };
+
+    input.addEventListener("input", runSearch);
+    clearBtn?.addEventListener("click", () => {
+      input.value = "";
+      clearBtn.classList.add("hidden");
+      resultsBox.classList.add("hidden");
+      resultsBox.innerHTML = "";
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#global-search-wrap")) {
+        resultsBox.classList.add("hidden");
+      }
+    });
   }
 
   function bindResourceTriggers(root) {
@@ -710,6 +1010,7 @@ window.LuminaApp = (() => {
     if (cfg.links) localStorage.setItem("lumina_links", JSON.stringify(cfg.links));
     if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
     if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
+    if (cfg.uiDesign) applyUiDesign(cfg.uiDesign);
   }
 
   function initAnimations() {
@@ -760,7 +1061,7 @@ window.LuminaApp = (() => {
     document.getElementById("global-refresh-btn")?.addEventListener("click", globalRefresh);
 
     document.getElementById("brand-home-trigger")?.addEventListener("click", () => {
-      navState = { year: null, category: null, teacherId: null, lessonId: null };
+      navState = { year: null, category: null, teacherId: null, paperSubtype: null, lessonId: null };
       switchView("home");
       renderClassesStage();
     });
@@ -769,6 +1070,13 @@ window.LuminaApp = (() => {
     document.getElementById("close-lesson-tutes-modal")?.addEventListener("click", () => {
       document.getElementById("lesson-tutes-modal")?.classList.add("hidden");
     });
+    document.getElementById("close-phy-books-modal")?.addEventListener("click", () => {
+      document.getElementById("phy-books-modal")?.classList.add("hidden");
+    });
+    document.querySelectorAll("[data-phy-book-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => renderPhyBooksTab(btn.dataset.phyBookTab));
+    });
+    bindGlobalSearch();
     document.getElementById("close-info-modal")?.addEventListener("click", () => {
       document.getElementById("trilingual-info-modal").classList.add("hidden");
     });
@@ -987,6 +1295,7 @@ window.LuminaApp = (() => {
   }
 
   function boot() {
+    try { applyUiDesign(getUiDesign()); } catch (e) { console.error(e); }
     try { window.LuminaPDFViewer?.init(); } catch (e) { console.error(e); }
     try { window.LuminaVideoPlayer?.init(); } catch (e) { console.error(e); }
     try { bindGlobalUI(); } catch (e) { console.error(e); }
@@ -1049,6 +1358,9 @@ window.LuminaApp = (() => {
     saveSocialAndDownloadLinks,
     getInfoBoxConfig,
     saveInfoBoxConfig,
+    getUiDesign,
+    saveUiDesign,
+    applyUiDesign,
     switchView,
     updateBackButton,
     openOnboardingModal,

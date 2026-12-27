@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=2.9" />
+  <link rel="stylesheet" href="./css/style.css?v=3.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -219,6 +219,15 @@
           <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" class="lumina-logo-img hero" />
           <h1>Lumina Edu LK</h1>
           <p>Select your A/L batch to access Theory, Revision, and Paper Classes.</p>
+        </div>
+
+        <div id="global-search-wrap" class="global-search-wrap">
+          <div class="global-search-box">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="search" id="global-search-input" placeholder="Search lessons, recordings or papers (සිංහල / English)..." autocomplete="off" />
+            <button type="button" id="global-search-clear" class="global-search-clear hidden" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div id="global-search-results" class="global-search-results hidden"></div>
         </div>
 
         <div id="class-breadcrumb" class="breadcrumb-bar hidden"></div>
@@ -446,6 +455,7 @@
             <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> Syllabus & Visibility</button>
             <button class="admin-tab" data-admin-tab="users"><i class="fa-solid fa-users"></i> Logged-In Users</button>
             <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
+            <button class="admin-tab" data-admin-tab="themes"><i class="fa-solid fa-palette"></i> UI Designs</button>
             <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> Sheets, Links & Lock</button>
           </div>
 
@@ -541,6 +551,26 @@
                 </div>
                 <button type="button" class="btn-primary" id="apply-whole-tute-btn"><i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson</button>
                 <pre id="whole-tute-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
+              </div>
+
+              <div id="phy-books-admin-panel" class="hidden" style="margin-top:16px;padding:15px;border-radius:16px;background:rgba(56,189,248,0.09);border:1px solid rgba(56,189,248,0.34);">
+                <h4 style="margin-bottom:6px;font-size:0.94rem;"><i class="fa-solid fa-book-bookmark" style="color:var(--accent);"></i> Anuradha Perera — Shadow Book &amp; MCQ Review Book Upload</h4>
+                <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">Select Shadow Book or Mcq Review Book, paste the Telegram PDF/group link (or direct PDF URL), and publish to the selected Physics lesson. Saved in R2 &amp; opens directly inside Lumina.</p>
+                <div class="form-grid-2" style="margin-bottom:10px;">
+                  <div class="input-group">
+                    <label for="phy-book-type">Book Type</label>
+                    <select id="phy-book-type">
+                      <option value="shadow">Shadow Book (සෙවනැලි ප්‍රශ්න පොත)</option>
+                      <option value="mcqreview">Mcq Review Book (බහුවරණ විවරණ පොත)</option>
+                    </select>
+                  </div>
+                  <div class="input-group">
+                    <label for="phy-book-link-input">Telegram Link or Direct PDF URL</label>
+                    <input type="url" id="phy-book-link-input" placeholder="https://t.me/... or https://.../book.pdf" />
+                  </div>
+                </div>
+                <button type="button" class="btn-primary" id="upload-phy-book-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Fetch &amp; Attach Book PDF to Lesson</button>
+                <pre id="phy-book-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
               </div>
             </div>
           </div>
@@ -669,6 +699,15 @@
                 <div class="input-group"><label>Optional Icon / Image URL</label><input type="url" id="push-image" placeholder="https://..." /></div>
               </div>
               <button class="btn-primary" id="send-push-broadcast-btn"><i class="fa-solid fa-paper-plane"></i> Send Broadcast Now</button>
+            </div>
+          </div>
+
+          <div class="admin-panel-tab" id="admin-tab-themes">
+            <div class="glass-card">
+              <h3><i class="fa-solid fa-palette" style="color:var(--accent);"></i> Global User UI Designs (5 Themes)</h3>
+              <p class="muted">Select one of the 5 curated UI designs below and click Apply. Every Lumina user's app will switch to the chosen design in real time.</p>
+              <div id="admin-theme-grid" class="theme-picker-grid"></div>
+              <button type="button" class="btn-primary full-width" id="apply-ui-theme-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> Apply Selected UI Design Globally</button>
             </div>
           </div>
 
@@ -1018,6 +1057,24 @@
     </div>
   </div>
 
+  <!-- ANURADHA PERERA SHADOWS & MCQ REVIEW BOOKS MODAL -->
+  <div id="phy-books-modal" class="modal-backdrop hidden">
+    <div class="glass-card modal-card" style="max-width:520px;max-height:86vh;overflow-y:auto;">
+      <div class="modal-header">
+        <div>
+          <h3 id="phy-books-modal-title"><i class="fa-solid fa-book-bookmark"></i> Shadows &amp; MCQ Review Books</h3>
+          <p class="muted" style="font-size:0.78rem;margin-top:2px;">සෙවනැලි ප්‍රශ්න හා බහුවරණ විවරණ පොත් Download කරගැනීමට හා බැලීමට</p>
+        </div>
+        <button class="icon-btn" id="close-phy-books-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="phy-books-tabs">
+        <button type="button" class="phy-book-choice-btn active" id="phy-tab-shadow" data-phy-book-tab="shadow"><i class="fa-solid fa-book"></i> Shadow Book</button>
+        <button type="button" class="phy-book-choice-btn" id="phy-tab-mcqreview" data-phy-book-tab="mcqreview"><i class="fa-solid fa-list-check"></i> Mcq Review Book</button>
+      </div>
+      <div id="phy-books-list" style="display:flex;flex-direction:column;gap:10px;margin-top:14px;"></div>
+    </div>
+  </div>
+
   <!-- FULLSCREEN MEDIA LIGHTBOX -->
   <div id="media-lightbox" class="modal-backdrop hidden">
     <button class="icon-btn modal-close-abs" id="close-media-lightbox" style="top:20px;right:20px;"><i class="fa-solid fa-xmark"></i></button>
@@ -1031,12 +1088,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=2.9"></script>
-  <script src="./js/syllabus-data.js?v=2.9"></script>
-  <script src="./js/pdf-viewer.js?v=2.9"></script>
-  <script src="./js/video-player.js?v=2.9"></script>
-  <script src="./js/chat-engine.js?v=2.9"></script>
-  <script src="./js/admin-panel.js?v=2.9"></script>
-  <script src="./js/app.js?v=2.9"></script>
+  <script src="./js/firebase-config.js?v=3.0"></script>
+  <script src="./js/syllabus-data.js?v=3.0"></script>
+  <script src="./js/pdf-viewer.js?v=3.0"></script>
+  <script src="./js/video-player.js?v=3.0"></script>
+  <script src="./js/chat-engine.js?v=3.0"></script>
+  <script src="./js/admin-panel.js?v=3.0"></script>
+  <script src="./js/app.js?v=3.0"></script>
 </body>
 </html>
