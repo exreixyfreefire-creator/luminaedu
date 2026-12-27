@@ -29,6 +29,7 @@ from fcm_notifier import (
     send_topic_notification,
 )
 from telegram_ingestor import (
+    ingest_quote_blocks_smart,
     ingest_2026_lesson_pack,
     ingest_telegram_message,
     ingest_whole_tutes_from_telegram,
@@ -338,6 +339,75 @@ async def ingest_lesson_pack_2026_endpoint(req: LessonPack2026Request):
             result.get("recordings", []),
             result.get("tutes", []),
         )
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class SmartQuoteBlocksRequest(BaseModel):
+    message_link: str
+    year: str
+    category: str
+    teacher_id: str
+    fallback_lesson_id: str = ""
+    cross_theory: bool = False
+
+
+def _save_smart_quote_blocks_rtdb(req: SmartQuoteBlocksRequest, routed: list):
+    if not init_firebase_admin():
+        return
+    from firebase_admin import db
+
+    for entry in routed:
+        l_id = entry.get("lessonId")
+        rec = entry.get("recording") or {}
+        tutes = entry.get("tutes") or []
+        if not l_id:
+            continue
+
+        keys = [f"{req.year}_{req.category}_{req.teacher_id}_{l_id}"]
+        if req.cross_theory and req.category == "revision":
+            keys.append(f"{req.year}_theory_{req.teacher_id}_{l_id}")
+
+        for key in keys:
+            if rec.get("videoUrl") or rec.get("pdfUrl"):
+                r_ref = db.reference(f"resources/{key}")
+                existing = r_ref.get() or []
+                if isinstance(existing, dict):
+                    existing = list(existing.values())
+                seen_v = {x.get("videoUrl") for x in existing if isinstance(x, dict) and x.get("videoUrl")}
+                if not rec.get("videoUrl") or rec.get("videoUrl") not in seen_v:
+                    existing.append(rec)
+                    r_ref.set(existing)
+
+            if tutes:
+                t_ref = db.reference(f"lessonTutes/{key}")
+                existing_t = t_ref.get() or []
+                if isinstance(existing_t, dict):
+                    existing_t = list(existing_t.values())
+                seen_u = {x.get("url") for x in existing_t if isinstance(x, dict) and x.get("url")}
+                changed = False
+                for t in tutes:
+                    if t.get("url") and t.get("url") not in seen_u:
+                        existing_t.append(t)
+                        seen_u.add(t.get("url"))
+                        changed = True
+                if changed:
+                    t_ref.set(existing_t)
+
+
+@app.post("/api/v1/ingest/smart-quote-blocks")
+async def ingest_smart_quote_blocks_endpoint(req: SmartQuoteBlocksRequest):
+    """Smart Quote-Block Auto-Router for 2026 & 2027 Ruwan Darshana / Darshana Ukuwela."""
+    try:
+        result = await ingest_quote_blocks_smart(
+            message_link=req.message_link,
+            year=req.year,
+            category=req.category,
+            teacher_id=req.teacher_id,
+            fallback_lesson_id=req.fallback_lesson_id,
+        )
+        await asyncio.to_thread(_save_smart_quote_blocks_rtdb, req, result.get("routed", []))
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -160,10 +160,17 @@ window.LuminaAdmin = (() => {
 
     const recYearSel = document.getElementById("rec-year");
     const sync2026Panel = () => {
+      const yVal = recYearSel?.value || "";
+      const tVal = recTeacher?.value || "";
       const p26 = document.getElementById("auto-2026-lesson-panel");
-      if (p26) p26.classList.toggle("hidden", (recYearSel?.value || "") !== "2026");
+      if (p26) p26.classList.toggle("hidden", yVal !== "2026");
+      const psq = document.getElementById("smart-quote-panel");
+      const isSmartTeacher = tVal === "maths_ruwan" || tVal === "phy_darshana";
+      const isSmartYear = yVal === "2026" || yVal === "2027";
+      if (psq) psq.classList.toggle("hidden", !(isSmartTeacher && isSmartYear));
     };
     recYearSel?.addEventListener("change", sync2026Panel);
+    recTeacher?.addEventListener("change", sync2026Panel);
     sync2026Panel();
 
     document.getElementById("disc-year")?.addEventListener("change", refreshDiscussionPapersDropdown);
@@ -262,6 +269,7 @@ window.LuminaAdmin = (() => {
     const syncLessons = () => {
       const isPapers = catSel.value === "papers";
       lessonWrap?.classList.toggle("hidden", isPapers);
+      document.getElementById("mgr-paper-type-wrap")?.classList.toggle("hidden", !isPapers);
       const t = window.LuminaSyllabus.teachers.find((x) => x.id === teacherSel.value);
       const lessons = t ? window.LuminaApp.getSyllabusForSubject(t.subjectId) : [];
       const spOpt = t?.hasSuperPracticals
@@ -277,6 +285,7 @@ window.LuminaAdmin = (() => {
       catSel.addEventListener("change", syncLessons);
       teacherSel.addEventListener("change", syncLessons);
       lessonSel.addEventListener("change", renderManageList);
+      document.getElementById("mgr-paper-type")?.addEventListener("change", renderManageList);
     }
     syncLessons();
   }
@@ -328,10 +337,17 @@ window.LuminaAdmin = (() => {
       }
     }
 
-    if (!items.length) {
+    const paperTypeFilter = document.getElementById("mgr-paper-type")?.value || "all";
+    const visibleEntries = items.map((item, origIdx) => ({ item, origIdx })).filter(({ item }) => {
+      if (cat !== "papers" || paperTypeFilter === "all") return true;
+      const isMain = String(item?.paperType || "").toLowerCase().includes("main");
+      return paperTypeFilter === "main" ? isMain : !isMain;
+    });
+
+    if (!visibleEntries.length) {
       listEl.innerHTML = `<div class="muted" style="font-size:0.85rem;padding:12px 0;">No uploaded ${cat} found for this selection.</div>`;
     } else {
-      listEl.innerHTML = items.map((item, idx) => `
+      listEl.innerHTML = visibleEntries.map(({ item, origIdx: idx }) => `
         <div class="tute-list-row" data-mgr-row="${idx}" style="flex-direction:column;align-items:stretch;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div style="min-width:0;flex:1;">
@@ -483,6 +499,10 @@ window.LuminaAdmin = (() => {
         if (e.target.closest("#run-auto-2026-pack-btn")) {
           e.preventDefault();
           runAuto2026LessonPack();
+        }
+        if (e.target.closest("#run-smart-quote-btn")) {
+          e.preventDefault();
+          runSmartQuoteRouter();
         }
       });
     }
@@ -744,6 +764,127 @@ window.LuminaAdmin = (() => {
     }
   }
 
+
+
+  let isSmartQuoteRunning = false;
+  async function runSmartQuoteRouter() {
+    if (isSmartQuoteRunning) return;
+    const year = document.getElementById("rec-year")?.value || "";
+    const category = document.getElementById("rec-category")?.value || "revision";
+    const teacherId = document.getElementById("rec-teacher")?.value || "";
+    const fallbackLessonId = document.getElementById("rec-lesson")?.value || "";
+    const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
+    const link = (document.getElementById("smart-quote-link-input")?.value || "").trim();
+    const logEl = document.getElementById("smart-quote-log");
+    const btn = document.getElementById("run-smart-quote-btn");
+    const statusBox = document.getElementById("smart-quote-upload-status");
+    const statusText = document.getElementById("smart-quote-upload-status-text");
+
+    if (!["2026", "2027"].includes(year) || !["maths_ruwan", "phy_darshana"].includes(teacherId)) {
+      window.LuminaToast?.("Smart Quote-Block Auto-Router is only for 2026 & 2027 Ruwan Darshana / Darshana Ukuwela.");
+      return;
+    }
+    if (!link) {
+      window.LuminaToast?.("Paste the Telegram message link first.");
+      return;
+    }
+
+    const cfg = window.LuminaApp.getIntegrations();
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+
+    isSmartQuoteRunning = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Uploading please wait...`;
+    }
+    if (statusBox) { statusBox.classList.remove("hidden"); statusBox.style.display = "flex"; }
+    if (logEl) logEl.classList.remove("hidden");
+    const t0 = performance.now();
+    const tick = () => {
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      if (statusText) statusText.textContent = `Uploading please wait... (${sec}s)`;
+      if (logEl) logEl.textContent = `Uploading please wait... Parsing quoted lessons & routing each recording + tute (${sec}s)`;
+    };
+    tick();
+    const timer = setInterval(tick, 100);
+
+    try {
+      const res = await fetch(`${backendUrl}/api/v1/ingest/smart-quote-blocks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message_link: link,
+          year,
+          category,
+          teacher_id: teacherId,
+          fallback_lesson_id: fallbackLessonId,
+          cross_theory: crossTheory
+        })
+      });
+      const data = await res.json();
+      clearInterval(timer);
+      if (!res.ok) throw new Error(data.detail || "Smart Quote-Block routing failed");
+
+      const routed = data.routed || [];
+      // Mirror client-side to Firebase RTDB for instant live sync
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        for (const entry of routed) {
+          const lId = entry.lessonId;
+          const rec = entry.recording || {};
+          const tutes = entry.tutes || [];
+          if (!lId) continue;
+
+          const keys = [`${year}_${category}_${teacherId}_${lId}`];
+          if (crossTheory && category === "revision") keys.push(`${year}_theory_${teacherId}_${lId}`);
+
+          for (const key of keys) {
+            if (rec.videoUrl || rec.pdfUrl) {
+              const rRef = window.LuminaFirebase.db.ref(`resources/${key}`);
+              const rSnap = await rRef.once("value");
+              const existing = Array.isArray(rSnap.val()) ? rSnap.val() : Object.values(rSnap.val() || {});
+              const seenV = new Set(existing.map((x) => x && x.videoUrl));
+              if (!rec.videoUrl || !seenV.has(rec.videoUrl)) {
+                existing.push(rec);
+                await rRef.set(existing);
+              }
+            }
+            if (tutes.length) {
+              const tRef = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
+              const tSnap = await tRef.once("value");
+              const existingT = Array.isArray(tSnap.val()) ? tSnap.val() : Object.values(tSnap.val() || {});
+              const seenU = new Set(existingT.map((x) => x && x.url));
+              let changed = false;
+              tutes.forEach((t) => {
+                if (t && t.url && !seenU.has(t.url)) {
+                  existingT.push(t);
+                  seenU.add(t.url);
+                  changed = true;
+                }
+              });
+              if (changed) await tRef.set(existingT);
+            }
+          }
+        }
+      }
+
+      const sec = ((performance.now() - t0) / 1000).toFixed(2);
+      const summary = routed.map((r, i) => `  ${i + 1}. [${r.lessonId}] ${r.recording?.title || ""} ${r.tutes?.length ? "(+PDF)" : ""}`).join("\n");
+      logEl.textContent = `Done in ${sec}s! Routed ${routed.length} recording entry(ies) from ${data.blocks_count || 0} quote block(s):\n${summary}`;
+      document.getElementById("smart-quote-link-input").value = "";
+      window.LuminaToast?.(`Smart-routed ${data.blocks_count || 0} lesson block(s) cleanly!`);
+    } catch (err) {
+      clearInterval(timer);
+      if (logEl) logEl.textContent = `Error: ${err.message}`;
+      window.LuminaToast?.(`Smart route failed: ${err.message}`);
+    } finally {
+      isSmartQuoteRunning = false;
+      if (statusBox) { statusBox.classList.add("hidden"); statusBox.style.display = "none"; }
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> Smart Auto-Route Recordings & Tutes`;
+      }
+    }
+  }
 
   let isImporting2026Pack = false;
   async function runAuto2026LessonPack() {

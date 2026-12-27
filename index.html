@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.3" />
+  <link rel="stylesheet" href="./css/style.css?v=3.4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -515,6 +515,21 @@
                   <select id="rec-lesson"></select>
                 </div>
               </div>
+              <div id="smart-quote-panel" class="hidden" style="margin:12px 0 16px;padding:15px;border-radius:16px;background:linear-gradient(135deg,rgba(168,85,247,0.14),rgba(56,189,248,0.14));border:1px solid rgba(168,85,247,0.45);">
+                <h4 style="margin-bottom:6px;font-size:0.95rem;"><i class="fa-solid fa-route" style="color:#c084fc;"></i> Smart Quote-Block Auto-Router (Ruwan Darshana / Darshana Ukuwela)</h4>
+                <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">Active for <strong>2026 &amp; 2027 Theory / Revision</strong> only. Paste the Telegram message link containing quoted lesson blocks (<code>DAY XX - Lesson Name</code> → <code>VIDEO : WATCH NOW</code> → <code>PDF : ACCESS</code>). Each recording &amp; its exact own PDF tute will be auto-routed into the right syllabus lesson in order.</p>
+                <div class="input-group" style="margin-bottom:10px;">
+                  <label for="smart-quote-link-input">Telegram Message Link (Quote Blocks)</label>
+                  <input type="url" id="smart-quote-link-input" placeholder="https://t.me/..." />
+                </div>
+                <button type="button" class="btn-primary full-width" id="run-smart-quote-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> Smart Auto-Route Recordings &amp; Tutes</button>
+                <div id="smart-quote-upload-status" class="hidden" style="display:none;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:12px;background:rgba(168,85,247,0.16);border:1px solid rgba(168,85,247,0.45);font-weight:700;font-size:0.9rem;color:#f3e8ff;">
+                  <i class="fa-solid fa-circle-notch fa-spin" style="font-size:1.25rem;color:#c084fc;"></i>
+                  <span id="smart-quote-upload-status-text">Uploading please wait...</span>
+                </div>
+                <pre id="smart-quote-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
+              </div>
+
               <div id="auto-2026-lesson-panel" class="hidden" style="margin:12px 0 16px;padding:15px;border-radius:16px;background:linear-gradient(135deg,rgba(34,197,94,0.12),rgba(56,189,248,0.12));border:1px solid rgba(52,211,153,0.42);">
                 <h4 style="margin-bottom:6px;font-size:0.95rem;"><i class="fa-solid fa-wand-magic-sparkles" style="color:#34d399;"></i> 2026 Auto-Import Lesson Pack (Telegram Message → All Recordings + Whole Tutes)</h4>
                 <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">2026 Theory / Revision Only: Paste the Telegram lesson pack message link (e.g. Science Link 2026 pack). Automatically extracts every YouTube recording title &amp; link in exact top-to-bottom order (1st link top → last link bottom) and uploads the attached TUTE PDF channel/files to R2.</p>
@@ -648,6 +663,14 @@
                 <div class="input-group" id="mgr-lesson-wrap">
                   <label>Syllabus Lesson</label>
                   <select id="mgr-lesson"></select>
+                </div>
+                <div class="input-group hidden" id="mgr-paper-type-wrap">
+                  <label>Paper Type Filter</label>
+                  <select id="mgr-paper-type">
+                    <option value="all">All Papers</option>
+                    <option value="full">Full Papers</option>
+                    <option value="main">Main Papers</option>
+                  </select>
                 </div>
               </div>
               <div style="margin-top:14px;">
@@ -1103,12 +1126,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.3"></script>
-  <script src="./js/syllabus-data.js?v=3.3"></script>
-  <script src="./js/pdf-viewer.js?v=3.3"></script>
-  <script src="./js/video-player.js?v=3.3"></script>
-  <script src="./js/chat-engine.js?v=3.3"></script>
-  <script src="./js/admin-panel.js?v=3.3"></script>
-  <script src="./js/app.js?v=3.3"></script>
+  <script src="./js/firebase-config.js?v=3.4"></script>
+  <script src="./js/syllabus-data.js?v=3.4"></script>
+  <script src="./js/pdf-viewer.js?v=3.4"></script>
+  <script src="./js/video-player.js?v=3.4"></script>
+  <script src="./js/chat-engine.js?v=3.4"></script>
+  <script src="./js/admin-panel.js?v=3.4"></script>
+  <script src="./js/app.js?v=3.4"></script>
 </body>
 </html>

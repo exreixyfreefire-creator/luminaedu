@@ -818,3 +818,246 @@ async def ingest_2026_lesson_pack(
         "tutes_count": len(all_tutes),
         "elapsed_sec": round(time.perf_counter() - t0, 2),
     }
+
+
+# ============================================================
+# QUOTE-BLOCK SMART AUTO-ROUTER
+# Strictly for 2026 & 2027 Theory/Revision — Ruwan Darshana (Maths) & Darshana Ukuwela (Physics)
+# Parses quoted lesson blocks (title -> VIDEO: WATCH NOW -> PDF: ACCESS)
+# Routes each block + its own PDF tute into the exact matching syllabus lesson ID.
+# ============================================================
+
+SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
+    "maths_ruwan": [
+        ("cm_02", ["බහුපද", "ශේෂ", "ශෙෂ", "වර්ගජ", "polynomial", "quadratic", "remainder"]),
+        ("cm_07", ["න්‍යාස", "නිශ්චායක", "ශ්‍රේණි", "ශ්‍රෙණි", "matrices", "matrix", "determinant", "series"]),
+        ("cm_09", ["දෛශික", "චාලක", "vector", "kinematic", "projectile", "ප්‍රක්ෂිප්ත", "සාපේක්ෂ ප්‍රවේග"]),
+        ("cm_10", ["රාමු", "සැකිලි", "නිව්ටන්", "සමතුලිත", "ඝර්ෂණ", "newton", "equilibrium", "friction", "statics", "framework", "truss"]),
+        ("cm_01", ["තාත්වික", "ශ්‍රිත", "අසමානතා", "real number", "function", "inequal", "modulus"]),
+        ("cm_03", ["ත්‍රිකෝණ", "ත්‍රිකොණ", "trigonometr"]),
+        ("cm_04", ["ඛණ්ඩාංක", "සරල රේඛා", "වෘත්ත", "coordinate", "straight line", "circle"]),
+        ("cm_05", ["සීමා", "අවකලන", "limit", "differentiat"]),
+        ("cm_06", ["අනුකලන", "integrat"]),
+        ("cm_08", ["සංකීර්ණ", "සංකරණ", "සංයෝජන", "ද්විපද", "complex", "permut", "combinat", "binomial"]),
+        ("cm_11", ["කාර්යය", "ක්ෂමතා", "ශක්ති", "ආවේග", "ගම්‍යතා", "work", "power", "energy", "impulse"]),
+        ("cm_12", ["වෘත්ත චලිත", "සරල අනුවර්ත", "ස්කන්ධ කේන්ද්‍ර", "circular motion", "shm", "centre of mass"]),
+        ("cm_13", ["සම්භාවිතා", "සංඛ්‍යාන", "probabilit", "statistic"]),
+    ],
+    "phy_darshana": [
+        ("phy_01", ["මිනුම්", "දෝෂ", "වර්නියර්", "මයික්‍රෝමීටර", "measurement", "vernier", "micrometer"]),
+        ("phy_02", ["යාන්ත්‍ර", "චලිත", "නිව්ටන්", "ගම්‍යතා", "භ්‍රමණ", "ද්‍රවස්ථිති", "බර්නුලි", "mechanic", "motion", "fluid", "bernoulli"]),
+        ("phy_03", ["දෝලන", "තරංග", "ධ්වනි", "ඩොප්ලර්", "oscillation", "wave", "sound", "doppler"]),
+        ("phy_04", ["ප්‍රකාශ විද්‍යා", "ආලෝක", "කාච", "දර්පණ", "ප්‍රිස්ම", "optics", "lens", "mirror", "prism"]),
+        ("phy_05", ["තාප", "තාපගති", "සන්නයන", "තාපාංක", "thermal", "heat", "thermodynamic"]),
+        ("phy_06", ["ගුරුත්වාකර්ෂණ", "ග්‍රහලෝක", "gravitational", "gravity", "orbit"]),
+        ("phy_07", ["ස්ථිති විද්‍යුත්", "ධාරිත්‍රක", "කූලෝම්", "ගවුස්", "electrostatic", "capacitor", "coulomb"]),
+        ("phy_08", ["චුම්බක", "ෆැරඩේ", "ලෙන්ස්", "magnetic", "faraday", "induction"]),
+        ("phy_09", ["ධාරා විද්‍යුත", "කර්චොෆ්", "ප්‍රතිරෝධ", "කෝෂ", "current electricity", "kirchhoff", "resistor"]),
+        ("phy_10", ["ඉලෙක්ට්‍රොනි", "ඩයෝඩ", "ට්‍රාන්සිස්ටර්", "තර්ක ද්වාර", "electronic", "diode", "transistor", "logic gate"]),
+        ("phy_11", ["යාන්ත්‍රික ගුණ", "පෘෂ්ඨික ආතති", "දුස්ස්‍රාවිතා", "ප්‍රත්‍යාස්ථතා", "elastic", "viscosity", "surface tension", "hooke"]),
+        ("phy_12", ["පදාර්ථය හා විකිරණ", "විකිරණ", "ක්වොන්ටම්", "න්‍යෂ්ටික", "ප්‍රකාශ විද්‍යුත්", "radiation", "quantum", "nuclear", "photoelectric"]),
+    ],
+}
+
+
+def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: str = "") -> List[str]:
+    low = (title or "").lower()
+    rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
+    matched: List[str] = []
+    for lesson_id, keywords in rules:
+        if any(kw.lower() in low for kw in keywords):
+            if lesson_id not in matched:
+                matched.append(lesson_id)
+    if matched:
+        return matched
+    if fallback_lesson_id:
+        return [fallback_lesson_id]
+    return [rules[0][0]] if rules else ["general"]
+
+
+def _extract_date_from_title(text: str, default_date: str) -> str:
+    m = re.search(r"(20\d{2})[./-](\d{1,2})[./-](\d{1,2})", text or "")
+    if m:
+        y, mo, d = m.groups()
+        return f"{y}-{int(mo):02d}-{int(d):02d}"
+    return default_date
+
+
+def _parse_quote_blocks_utf16(msg) -> List[Dict]:
+    """
+    Splits a Telegram message into ordered quote-blocks:
+      Each block has: title, video_url, pdf_url
+    Uses UTF-16 byte offsets so Sinhala + custom emojis never break alignment.
+    """
+    text = msg.message or ""
+    utf16 = text.encode("utf-16-le")
+    total_units = len(utf16) // 2
+
+    # Collect all URL entities with their exact UTF-16 offset
+    url_entities = []
+    for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
+        if isinstance(ent, MessageEntityTextUrl) and getattr(ent, "url", None):
+            s = ent.offset * 2
+            e = (ent.offset + ent.length) * 2
+            label = utf16[s:e].decode("utf-16-le", errors="ignore").strip()
+            url_entities.append({
+                "offset": ent.offset,
+                "end": ent.offset + ent.length,
+                "label": label,
+                "url": ent.url.strip(),
+            })
+
+    # Find blockquote boundaries or DAY XX header lines
+    headers = []
+    for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
+        cls_name = type(ent).__name__
+        if "Blockquote" in cls_name:
+            s = ent.offset * 2
+            e = (ent.offset + ent.length) * 2
+            raw_title = utf16[s:e].decode("utf-16-le", errors="ignore").strip()
+            raw_title = re.sub(r"\s+", " ", raw_title)
+            if raw_title and ("DAY" in raw_title.upper() or "|" in raw_title or len(raw_title) >= 4):
+                headers.append({"offset": ent.offset, "end": ent.offset + ent.length, "title": raw_title})
+
+    # Fallback if no Blockquote entity is present: detect lines with DAY XX / quoted text
+    if not headers:
+        cur_u16 = 0
+        for line in text.splitlines(keepends=True):
+            line_units = len(line.encode("utf-16-le")) // 2
+            clean = line.strip()
+            upper = clean.upper()
+            is_video_pdf_line = (
+                upper.startswith("VIDEO") or upper.startswith("PDF")
+                or "WATCH NOW" in upper or upper.startswith("ACCESS")
+            )
+            if clean and not is_video_pdf_line and (
+                re.search(r"DAY\s*\d+", upper) or ("|" in clean and ("26R" in upper or "27R" in upper or "26T" in upper or "27T" in upper))
+            ):
+                headers.append({"offset": cur_u16, "end": cur_u16 + line_units, "title": clean})
+            cur_u16 += line_units
+
+    blocks: List[Dict] = []
+    for i, h in enumerate(headers):
+        next_offset = headers[i + 1]["offset"] if i + 1 < len(headers) else total_units
+        block_links = [u for u in url_entities if h["offset"] <= u["offset"] < next_offset]
+
+        video_url = ""
+        pdf_url = ""
+        for bl in block_links:
+            lbl_up = bl["label"].upper()
+            u_low = bl["url"].lower()
+            is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
+            if is_yt or "WATCH" in lbl_up or "VIDEO" in lbl_up:
+                if not video_url:
+                    video_url = bl["url"]
+            elif "ACCESS" in lbl_up or "PDF" in lbl_up or "TUTE" in lbl_up or "t.me/" in u_low:
+                if not pdf_url:
+                    pdf_url = bl["url"]
+
+        title_clean = h["title"].lstrip("“”\"'👉📌🔴🟢🔵🟣✨ \t\r\n")
+        title_clean = title_clean.rstrip("“”\"' \t\r\n").strip()
+        if title_clean and (video_url or pdf_url):
+            blocks.append({
+                "title": title_clean,
+                "video_url": video_url,
+                "pdf_url": pdf_url,
+            })
+
+    return blocks
+
+
+async def ingest_quote_blocks_smart(
+    message_link: str,
+    year: str,
+    category: str,
+    teacher_id: str,
+    fallback_lesson_id: str = "",
+) -> Dict:
+    """
+    Smart Quote-Block Auto-Router:
+      Strictly enabled for 2026 & 2027 Theory/Revision of:
+        - Ruwan Darshana (maths_ruwan)
+        - Darshana Ukuwela (phy_darshana)
+    """
+    if str(year).strip() not in ("2026", "2027"):
+        raise ValueError("Smart Quote-Block Auto-Router is strictly for 2026 & 2027 batches only.")
+    if str(category).strip() not in ("theory", "revision"):
+        raise ValueError("Smart Quote-Block Auto-Router is strictly for Theory & Revision only.")
+    if str(teacher_id).strip() not in ("maths_ruwan", "phy_darshana"):
+        raise ValueError("Smart Quote-Block Auto-Router is strictly for Ruwan Darshana & Darshana Ukuwela.")
+
+    t0 = time.perf_counter()
+    link = (message_link or "").strip()
+    if not link or "t.me/" not in link.lower():
+        raise ValueError("Please provide a valid Telegram message link.")
+
+    client = await get_telegram_client()
+    topic_parsed = parse_topic_link(link)
+    if topic_parsed:
+        peer, _, msg_id = topic_parsed
+    else:
+        msg_parsed = parse_telegram_link(link)
+        if not msg_parsed:
+            raise ValueError("Invalid Telegram message link format.")
+        peer, msg_id = msg_parsed
+
+    root_msg = await client.get_messages(peer, ids=msg_id)
+    if not root_msg:
+        raise ValueError("Telegram message not found or inaccessible with current session.")
+
+    blocks = _parse_quote_blocks_utf16(root_msg)
+    if not blocks:
+        raise ValueError("No quoted lesson blocks (title + WATCH NOW + ACCESS) found in that message.")
+
+    today_str = time.strftime("%Y-%m-%d")
+    base_ts = int(time.time() * 1000)
+
+    # Cache uploaded PDF results by source URL so we never download the same PDF link twice
+    pdf_cache: Dict[str, List[Dict]] = {}
+    routed_items: List[Dict] = []
+
+    for idx, blk in enumerate(blocks):
+        target_lessons = _match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id)
+        item_date = _extract_date_from_title(blk["title"], today_str)
+
+        block_tutes: List[Dict] = []
+        if blk["pdf_url"]:
+            p_url = blk["pdf_url"]
+            if p_url in pdf_cache:
+                block_tutes = pdf_cache[p_url]
+            else:
+                try:
+                    t_res = await ingest_whole_tutes_from_telegram(
+                        tute_link=p_url,
+                        year=year,
+                        category=category,
+                        teacher_id=teacher_id,
+                        lesson_id=target_lessons[0],
+                    )
+                    block_tutes = t_res.get("tutes", [])
+                    pdf_cache[p_url] = block_tutes
+                except Exception as exc:
+                    print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
+                    pdf_cache[p_url] = []
+
+        primary_pdf = block_tutes[0]["url"] if block_tutes else ""
+
+        for l_id in target_lessons:
+            routed_items.append({
+                "lessonId": l_id,
+                "recording": {
+                    "id": f"sq_{base_ts + idx}_{idx}_{l_id}",
+                    "title": blk["title"],
+                    "videoUrl": blk["video_url"],
+                    "pdfUrl": primary_pdf,
+                    "date": item_date,
+                    "createdAt": base_ts + (idx * 1000),
+                },
+                "tutes": block_tutes,
+            })
+
+    return {
+        "blocks_count": len(blocks),
+        "routed": routed_items,
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+    }
