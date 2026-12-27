@@ -29,6 +29,7 @@ from fcm_notifier import (
     send_topic_notification,
 )
 from telegram_ingestor import (
+    ingest_2026_lesson_pack,
     ingest_telegram_message,
     ingest_whole_tutes_from_telegram,
     shutdown_clients,
@@ -269,6 +270,74 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
             lesson_id=req.lesson_id,
         )
         await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
+        return result
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class LessonPack2026Request(BaseModel):
+    message_link: str
+    year: str = "2026"
+    category: str = "revision"
+    teacher_id: str
+    lesson_id: str
+    cross_theory: bool = False
+
+
+def _save_2026_lesson_pack_rtdb(req: LessonPack2026Request, recordings: list, tutes: list):
+    if not init_firebase_admin():
+        return
+    from firebase_admin import db
+
+    keys = [f"{req.year}_{req.category}_{req.teacher_id}_{req.lesson_id}"]
+    if req.cross_theory and req.category == "revision":
+        keys.append(f"{req.year}_theory_{req.teacher_id}_{req.lesson_id}")
+
+    for key in keys:
+        if recordings:
+            rec_ref = db.reference(f"resources/{key}")
+            existing_recs = rec_ref.get() or []
+            if isinstance(existing_recs, dict):
+                existing_recs = list(existing_recs.values())
+            seen_vids = {r.get("videoUrl") for r in existing_recs if isinstance(r, dict) and r.get("videoUrl")}
+            for r in recordings:
+                if r.get("videoUrl") not in seen_vids:
+                    existing_recs.append(r)
+                    seen_vids.add(r.get("videoUrl"))
+            rec_ref.set(existing_recs)
+
+        if tutes:
+            tute_ref = db.reference(f"lessonTutes/{key}")
+            existing_tutes = tute_ref.get() or []
+            if isinstance(existing_tutes, dict):
+                existing_tutes = list(existing_tutes.values())
+            seen_urls = {t.get("url") for t in existing_tutes if isinstance(t, dict) and t.get("url")}
+            for t in tutes:
+                if t.get("url") not in seen_urls:
+                    existing_tutes.append(t)
+                    seen_urls.add(t.get("url"))
+            tute_ref.set(existing_tutes)
+
+
+@app.post("/api/v1/ingest/lesson-pack-2026")
+async def ingest_lesson_pack_2026_endpoint(req: LessonPack2026Request):
+    """Auto-imports 2026 Theory/Revision recordings (top-to-bottom order) + whole tutes from a Telegram message."""
+    if str(req.year).strip() != "2026":
+        raise HTTPException(status_code=400, detail="This auto-import is strictly for 2026 Theory / Revision only.")
+    try:
+        result = await ingest_2026_lesson_pack(
+            message_link=req.message_link,
+            year=req.year,
+            category=req.category,
+            teacher_id=req.teacher_id,
+            lesson_id=req.lesson_id,
+        )
+        await asyncio.to_thread(
+            _save_2026_lesson_pack_rtdb,
+            req,
+            result.get("recordings", []),
+            result.get("tutes", []),
+        )
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

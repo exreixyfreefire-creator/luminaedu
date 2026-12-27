@@ -672,3 +672,149 @@ async def ingest_whole_tutes_from_telegram(
         "count": len(tutes),
         "elapsed_sec": round(time.perf_counter() - t0, 2),
     }
+
+
+def extract_ordered_links_utf16(msg) -> List[Tuple[str, str]]:
+    """
+    Extracts all hyperlinked text entities (MessageEntityTextUrl) in exact top-to-bottom
+    UTF-16 offset order (so Sinhala + emoji offsets never drift), plus any inline URL buttons.
+    """
+    text = msg.message or ""
+    utf16 = text.encode("utf-16-le")
+    results: List[Tuple[str, str]] = []
+
+    entities = sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0))
+    for ent in entities:
+        if isinstance(ent, MessageEntityTextUrl) and getattr(ent, "url", None):
+            start = ent.offset * 2
+            end = (ent.offset + ent.length) * 2
+            label = utf16[start:end].decode("utf-16-le", errors="ignore").strip()
+            results.append((label, ent.url.strip()))
+
+    markup = getattr(msg, "reply_markup", None)
+    if markup and hasattr(markup, "rows"):
+        for row in markup.rows or []:
+            for btn in getattr(row, "buttons", []) or []:
+                u = getattr(btn, "url", None)
+                lbl = (getattr(btn, "text", "") or "").strip()
+                if u:
+                    results.append((lbl, u.strip()))
+
+    return results
+
+
+def clean_2026_recording_title(raw_label: str, fallback: str) -> str:
+    """Cleans leading bullet/finger emojis while preserving full Sinhala + English lesson titles."""
+    t = (raw_label or "").strip()
+    t = re.sub(r"@\w[\w\-]*", "", t)
+    t = re.sub(r"^[👉👇🔥✨⭐⚡📌📎📄📚🔴🟢🔵🟡🟣🟠⚪⚫✅☑️▶️➡️•\-\s]+", "", t)
+    t = re.sub(r"[✨🔥⬇️📥]+$", "", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    return t or fallback
+
+
+async def ingest_2026_lesson_pack(
+    message_link: str,
+    year: str,
+    category: str,
+    teacher_id: str,
+    lesson_id: str,
+) -> Dict:
+    """
+    2026 Theory / Revision Auto-Lesson Pack Ingestor:
+      - Strictly for 2026 batch only.
+      - Reads a Telegram lesson-pack message (e.g. Science Link 2026 Revision/Theory pack).
+      - Extracts every hyperlinked YouTube recording in exact top-to-bottom order
+        (1st link -> top, last link -> bottom) using its exact Sinhala/English anchor text as title.
+      - Detects TUTE PDF / Telegram channel links and fetches + sanitizes + uploads all PDFs
+        to Lumina R2 CDN as Whole Lesson Tutes.
+    """
+    if str(year).strip() != "2026":
+        raise ValueError("Auto Lesson Pack import is strictly enabled for 2026 Theory / Revision only.")
+
+    t0 = time.perf_counter()
+    link = (message_link or "").strip()
+    if not link or "t.me/" not in link.lower():
+        raise ValueError("Please provide a valid Telegram message link (e.g. https://t.me/...).")
+
+    client = await get_telegram_client()
+    topic_parsed = parse_topic_link(link)
+    if topic_parsed:
+        peer, _, msg_id = topic_parsed
+    else:
+        msg_parsed = parse_telegram_link(link)
+        if not msg_parsed:
+            raise ValueError("Invalid Telegram message link format.")
+        peer, msg_id = msg_parsed
+
+    root_msg = await client.get_messages(peer, ids=msg_id)
+    if not root_msg:
+        raise ValueError("Telegram message not found or inaccessible with current session.")
+
+    ordered_links = extract_ordered_links_utf16(root_msg)
+    if not ordered_links:
+        raise ValueError("No embedded YouTube recording or Tute PDF links found in that Telegram message.")
+
+    recordings: List[Dict] = []
+    tute_links: List[str] = []
+    seen_video_urls = set()
+    base_ts = int(time.time() * 1000)
+    today_str = time.strftime("%Y-%m-%d")
+
+    for raw_label, url in ordered_links:
+        u_low = (url or "").lower()
+        lbl_low = (raw_label or "").lower()
+
+        is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
+        is_tute_label = any(k in lbl_low for k in ("tute", "pdf", "note", "book", "sheet", "ටියුට්", "පොත"))
+        is_tme = "t.me/" in u_low
+
+        if is_yt and not is_tute_label:
+            if url in seen_video_urls:
+                continue
+            seen_video_urls.add(url)
+            idx = len(recordings)
+            clean_title = clean_2026_recording_title(raw_label, f"Lesson Recording {idx + 1:02d}")
+            recordings.append({
+                "id": f"rec26_{base_ts + idx}_{idx}",
+                "title": clean_title,
+                "videoUrl": url,
+                "pdfUrl": "",
+                "date": today_str,
+                "createdAt": base_ts + (idx * 1000),
+            })
+        elif is_tute_label or is_tme or u_low.endswith(".pdf"):
+            # Skip bare channel footer links (e.g. "Chemistry | Dr.Amila..." pointing to channel root)
+            if is_tme and not is_tute_label and not parse_telegram_link(url) and not parse_topic_link(url):
+                continue
+            if url not in tute_links:
+                tute_links.append(url)
+
+    all_tutes: List[Dict] = []
+    seen_tute_urls = set()
+    for t_link in tute_links:
+        try:
+            res = await ingest_whole_tutes_from_telegram(
+                tute_link=t_link,
+                year=year,
+                category=category,
+                teacher_id=teacher_id,
+                lesson_id=lesson_id,
+            )
+            for t in res.get("tutes", []):
+                if t.get("url") and t["url"] not in seen_tute_urls:
+                    seen_tute_urls.add(t["url"])
+                    all_tutes.append(t)
+        except Exception as exc:
+            print(f"[2026 Lesson Pack] Tute link skipped ({t_link}): {exc}")
+
+    if not recordings and not all_tutes:
+        raise ValueError("No YouTube recordings or PDF tutes could be extracted from that message.")
+
+    return {
+        "recordings": recordings,
+        "tutes": all_tutes,
+        "recordings_count": len(recordings),
+        "tutes_count": len(all_tutes),
+        "elapsed_sec": round(time.perf_counter() - t0, 2),
+    }

@@ -158,6 +158,14 @@ window.LuminaAdmin = (() => {
       updateRecLessons();
     }
 
+    const recYearSel = document.getElementById("rec-year");
+    const sync2026Panel = () => {
+      const p26 = document.getElementById("auto-2026-lesson-panel");
+      if (p26) p26.classList.toggle("hidden", (recYearSel?.value || "") !== "2026");
+    };
+    recYearSel?.addEventListener("change", sync2026Panel);
+    sync2026Panel();
+
     document.getElementById("disc-year")?.addEventListener("change", refreshDiscussionPapersDropdown);
     document.getElementById("disc-teacher")?.addEventListener("change", refreshDiscussionPapersDropdown);
   }
@@ -723,6 +731,112 @@ window.LuminaAdmin = (() => {
     } finally {
       btn.disabled = false;
       btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson`;
+    }
+  }
+
+
+  async function runAuto2026LessonPack() {
+    const year = document.getElementById("rec-year")?.value || "";
+    const category = document.getElementById("rec-category")?.value || "revision";
+    const teacherId = document.getElementById("rec-teacher")?.value || "";
+    const lessonId = document.getElementById("rec-lesson")?.value || "";
+    const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
+    const link = (document.getElementById("auto-2026-link-input")?.value || "").trim();
+    const logEl = document.getElementById("auto-2026-pack-log");
+    const btn = document.getElementById("run-auto-2026-pack-btn");
+
+    if (year !== "2026") {
+      window.LuminaToast?.("Auto Lesson Pack import is strictly for 2026 Theory / Revision only.");
+      return;
+    }
+    if (!link) {
+      window.LuminaToast?.("Paste the 2026 Telegram lesson pack message link first.");
+      return;
+    }
+
+    const cfg = window.LuminaApp.getIntegrations();
+    const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Importing 2026 Lesson Pack...`;
+    logEl.classList.remove("hidden");
+    const t0 = performance.now();
+    logEl.textContent = "⚡ Extracting 2026 YouTube recordings (top→bottom) & uploading Tute PDFs... 0.0s";
+    const timer = setInterval(() => {
+      const sec = ((performance.now() - t0) / 1000).toFixed(1);
+      logEl.textContent = `⚡ Extracting 2026 YouTube recordings (top→bottom) & uploading Tute PDFs... ${sec}s`;
+    }, 100);
+
+    try {
+      const res = await fetch(`${backendUrl}/api/v1/ingest/lesson-pack-2026`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message_link: link,
+          year: "2026",
+          category,
+          teacher_id: teacherId,
+          lesson_id: lessonId,
+          cross_theory: crossTheory
+        })
+      });
+      const data = await res.json();
+      clearInterval(timer);
+      if (!res.ok) throw new Error(data.detail || "2026 Lesson Pack import failed");
+
+      const recs = data.recordings || [];
+      const tutes = data.tutes || [];
+
+      // Mirror client-side to Firebase RTDB for instant guaranteed live sync
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        const keys = [`2026_${category}_${teacherId}_${lessonId}`];
+        if (crossTheory && category === "revision") {
+          keys.push(`2026_theory_${teacherId}_${lessonId}`);
+        }
+        for (const key of keys) {
+          if (recs.length) {
+            const rRef = window.LuminaFirebase.db.ref(`resources/${key}`);
+            const rSnap = await rRef.once("value");
+            const existing = Array.isArray(rSnap.val()) ? rSnap.val() : Object.values(rSnap.val() || {});
+            const seenV = new Set(existing.map((x) => x && x.videoUrl));
+            recs.forEach((r) => {
+              if (r && r.videoUrl && !seenV.has(r.videoUrl)) {
+                existing.push(r);
+                seenV.add(r.videoUrl);
+              }
+            });
+            await rRef.set(existing);
+          }
+          if (tutes.length) {
+            const tRef = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
+            const tSnap = await tRef.once("value");
+            const existingT = Array.isArray(tSnap.val()) ? tSnap.val() : Object.values(tSnap.val() || {});
+            const seenU = new Set(existingT.map((x) => x && x.url));
+            tutes.forEach((t) => {
+              if (t && t.url && !seenU.has(t.url)) {
+                existingT.push(t);
+                seenU.add(t.url);
+              }
+            });
+            await tRef.set(existingT);
+          }
+        }
+      }
+
+      const sec = ((performance.now() - t0) / 1000).toFixed(2);
+      logEl.textContent =
+        `⚡ Done in ${sec}s! Imported ${recs.length} recording(s) & ${tutes.length} tute PDF(s):\n` +
+        recs.map((r, i) => `  ${i + 1}. ${r.title}`).join("\n") +
+        (tutes.length ? `\n\nAttached Whole Tutes (${tutes.length}):\n` + tutes.map((t, i) => `  • ${t.name}`).join("\n") : "");
+      document.getElementById("auto-2026-link-input").value = "";
+      window.LuminaToast?.(`Imported ${recs.length} recordings & ${tutes.length} tutes cleanly!`);
+    } catch (err) {
+      clearInterval(timer);
+      logEl.textContent = `Error: ${err.message}`;
+      window.LuminaToast?.(`2026 Auto-Import failed: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings & Whole Tutes`;
     }
   }
 

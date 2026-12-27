@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.0" />
+  <link rel="stylesheet" href="./css/style.css?v=3.1" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -515,6 +515,17 @@
                   <select id="rec-lesson"></select>
                 </div>
               </div>
+              <div id="auto-2026-lesson-panel" class="hidden" style="margin:12px 0 16px;padding:15px;border-radius:16px;background:linear-gradient(135deg,rgba(34,197,94,0.12),rgba(56,189,248,0.12));border:1px solid rgba(52,211,153,0.42);">
+                <h4 style="margin-bottom:6px;font-size:0.95rem;"><i class="fa-solid fa-wand-magic-sparkles" style="color:#34d399;"></i> 2026 Auto-Import Lesson Pack (Telegram Message → All Recordings + Whole Tutes)</h4>
+                <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">2026 Theory / Revision Only: Paste the Telegram lesson pack message link (e.g. Science Link 2026 pack). Automatically extracts every YouTube recording title &amp; link in exact top-to-bottom order (1st link top → last link bottom) and uploads the attached TUTE PDF channel/files to R2.</p>
+                <div class="input-group" style="margin-bottom:10px;">
+                  <label for="auto-2026-link-input">2026 Telegram Lesson Pack Message Link</label>
+                  <input type="url" id="auto-2026-link-input" placeholder="https://t.me/Sci_Link/1694" />
+                </div>
+                <button type="button" class="btn-primary full-width" id="run-auto-2026-pack-btn"><i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings &amp; Whole Tutes</button>
+                <pre id="auto-2026-pack-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
+              </div>
+
               <div class="input-group">
                 <label>Recording / Tute Title</label>
                 <input type="text" id="rec-title" placeholder="e.g. Day 01 — Introduction to Optics" />
@@ -1088,12 +1099,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.0"></script>
-  <script src="./js/syllabus-data.js?v=3.0"></script>
-  <script src="./js/pdf-viewer.js?v=3.0"></script>
-  <script src="./js/video-player.js?v=3.0"></script>
-  <script src="./js/chat-engine.js?v=3.0"></script>
-  <script src="./js/admin-panel.js?v=3.0"></script>
-  <script src="./js/app.js?v=3.0"></script>
+  <script src="./js/firebase-config.js?v=3.1"></script>
+  <script src="./js/syllabus-data.js?v=3.1"></script>
+  <script src="./js/pdf-viewer.js?v=3.1"></script>
+  <script src="./js/video-player.js?v=3.1"></script>
+  <script src="./js/chat-engine.js?v=3.1"></script>
+  <script src="./js/admin-panel.js?v=3.1"></script>
+  <script src="./js/app.js?v=3.1"></script>
 </body>
 </html>
