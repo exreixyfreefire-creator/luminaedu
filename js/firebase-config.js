@@ -1,8 +1,9 @@
 /* ============================================================
-   LUMINA EDU LK v2.2 — FIREBASE CONFIG, REAL-TIME PRESENCE & ONBOARDING
+   LUMINA EDU LK v2.3 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
    - Real-time Online / Last Seen via .info/connected + onDisconnect()
-   - New Account Onboarding (Name, @username, Phone, A/L Batch Year)
-   - Existing Account fast login (skips onboarding automatically)
+   - Working 3-Account Switcher (Google select_account + login_hint & Email)
+   - Auto-seeds official channel names ("Lumina Edu LK" & "Lumina Note Sharing")
+   - Clean state reset when switching between accounts
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
@@ -30,6 +31,7 @@ window.LuminaFirebase = (() => {
   let isLive = false;
   let currentUser = null;
   let currentProfile = null;
+  let lastActiveUid = null;
   let pendingSignupData = null;
   const authReadyListeners = [];
 
@@ -73,13 +75,22 @@ window.LuminaFirebase = (() => {
       }
 
       document.getElementById("auth-overlay")?.classList.add("hidden");
+      const switchedAccount = lastActiveUid && lastActiveUid !== user.uid;
+      lastActiveUid = user.uid;
       currentUser = user;
+
       const { profile, needsOnboarding } = await syncOrMigrateUserProfile(user);
       currentProfile = profile;
-      saveAccountToSwitcher(currentProfile);
+      const isGoogle = (user.providerData || []).some((p) => p.providerId === "google.com");
+      saveAccountToSwitcher(currentProfile, isGoogle ? "google" : "password");
       setupRealtimePresence(user.uid);
       await ensureDefaultChannelMembership(user.uid);
-      notifyReady(currentUser, currentProfile);
+
+      if (switchedAccount) {
+        window.LuminaApp?.onAccountSwitched?.(currentProfile);
+      } else {
+        notifyReady(currentUser, currentProfile);
+      }
 
       if (needsOnboarding && !user.isAnonymous) {
         window.LuminaApp?.openOnboardingModal?.(currentProfile);
@@ -166,18 +177,64 @@ window.LuminaFirebase = (() => {
     return { profile: newProfile, needsOnboarding };
   }
 
-  function saveAccountToSwitcher(profile) {
+  function saveAccountToSwitcher(profile, provider = "password") {
     if (!profile || !profile.email) return;
     let saved = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
     saved = saved.filter((a) => a.email !== profile.email);
-    saved.unshift({ uid: profile.uid, name: profile.name, email: profile.email, dp: profile.dp });
+    saved.unshift({ uid: profile.uid, name: profile.name, email: profile.email, dp: profile.dp, provider });
     localStorage.setItem("lumina_saved_accounts", JSON.stringify(saved.slice(0, 3)));
+  }
+
+  async function switchToAccount(acc) {
+    if (!isLive || !auth) return;
+    if (currentUser) setPresence(currentUser.uid, false);
+    if (acc.provider === "google") {
+      try {
+        const provider = new firebase.auth.GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account", login_hint: acc.email });
+        await auth.signInWithPopup(provider);
+        window.LuminaToast?.(`Switched to ${acc.name || acc.email}!`);
+      } catch (err) {
+        window.LuminaToast?.(err.message || "Could not switch Google account.");
+      }
+      return;
+    }
+    await auth.signOut();
+    const emailInput = document.getElementById("auth-email");
+    if (emailInput) emailInput.value = acc.email;
+    document.getElementById("auth-password")?.focus();
+    window.LuminaToast?.(`Enter password for ${acc.email}`);
   }
 
   async function ensureDefaultChannelMembership(uid) {
     if (!db || !uid) return;
+    const defaults = {
+      lumina_edu_lk: {
+        name: "Lumina Edu LK",
+        type: "channel",
+        verified: true,
+        dp: "./assets/lumina-logo.png",
+        description: "Official Lumina Edu LK announcements, paper releases, and updates."
+      },
+      lumina_note_sharing: {
+        name: "Lumina Note Sharing",
+        type: "channel",
+        verified: true,
+        dp: "./assets/lumina-logo.png",
+        description: "Share short notes, past paper tips, and study resources with fellow A/L students."
+      }
+    };
+
     const updates = {};
-    for (const chId of ["lumina_edu_lk", "lumina_note_sharing"]) {
+    for (const [chId, meta] of Object.entries(defaults)) {
+      const snap = await db.ref(`rooms/${chId}/name`).once("value").catch(() => null);
+      if (!snap || !snap.val()) {
+        updates[`rooms/${chId}/name`] = meta.name;
+        updates[`rooms/${chId}/type`] = meta.type;
+        updates[`rooms/${chId}/verified`] = true;
+        updates[`rooms/${chId}/dp`] = meta.dp;
+        updates[`rooms/${chId}/description`] = meta.description;
+      }
       updates[`rooms/${chId}/members/${uid}`] = true;
       updates[`userRooms/${uid}/${chId}`] = true;
     }
@@ -228,6 +285,7 @@ window.LuminaFirebase = (() => {
     requestPushToken,
     setPendingSignupData,
     setPresence,
+    switchToAccount,
     get isLive() { return isLive; },
     get auth() { return auth; },
     get db() { return db; },

@@ -1,11 +1,11 @@
 /* ============================================================
-   LUMINA EDU LK v2.2 — SERVICE WORKER (PWA + FCM PUSH)
+   LUMINA EDU LK v2.3 — SERVICE WORKER (PWA + FCM PUSH)
    ============================================================ */
 
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
 importScripts("https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js");
 
-const CACHE_NAME = "lumina-edu-lk-v2.2-shell";
+const CACHE_NAME = "lumina-edu-lk-v2.3-shell";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

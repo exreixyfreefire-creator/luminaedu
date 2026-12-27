@@ -1,14 +1,13 @@
 /* ============================================================
-   LUMINA EDU LK v2.1 — ADMIN PANEL CONTROLLER
+   LUMINA EDU LK v2.3 — ADMIN PANEL CONTROLLER
    - Admin Lock Gate (default januzz / 0308 + Email Reset to rajithathejan21@gmail.com)
-   - Change Admin Username & Password inside Admin Panel
-   - Tab 1: Papers Smart Telegram Auto-Upload (+ Optional YouTube Override)
-   - Tab 2: Classic MindSpark Recordings & Whole Unit Tute Upload
-            (+ 2026 Revision -> 2026 Theory Cross-Publish)
-   - Tab 3: Syllabus & Visibility Matrix
-   - Tab 4: Logged-In Users Directory
-   - Tab 5: Push Broadcast
-   - Tab 6: Sheets, Links, Trilingual Info Box & Admin Lock Settings
+   - Tab 1: Papers Smart Telegram Auto-Upload
+   - Tab 2: Paper Discussions YouTube Manager (Select Year -> Teacher -> Paper -> Paste YT URL)
+   - Tab 3: Classic MindSpark Recordings & Whole Unit Tute Upload
+   - Tab 4: Syllabus & Visibility Matrix
+   - Tab 5: Logged-In Users Directory
+   - Tab 6: Push Broadcast
+   - Tab 7: Sheets, Links, Trilingual Info Box & Admin Lock Settings
    ============================================================ */
 
 window.LuminaAdmin = (() => {
@@ -45,6 +44,7 @@ window.LuminaAdmin = (() => {
     if (isAdminUnlocked) {
       window.LuminaApp.switchView("admin");
       renderLoggedInUsers();
+      refreshDiscussionPapersDropdown();
       return;
     }
     document.getElementById("admin-lock-error")?.classList.add("hidden");
@@ -78,6 +78,7 @@ window.LuminaAdmin = (() => {
         document.getElementById("cfg-admin-user").value = adminCreds.username;
         window.LuminaApp.switchView("admin");
         renderLoggedInUsers();
+        refreshDiscussionPapersDropdown();
         window.LuminaToast?.("Admin Panel unlocked!");
       } else {
         errBox.textContent = "Invalid Admin username or password.";
@@ -92,17 +93,10 @@ window.LuminaAdmin = (() => {
         const res = await fetch(`${backend}/api/v1/admin/reset-email`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            email: "rajithathejan21@gmail.com",
-            username: adminCreds.username
-          })
+          body: JSON.stringify({ email: "rajithathejan21@gmail.com", username: adminCreds.username })
         });
         const data = await res.json();
-        if (res.ok) {
-          window.LuminaToast?.(data.message || "Reset email sent to rajithathejan21@gmail.com!");
-        } else {
-          window.LuminaToast?.(data.detail || "Reset email queued for rajithathejan21@gmail.com.");
-        }
+        window.LuminaToast?.(data.message || "Reset email sent to rajithathejan21@gmail.com!");
       } catch {
         window.LuminaToast?.("Reset request logged for rajithathejan21@gmail.com.");
       }
@@ -118,6 +112,7 @@ window.LuminaAdmin = (() => {
         const tabId = btn.dataset.adminTab;
         document.getElementById(`admin-tab-${tabId}`)?.classList.add("active");
         if (tabId === "users") renderLoggedInUsers();
+        if (tabId === "discussions") refreshDiscussionPapersDropdown();
       });
     });
   }
@@ -127,12 +122,13 @@ window.LuminaAdmin = (() => {
       .map((t) => `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`)
       .join("");
 
-    const ingestTeacher = document.getElementById("ingest-teacher");
-    if (ingestTeacher) ingestTeacher.innerHTML = teacherOptions;
+    ["ingest-teacher", "disc-teacher", "rec-teacher"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = teacherOptions;
+    });
 
     const recTeacher = document.getElementById("rec-teacher");
     if (recTeacher) {
-      recTeacher.innerHTML = teacherOptions;
       const updateRecLessons = () => {
         const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === recTeacher.value);
         const lessons = window.LuminaApp.getSyllabusForSubject(teacher?.subjectId || "physics");
@@ -144,11 +140,89 @@ window.LuminaAdmin = (() => {
       recTeacher.addEventListener("change", updateRecLessons);
       updateRecLessons();
     }
+
+    document.getElementById("disc-year")?.addEventListener("change", refreshDiscussionPapersDropdown);
+    document.getElementById("disc-teacher")?.addEventListener("change", refreshDiscussionPapersDropdown);
+  }
+
+  async function refreshDiscussionPapersDropdown() {
+    const year = document.getElementById("disc-year")?.value;
+    const teacherId = document.getElementById("disc-teacher")?.value;
+    const paperSel = document.getElementById("disc-paper-select");
+    if (!year || !teacherId || !paperSel) return;
+
+    const key = `${year}_papers_${teacherId}`;
+    let papers = [];
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const snap = await window.LuminaFirebase.db.ref(`resources/${key}`).once("value").catch(() => null);
+      const val = snap?.val();
+      papers = Array.isArray(val) ? val : Object.values(val || {});
+    }
+
+    if (!papers.length) {
+      paperSel.innerHTML = `<option value="">No papers uploaded for this teacher yet</option>`;
+      return;
+    }
+
+    paperSel.innerHTML = papers
+      .map((p, idx) => `<option value="${idx}">${p.title || `Paper #${idx + 1}`}</option>`)
+      .join("");
+  }
+
+  async function savePaperDiscussionLinks() {
+    const year = document.getElementById("disc-year").value;
+    const teacherId = document.getElementById("disc-teacher").value;
+    const paperIdx = parseInt(document.getElementById("disc-paper-select").value, 10);
+    const fullYt = document.getElementById("disc-full-yt").value.trim();
+    const mcqYt = document.getElementById("disc-mcq-yt").value.trim();
+    const essayYt = document.getElementById("disc-essay-yt").value.trim();
+
+    if (isNaN(paperIdx)) {
+      window.LuminaToast?.("Select a paper first.");
+      return;
+    }
+    if (!fullYt && !mcqYt && !essayYt) {
+      window.LuminaToast?.("Paste at least one YouTube Discussion URL.");
+      return;
+    }
+
+    const key = `${year}_papers_${teacherId}`;
+    const ref = window.LuminaFirebase.db.ref(`resources/${key}`);
+    const snap = await ref.once("value");
+    const val = snap.val();
+    const papers = Array.isArray(val) ? val : Object.values(val || {});
+    const target = papers[paperIdx];
+    if (!target) {
+      window.LuminaToast?.("Selected paper not found.");
+      return;
+    }
+
+    target.sections = target.sections || [];
+    const upsertVideoSection = (label, url) => {
+      if (!url) return;
+      const existing = target.sections.find((s) => s.label === label && s.kind === "video");
+      if (existing) {
+        existing.mediums = { sm: url };
+      } else {
+        target.sections.push({ label, kind: "video", mediums: { sm: url } });
+      }
+    };
+
+    upsertVideoSection("PAPER DISCUSSION", fullYt);
+    upsertVideoSection("MCQ DISCUSSION", mcqYt);
+    upsertVideoSection("ESSAY DISCUSSION", essayYt);
+
+    await ref.set(papers);
+    document.getElementById("disc-full-yt").value = "";
+    document.getElementById("disc-mcq-yt").value = "";
+    document.getElementById("disc-essay-yt").value = "";
+    window.LuminaToast?.(`Discussion YouTube link(s) added to ${target.title}!`);
   }
 
   function bindActions() {
     document.getElementById("exit-admin-btn")?.addEventListener("click", lockAndExit);
     document.getElementById("run-ingest-btn")?.addEventListener("click", runSmartPaperIngest);
+    document.getElementById("save-discussion-btn")?.addEventListener("click", savePaperDiscussionLinks);
     document.getElementById("save-recording-btn")?.addEventListener("click", publishClassicRecording);
     document.getElementById("admin-syl-subject")?.addEventListener("change", renderLessonEditor);
     document.getElementById("admin-add-lesson-btn")?.addEventListener("click", addNewLesson);
@@ -177,7 +251,6 @@ window.LuminaAdmin = (() => {
     window.LuminaToast?.("Admin Panel username & password updated!");
   }
 
-  // ---- TAB 1: PAPERS SMART TELEGRAM AUTO-UPLOAD ----
   async function runSmartPaperIngest() {
     const logEl = document.getElementById("ingest-status-log");
     const link = document.getElementById("ingest-link").value.trim();
@@ -220,13 +293,13 @@ window.LuminaAdmin = (() => {
       logEl.textContent += `Success!\nTitle: ${data.title}\nUploaded Clean Files: ${(data.uploaded_files || []).length}\nPush Sent: ${data.push_sent ? "Yes" : "No"}`;
       document.getElementById("ingest-link").value = "";
       if (document.getElementById("ingest-extra-yt")) document.getElementById("ingest-extra-yt").value = "";
+      refreshDiscussionPapersDropdown();
       window.LuminaToast?.("Paper processed and published cleanly to Lumina!");
     } catch (err) {
       logEl.textContent += `Error: ${err.message}`;
     }
   }
 
-  // ---- TAB 2: CLASSIC MINDSPARK RECORDING & WHOLE UNIT TUTE UPLOAD ----
   async function publishClassicRecording() {
     const year = document.getElementById("rec-year").value;
     const category = document.getElementById("rec-category").value;
@@ -314,7 +387,6 @@ window.LuminaAdmin = (() => {
     }
   }
 
-  // ---- TAB 4: LOGGED-IN USERS DIRECTORY ----
   async function renderLoggedInUsers() {
     const listEl = document.getElementById("admin-users-list");
     const countEl = document.getElementById("admin-users-count");
@@ -347,7 +419,7 @@ window.LuminaAdmin = (() => {
             <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;" />
             <div style="min-width:0;">
               <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${u.name || "Student"} <span class="muted">(@${u.username || "user"})</span></div>
-              <div class="muted" style="font-size:0.75rem;">${u.email || "Guest"} • Last seen: ${seenStr}</div>
+              <div class="muted" style="font-size:0.75rem;">${u.email || "Guest"}${u.phone ? ` • ${u.phone}` : ""} • Last seen: ${seenStr}</div>
             </div>
           </div>
           <span class="paper-tag">${u.online ? "Online" : "Active"}</span>
@@ -555,5 +627,5 @@ window.LuminaAdmin = (() => {
     window.LuminaToast?.("Trilingual Info Box published!");
   }
 
-  return { init, requestOpenAdmin, lockAndExit, renderLoggedInUsers };
+  return { init, requestOpenAdmin, lockAndExit, renderLoggedInUsers, isUnlocked: () => isAdminUnlocked };
 })();

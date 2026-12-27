@@ -451,6 +451,7 @@
           <div class="admin-tabs">
             <button class="admin-tab active" data-admin-tab="ingest"><i class="fa-solid fa-file-pdf"></i> Papers Auto-Upload</button>
             <button class="admin-tab" data-admin-tab="recordings"><i class="fa-solid fa-video"></i> Recordings & Tutes</button>
+            <button class="admin-tab" data-admin-tab="discussions"><i class="fa-brands fa-youtube"></i> Paper Discussions</button>
             <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> Syllabus & Visibility</button>
             <button class="admin-tab" data-admin-tab="users"><i class="fa-solid fa-users"></i> Logged-In Users</button>
             <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
@@ -537,6 +538,44 @@
                 <label><input type="checkbox" id="rec-send-push" checked /> Send Push Notification to students</label>
               </div>
               <button class="btn-primary" id="save-recording-btn"><i class="fa-solid fa-plus"></i> Publish Recording / Tute</button>
+            </div>
+          </div>
+
+          <div class="admin-panel-tab" id="admin-tab-discussions">
+            <div class="glass-card">
+              <h3><i class="fa-brands fa-youtube" style="color:#ff3b30;"></i> Paper Discussion YouTube Links</h3>
+              <p class="muted">Select a batch year, teacher, and uploaded paper to attach optional YouTube discussion videos. Students will see a "Watch Discussion via YouTube" button on the paper card.</p>
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label>Batch Year</label>
+                  <select id="disc-year"><option value="2026">2026</option><option value="2027" selected>2027</option><option value="2028">2028</option><option value="2029">2029</option></select>
+                </div>
+                <div class="input-group">
+                  <label>Teacher</label>
+                  <select id="disc-teacher"></select>
+                </div>
+              </div>
+              <div class="input-group" style="margin-top:10px;">
+                <label>Select Paper</label>
+                <select id="disc-paper-select"><option value="">-- Select a paper --</option></select>
+              </div>
+              <div class="input-group" style="margin-top:10px;">
+                <label>Watch Discussion via YouTube — Full / Main Discussion Link (Optional)</label>
+                <input type="url" id="disc-full-yt" placeholder="https://youtu.be/... or https://www.youtube.com/watch?v=..." />
+              </div>
+              <div class="form-grid-2" style="margin-top:10px;">
+                <div class="input-group">
+                  <label>MCQ Discussion YouTube Link (Optional)</label>
+                  <input type="url" id="disc-mcq-yt" placeholder="https://youtu.be/..." />
+                </div>
+                <div class="input-group">
+                  <label>Essay Discussion YouTube Link (Optional)</label>
+                  <input type="url" id="disc-essay-yt" placeholder="https://youtu.be/..." />
+                </div>
+              </div>
+              <button class="btn-primary full-width" id="save-discussion-btn" style="margin-top:14px;">
+                <i class="fa-brands fa-youtube"></i> Save Discussion Links to Paper
+              </button>
             </div>
           </div>
 
@@ -725,6 +764,19 @@
     </div>
   </div>
 
+  <!-- AUTO VPN ERROR POPUP MODAL -->
+  <div id="vpn-popup-modal" class="modal-backdrop hidden" style="z-index:1200;">
+    <div class="glass-card modal-card" style="max-width:420px;text-align:center;">
+      <div style="font-size:2.4rem;color:#ff3b30;margin-bottom:10px;"><i class="fa-brands fa-youtube"></i></div>
+      <h3 style="margin-bottom:8px;">Switch to YouTube App to Continue Watching Discussion</h3>
+      <p class="muted" style="font-size:0.88rem;margin-bottom:16px;">Embedded playback was blocked (usually due to an active VPN or network restriction). Tap below to continue watching directly in the YouTube app.</p>
+      <a id="vpn-popup-yt-btn" href="#" target="_blank" rel="noopener" class="btn-yt-watch" style="display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:12px 16px;font-size:0.95rem;margin-bottom:10px;text-decoration:none;">
+        <i class="fa-brands fa-youtube"></i> Switch to YouTube App
+      </a>
+      <button class="btn-glass full-width" id="close-vpn-popup">Close</button>
+    </div>
+  </div>
+
   <!-- + NEW CHAT WHATSAPP-STYLE SHEET -->
   <div id="new-chat-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
@@ -873,6 +925,44 @@
         <p id="popup-user-handle" class="muted">@username</p>
         <p id="popup-user-bio" class="popup-bio"></p>
         <button class="btn-primary full-width" id="popup-dm-user-btn"><i class="fa-solid fa-message"></i> Send Direct Message</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHANNEL / GROUP INFO & MEMBERS MODAL -->
+  <div id="room-info-modal" class="modal-backdrop hidden">
+    <div class="glass-card modal-card" style="max-width:460px;max-height:86vh;overflow-y:auto;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-users"></i> Channel / Group Info</h3>
+        <button class="icon-btn" id="close-room-info-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div style="text-align:center;margin-bottom:14px;">
+        <img id="ri-dp" class="popup-avatar clickable-zoom" src="./assets/lumina-logo.png" alt="Channel DP" style="width:84px;height:84px;margin:0 auto 10px;display:block;border-radius:50%;object-fit:cover;" />
+        <h3 id="ri-name" style="margin-bottom:4px;">Lumina Edu LK</h3>
+        <p id="ri-desc" class="muted" style="font-size:0.86rem;"></p>
+      </div>
+      <div id="ri-admin-edit-box" class="hidden" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:14px;padding:12px;margin-bottom:14px;">
+        <h4 style="font-size:0.88rem;margin-bottom:8px;"><i class="fa-solid fa-shield-halved"></i> Admin Edit Channel / Group</h4>
+        <div class="input-group" style="margin-bottom:8px;">
+          <label>Name</label>
+          <input type="text" id="ri-edit-name" placeholder="Channel or Group Name" />
+        </div>
+        <div class="input-group" style="margin-bottom:8px;">
+          <label>Description</label>
+          <textarea id="ri-edit-desc" rows="2" placeholder="Add a description..."></textarea>
+        </div>
+        <div class="input-group" style="margin-bottom:10px;">
+          <label>Change Profile Picture</label>
+          <input type="file" id="ri-edit-dp-file" accept="image/*" />
+        </div>
+        <button class="btn-primary full-width" id="ri-save-btn"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+      </div>
+      <div style="margin-top:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong style="font-size:0.9rem;">Members</strong>
+          <span id="ri-members-count" class="muted" style="font-size:0.82rem;">0 members</span>
+        </div>
+        <div id="ri-members-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;"></div>
       </div>
     </div>
   </div>

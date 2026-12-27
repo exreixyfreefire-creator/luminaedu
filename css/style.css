@@ -809,3 +809,52 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   align-items: center;
   gap: 5px;
 }
+
+
+/* ============================================================
+   LUMINA EDU LK v2.3 — CUSTOM VOICE PLAYER & ROOM INFO STYLES
+   ============================================================ */
+.vn-custom-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 205px;
+  padding: 7px 10px;
+  margin-top: 6px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.vn-play-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent-grad);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}
+.vn-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.vn-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #38bdf8;
+  border-radius: 999px;
+  transition: width 0.12s linear;
+}
+.vn-time {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  min-width: 34px;
+  text-align: right;
+}
