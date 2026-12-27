@@ -865,11 +865,14 @@ window.LuminaApp = (() => {
   }
 
   function boot() {
-    window.LuminaPDFViewer.init();
-    window.LuminaVideoPlayer.init();
-    bindGlobalUI();
-    initAnimations();
-    setTimeout(hideSplash, 2600);
+    try { window.LuminaPDFViewer?.init(); } catch (e) { console.error(e); }
+    try { window.LuminaVideoPlayer?.init(); } catch (e) { console.error(e); }
+    try { bindGlobalUI(); } catch (e) { console.error(e); }
+    try { initAnimations(); } catch (e) { console.error(e); }
+    // Render Classes & Footer immediately in 0ms so Home screen is NEVER blank!
+    try { renderClassesStage(); } catch (e) { console.error(e); }
+    try { renderHomeFooterWidgets(); } catch (e) { console.error(e); }
+    setTimeout(hideSplash, 2200);
 
     window.LuminaFirebase.init();
     window.LuminaFirebase.onReady((user, profile) => {

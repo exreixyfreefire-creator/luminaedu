@@ -117,12 +117,43 @@ window.LuminaFirebase = (() => {
       lastActiveUid = user.uid;
       currentUser = user;
 
-      const { profile, needsOnboarding } = await syncOrMigrateUserProfile(user);
+      let profile;
+      let needsOnboarding = false;
+      try {
+        const res = await Promise.race([
+          syncOrMigrateUserProfile(user),
+          new Promise((resolve) => setTimeout(() => resolve({
+            profile: {
+              uid: user.uid,
+              name: user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student"),
+              username: (user.displayName || "student").toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4),
+              email: user.email || "",
+              dp: user.photoURL || "./assets/lumina-logo.png",
+              cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+              bio: "Lumina Edu LK Student",
+              isAdmin: isSuperAdmin(user.email)
+            },
+            needsOnboarding: false
+          }), 4000))
+        ]);
+        profile = res.profile;
+        needsOnboarding = res.needsOnboarding;
+      } catch {
+        profile = {
+          uid: user.uid,
+          name: user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student"),
+          username: "student_" + user.uid.slice(0, 4),
+          email: user.email || "",
+          dp: user.photoURL || "./assets/lumina-logo.png",
+          cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+          bio: "Lumina Edu LK Student",
+          isAdmin: isSuperAdmin(user.email)
+        };
+      }
       currentProfile = profile;
-      const isGoogle = (user.providerData || []).some((p) => p.providerId === "google.com");
-      saveAccountToSwitcher(currentProfile, isGoogle ? "google" : "password");
+      saveAccountToSwitcher(currentProfile, "google");
       setupRealtimePresence(user.uid);
-      await ensureDefaultChannelMembership(user.uid);
+      ensureDefaultChannelMembership(user.uid).catch(() => {});
 
       if (switchedAccount && prevUid && prevUid !== user.uid) {
         window.LuminaApp?.onAccountSwitched?.(currentProfile);
