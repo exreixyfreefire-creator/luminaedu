@@ -852,11 +852,19 @@ SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
     ],
     "phy_darshana": [
         ("phy_01", ["මිනුම්", "දෝෂ", "වර්නියර්", "මයික්‍රෝමීටර", "ඒකක", "මාන", "measurement", "vernier", "micrometer", "dimension"]),
-        ("phy_02", ["යාන්ත්‍ර", "චලිත", "වෘත්ත චලිත", "බල සමතුලිත", "සමතුලිතතා", "නිව්ටන්", "ගම්‍යතා", "භ්‍රමණ", "ද්‍රවස්ථිති", "ද්‍රව ගති", "බර්නුලි", "ඝර්ෂණ", "කාර්යය", "ශක්තිය", "mechanic", "motion", "fluid", "bernoulli", "equilibrium", "circular"]),
+        ("phy_02", [
+            "යාන්ත්‍ර විද්‍යා", "ගුරුත්ව කේන්ද්‍ර", "ගුරුත්වකේන්ද්‍ර", "ස්කන්ධ කේන්ද්‍ර",
+            "centre of gravity", "center of gravity", "centre of mass", "center of mass",
+            "රේඛීය චලිත", "චලිත", "වෘත්ත චලිත", "ප්‍රක්ෂිප්ත", "ප්‍රක්ශිප්ත", "දෛශික",
+            "බල සමතුලිත", "බල පද්ධති", "බල ආඝූර්ණ", "ඝූර්ණ", "ව්‍යාවර්ත", "සමතුලිතතා",
+            "නිව්ටන්", "ගම්‍යතා", "භ්‍රමණ", "ද්‍රවස්ථිති", "ද්‍රව ගති", "බර්නුලි", "ආකිමිඩීස්",
+            "ඝර්ෂණ", "කාර්යය", "ශක්තිය", "ක්ෂමතා", "mechanic", "motion", "fluid", "bernoulli",
+            "equilibrium", "circular", "vector", "projectile", "torque", "momentum"
+        ]),
         ("phy_03", ["දෝලන", "තරංග", "ධ්වනි", "ඩොප්ලර්", "සරල අනුවර්ත", "අනුනාද", "oscillation", "wave", "sound", "doppler"]),
         ("phy_04", ["ප්‍රකාශ", "ආලෝක", "කාච", "දර්පණ", "ප්‍රිස්ම", "වර්තන", "පරාවර්තන", "optics", "lens", "mirror", "prism"]),
         ("phy_05", ["තාප", "සිසිලන", "මිශ්‍රණ", "තාපගති", "සන්නයන", "තාපාංක", "උෂ්ණත්ව", "වායු නියම", "ප්‍රසාරණ", "thermal", "heat", "thermodynamic", "cooling"]),
-        ("phy_06", ["ගුරුත්වාකර්ෂණ", "ගුරුත්ව", "ග්‍රහලෝක", "කක්ෂ", "gravitational", "gravity", "orbit"]),
+        ("phy_06", ["ගුරුත්වාකර්ෂණ", "ගුරුත්වාකර්ශණ", "ගුරුත්ව ක්ෂේත්‍ර", "ගුරුත්වජ ක්ෂේත්‍ර", "ග්‍රහලෝක", "කක්ෂ", "gravitational", "gravity field", "orbit"]),
         ("phy_07", ["ස්ථිති විද්‍යුත්", "විද්‍යුත් ක්ෂේත්‍ර", "විද්‍යුත් ක්ශේත්‍ර", "ධාරිත්‍රක", "කූලෝම්", "ගවුස්", "electrostatic", "electric field", "capacitor", "coulomb"]),
         ("phy_08", ["චුම්බක", "ෆැරඩේ", "ලෙන්ස්", "ප්‍රේරණ", "magnetic", "faraday", "induction"]),
         ("phy_09", ["ධාරා විද්‍යුත", "ධාරා විද්‍යුත්", "කර්චොෆ්", "ප්‍රතිරෝධ", "කෝෂ", "විභවමාන", "current electricity", "kirchhoff", "resistor"]),
@@ -972,14 +980,22 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
         lbl_low = lbl_clean.lower()
         is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
         inside_quote = any(qh["offset"] <= u["offset"] < qh["end"] for qh in quote_headers)
-        if is_yt and not inside_quote and lbl_clean and lbl_low not in generic_btn_labels and len(lbl_clean) >= 5:
-            inline_items.append({
-                "kind": "inline",
-                "offset": u["offset"],
-                "end": u["end"],
-                "title": lbl_clean,
-                "video_url": u["url"],
-            })
+        if is_yt and not inside_quote and lbl_clean and lbl_low not in generic_btn_labels:
+            # Merge split hyperlink fragments pointing to the SAME video URL (e.g. title + "| 2025-12-18")
+            if inline_items and inline_items[-1]["video_url"] == u["url"] and (u["offset"] - inline_items[-1]["end"]) <= 6:
+                inline_items[-1]["title"] = f"{inline_items[-1]['title']} {lbl_clean}".strip()
+                inline_items[-1]["end"] = max(inline_items[-1]["end"], u["end"])
+                continue
+            # Ignore pure date/punctuation fragments with no alphabetic or Sinhala characters
+            has_word_chars = bool(re.search(r"[A-Za-z඀-෿]{2,}", lbl_clean))
+            if has_word_chars and len(lbl_clean) >= 5:
+                inline_items.append({
+                    "kind": "inline",
+                    "offset": u["offset"],
+                    "end": u["end"],
+                    "title": lbl_clean,
+                    "video_url": u["url"],
+                })
 
     # Combine quote headers + inline hyperlinked titles in exact top-to-bottom order
     anchors = sorted(quote_headers + inline_items, key=lambda x: x["offset"])
@@ -1016,7 +1032,8 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
                 if not pdf_url:
                     pdf_url = bl["url"]
 
-        if a["title"] and (video_url or pdf_url):
+        # Require a real video_url for lesson entries (prevents month/channel banner headers like "DU THEORY/REVISION - DECEMBER" from becoming fake recordings!)
+        if a["title"] and video_url:
             blocks.append({
                 "title": a["title"],
                 "video_url": video_url,
