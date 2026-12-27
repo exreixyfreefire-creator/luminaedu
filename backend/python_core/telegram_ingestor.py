@@ -433,7 +433,38 @@ async def ingest_telegram_message(
         }
 
 
+TG_TOPIC_LINK_RE = re.compile(r"https?://t\.me/(?:c/(\d+)|([A-Za-z0-9_]+))/(\d+)/(\d+)")
 TG_GROUP_RE = re.compile(r"https?://t\.me/(?:\+|joinchat/)([A-Za-z0-9_-]+)|https?://t\.me/([A-Za-z0-9_]+)/?$")
+
+
+def parse_topic_link(url: str) -> Optional[Tuple[object, int, int]]:
+    """Parses Telegram Forum Topic links like https://t.me/SciLinkR/2179/2181."""
+    m = TG_TOPIC_LINK_RE.search(url or "")
+    if not m:
+        return None
+    channel_id, username, topic_id, msg_id = m.groups()
+    peer = int(f"-100{channel_id}") if channel_id else username
+    return peer, int(topic_id), int(msg_id)
+
+
+def extract_all_sub_tme_urls(msg) -> List[str]:
+    """Extracts t.me links from text entities, plain text, AND inline keyboard buttons."""
+    urls: List[str] = []
+    if not msg:
+        return urls
+    for _, u in extract_embedded_links(msg):
+        if "t.me/" in (u or ""):
+            urls.append(u)
+    for m in re.finditer(r'https?://t\.me/[^\s)\]>"\']+', msg.message or ''):
+        urls.append(m.group(0))
+    markup = getattr(msg, "reply_markup", None)
+    if markup and hasattr(markup, "rows"):
+        for row in markup.rows or []:
+            for btn in getattr(row, "buttons", []) or []:
+                u = getattr(btn, "url", None)
+                if u and "t.me/" in u:
+                    urls.append(u)
+    return list(dict.fromkeys(urls))
 
 
 def clean_display_tute_name(raw_name: str, fallback: str) -> str:
@@ -467,9 +498,35 @@ async def resolve_group_entity(client: TelegramClient, url: str):
             if hasattr(res, "chats") and res.chats:
                 return res.chats[0]
         except Exception:
-            # Already a participant — fall back to get_entity
             return await client.get_entity(url)
     return None
+
+
+def _is_pdf_message(m) -> Tuple[bool, str]:
+    if not m or not getattr(m, "document", None):
+        return False, ""
+    fname = ""
+    for attr in m.document.attributes:
+        if isinstance(attr, DocumentAttributeFilename):
+            fname = attr.file_name
+    mime = getattr(m.document, "mime_type", "") or ""
+    if fname.lower().endswith(".pdf") or "pdf" in mime.lower():
+        return True, (fname or f"Tute_{m.id}.pdf")
+    return False, ""
+
+
+async def scan_topic_or_group_pdfs(client: TelegramClient, peer, topic_id: Optional[int], limit: int) -> List[Tuple[str, object]]:
+    """Scans all PDFs inside a Forum Topic (reply_to=topic_id) or whole group/channel."""
+    found: List[Tuple[str, object]] = []
+    kwargs = {"filter": InputMessagesFilterDocument, "limit": limit}
+    if topic_id is not None:
+        kwargs["reply_to"] = topic_id
+    async for m in client.iter_messages(peer, **kwargs):
+        ok, fname = _is_pdf_message(m)
+        if ok:
+            found.append((fname, m))
+    found.reverse()
+    return found
 
 
 async def ingest_whole_tutes_from_telegram(
@@ -481,13 +538,17 @@ async def ingest_whole_tutes_from_telegram(
     max_files: int = 80,
 ) -> Dict:
     """
-    Fetches ALL PDF tutes from a Telegram group/channel link, Telegram message/album link,
-    or direct PDF URL in parallel, sanitizes them via C++, and uploads them to Lumina R2 CDN.
+    Fetches ALL PDF tutes from:
+      1. Telegram Forum Topic links (https://t.me/GroupName/2179/2181 or /2179)
+      2. Telegram Group/Channel/Invite links (https://t.me/GroupName or https://t.me/+Hash)
+      3. Telegram Message/Album/Index links (including embedded links & inline buttons)
+      4. Direct PDF URLs
+    Sanitizes all PDFs via C++ and uploads them to Lumina R2 CDN in parallel.
     """
     t0 = time.perf_counter()
     link = (tute_link or "").strip()
     if not link:
-        raise ValueError("Please provide a Telegram group/message link or PDF URL.")
+        raise ValueError("Please provide a Telegram group/topic/message link or PDF URL.")
 
     # Direct PDF URL shortcut
     if "t.me/" not in link.lower():
@@ -506,40 +567,58 @@ async def ingest_whole_tutes_from_telegram(
     client = await get_telegram_client()
     doc_entries: List[Tuple[str, object]] = []
 
-    msg_parsed = parse_telegram_link(link)
-    if msg_parsed:
-        peer, msg_id = msg_parsed
-        root_msg = await client.get_messages(peer, ids=msg_id)
-        if not root_msg:
-            raise ValueError("Telegram message not found or inaccessible.")
-        # Check if the message itself is a document/album
-        album = await fetch_album_documents(client, peer, msg_id)
-        doc_entries.extend(album)
-        # Also follow any embedded t.me links inside the post
-        for _, sub_url in extract_embedded_links(root_msg):
-            sub_p = parse_telegram_link(sub_url)
-            if sub_p:
-                sub_album = await fetch_album_documents(client, sub_p[0], sub_p[1])
-                doc_entries.extend(sub_album)
+    # Case 1: Forum Topic link (https://t.me/SciLinkR/2179/2181)
+    topic_parsed = parse_topic_link(link)
+    if topic_parsed:
+        peer, topic_id, msg_id = topic_parsed
+        # 1a. Scan ALL PDFs inside this Forum Topic
+        topic_pdfs = await scan_topic_or_group_pdfs(client, peer, topic_id, max_files)
+        doc_entries.extend(topic_pdfs)
+
+        # 1b. Also check the specific message (msg_id) for album docs or embedded sub-links
+        if not doc_entries:
+            target_msg = await client.get_messages(peer, ids=msg_id)
+            if target_msg:
+                album = await fetch_album_documents(client, peer, msg_id)
+                doc_entries.extend(album)
+                for sub_url in extract_all_sub_tme_urls(target_msg):
+                    sub_t = parse_topic_link(sub_url)
+                    if sub_t:
+                        doc_entries.extend(await scan_topic_or_group_pdfs(client, sub_t[0], sub_t[1], max_files))
+                    else:
+                        sub_p = parse_telegram_link(sub_url)
+                        if sub_p:
+                            doc_entries.extend(await fetch_album_documents(client, sub_p[0], sub_p[1]))
     else:
-        entity = await resolve_group_entity(client, link)
-        if not entity:
-            raise ValueError("Could not resolve Telegram group/channel link.")
-        async for m in client.iter_messages(entity, filter=InputMessagesFilterDocument, limit=max_files):
-            if not m or not m.document:
-                continue
-            fname = ""
-            for attr in m.document.attributes:
-                if isinstance(attr, DocumentAttributeFilename):
-                    fname = attr.file_name
-            mime = getattr(m.document, "mime_type", "") or ""
-            if fname.lower().endswith(".pdf") or "pdf" in mime.lower():
-                doc_entries.append((fname or f"Tute_{m.id}.pdf", m))
-        # Reverse so oldest (Tute 01) appears first, newest at the bottom!
-        doc_entries.reverse()
+        # Case 2: Standard message link OR topic root link (https://t.me/SciLinkR/2179)
+        msg_parsed = parse_telegram_link(link)
+        if msg_parsed:
+            peer, msg_id = msg_parsed
+            root_msg = await client.get_messages(peer, ids=msg_id)
+            if root_msg:
+                album = await fetch_album_documents(client, peer, msg_id)
+                doc_entries.extend(album)
+                for sub_url in extract_all_sub_tme_urls(root_msg):
+                    sub_t = parse_topic_link(sub_url)
+                    if sub_t:
+                        doc_entries.extend(await scan_topic_or_group_pdfs(client, sub_t[0], sub_t[1], max_files))
+                    else:
+                        sub_p = parse_telegram_link(sub_url)
+                        if sub_p:
+                            doc_entries.extend(await fetch_album_documents(client, sub_p[0], sub_p[1]))
+            # If no PDFs on the message itself, it may be a Forum Topic root ID -> scan topic!
+            if not doc_entries:
+                topic_pdfs = await scan_topic_or_group_pdfs(client, peer, msg_id, max_files)
+                doc_entries.extend(topic_pdfs)
+        else:
+            # Case 3: Whole group / channel / invite link
+            entity = await resolve_group_entity(client, link)
+            if not entity:
+                raise ValueError("Could not resolve Telegram group/channel link.")
+            doc_entries.extend(await scan_topic_or_group_pdfs(client, entity, None, max_files))
 
     if not doc_entries:
-        raise ValueError("No PDF tutes found at that Telegram link.")
+        raise ValueError("No PDF tutes found at that Telegram link. Make sure the Telegram session account is a member of this group.")
 
     # Deduplicate by message ID while preserving order
     seen_ids = set()
