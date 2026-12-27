@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <title>Lumina Edu LK</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <!-- PDF.js CDN for Built-in High-Speed PDF Viewer -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <!-- HLS.js for adaptive video streams -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
+</head>
+<body>
+  <!-- Ambient Background Mesh -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Auth Overlay (Auto-recognizes existing Firebase users; Sign-Up only for brand new users) -->
+  <div id="auth-overlay" class="modal-backdrop hidden">
+    <div class="glass-card auth-card">
+      <div class="brand-hero compact">
+        <div class="lumina-logo-ring">
+          <i class="fa-solid fa-sparkles"></i>
+        </div>
+        <h1>Lumina Edu LK</h1>
+        <p class="subtitle">Sign in with your existing Lumina account or create a new one.</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth-mode="login">Existing Account</button>
+        <button class="auth-tab" data-auth-mode="signup">New Account</button>
+      </div>
+
+      <form id="auth-form" autocomplete="on">
+        <div id="signup-fields" class="hidden">
+          <div class="input-group">
+            <label for="auth-name">Full Name</label>
+            <input type="text" id="auth-name" placeholder="e.g. Kasun Perera" />
+          </div>
+          <div class="input-group">
+            <label for="auth-username">Username (for @mentions)</label>
+            <input type="text" id="auth-username" placeholder="e.g. kasun_27" />
+          </div>
+        </div>
+        <div class="input-group">
+          <label for="auth-email">Email Address</label>
+          <input type="email" id="auth-email" required placeholder="student@example.com" />
+        </div>
+        <div class="input-group">
+          <label for="auth-password">Password</label>
+          <input type="password" id="auth-password" required placeholder="••••••••" minlength="6" />
+        </div>
+        <div id="auth-error" class="error-banner hidden"></div>
+        <button type="submit" id="auth-submit-btn" class="btn-primary full-width">Sign In</button>
+      </form>
+
+      <div class="divider-text"><span>or continue with</span></div>
+      <div class="auth-alt-actions">
+        <button type="button" id="google-signin-btn" class="btn-glass full-width">
+          <i class="fa-brands fa-google"></i> Google Account
+        </button>
+        <button type="button" id="guest-signin-btn" class="btn-ghost full-width">
+          Continue as Guest
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trilingual Info Box Modal (ONLY place where Sinhala, Tamil, and English appear together) -->
+  <div id="trilingual-info-modal" class="modal-backdrop hidden">
+    <div class="glass-card info-box-card">
+      <div class="modal-header">
+        <div class="info-badge"><i class="fa-solid fa-bullhorn"></i> Official Notice</div>
+        <button class="icon-btn" id="close-info-modal" aria-label="Close notice">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <h2 id="info-box-title">Welcome to Lumina Edu LK v2</h2>
+      <div class="trilingual-tabs">
+        <button class="tri-tab active" data-lang="all">All Languages</button>
+        <button class="tri-tab" data-lang="en">English</button>
+        <button class="tri-tab" data-lang="si">සිංහල</button>
+        <button class="tri-tab" data-lang="ta">தமிழ்</button>
+      </div>
+      <div class="trilingual-content">
+        <div class="tri-block" data-lang-block="en">
+          <span class="lang-pill">English</span>
+          <p id="info-text-en">Welcome to the redesigned Lumina Edu LK! Enjoy our fast built-in PDF viewer, upgraded recording player, and Lumina Note Sharing channel.</p>
+        </div>
+        <div class="tri-block" data-lang-block="si">
+          <span class="lang-pill">සිංහල</span>
+          <p id="info-text-si">නවතම Lumina Edu LK වෙත සාදරයෙන් පිළිගනිමු! වේගවත් PDF Viewer පහසුකම, නවීන Recording Player එක සහ Lumina Note Sharing චැනලය දැන් ඔබට භාවිතා කළ හැක.</p>
+        </div>
+        <div class="tri-block" data-lang-block="ta">
+          <span class="lang-pill">தமிழ்</span>
+          <p id="info-text-ta">புதிய Lumina Edu LK தளத்திற்கு வரவேற்கிறோம்! வேகமான PDF பார்வையாளர், மேம்படுத்தப்பட்ட வீடியோ பிளேயர் மற்றும் Lumina Note Sharing சேனலை இப்போது பயன்படுத்தலாம்.</p>
+        </div>
+      </div>
+      <button class="btn-primary full-width" id="ack-info-modal">Close</button>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell">
+    <!-- Top Bar -->
+    <header class="top-bar glass-surface">
+      <div class="top-bar-left" id="brand-home-trigger">
+        <div class="lumina-logo-mini">
+          <i class="fa-solid fa-sparkles"></i>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">Lumina Edu LK</span>
+          <span class="brand-status" id="connection-status"><span class="dot online"></span> Live Sync</span>
+        </div>
+      </div>
+      <div class="top-bar-right">
+        <button class="icon-btn" id="open-info-btn" title="Announcements">
+          <i class="fa-solid fa-circle-info"></i>
+        </button>
+        <button class="icon-btn" id="notif-bell-btn" title="Notifications">
+          <i class="fa-solid fa-bell"></i>
+          <span class="badge-dot hidden" id="notif-badge"></span>
+        </button>
+        <button class="icon-btn hidden" id="admin-quick-btn" title="Admin Panel">
+          <i class="fa-solid fa-shield-halved"></i>
+        </button>
+        <button class="avatar-btn" id="top-profile-btn" title="Profile">
+          <img id="top-user-dp" src="https://api.dicebear.com/9.x/initials/svg?seed=LU" alt="Profile" />
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT VIEWS -->
+    <main id="main-viewport">
+      <!-- 1. HOME / CLASSES VIEW -->
+      <section id="view-home" class="app-view active">
+        <div class="home-hero">
+          <div class="lumina-hero-logo">
+            <i class="fa-solid fa-graduation-cap"></i>
+          </div>
+          <h1>Lumina Edu LK</h1>
+          <p>Select your A/L batch to access Theory, Revision, and Paper Classes.</p>
+        </div>
+
+        <!-- Breadcrumb Navigation when drilled into a batch/class/teacher/lesson -->
+        <div id="class-breadcrumb" class="breadcrumb-bar hidden"></div>
+
+        <!-- Dynamic Classes Container (Years -> Theory/Revision/Papers -> Teachers -> Lessons/Papers) -->
+        <div id="classes-stage" class="classes-stage"></div>
+
+        <!-- App Downloads & Contact Us Section (Always below Classes buttons on Home) -->
+        <div id="home-footer-widgets" class="home-footer-widgets">
+          <div class="glass-card widget-section">
+            <div class="section-label">
+              <i class="fa-solid fa-download"></i>
+              <span>Download Lumina App</span>
+            </div>
+            <div class="download-grid" id="download-buttons-container"></div>
+          </div>
+
+          <div class="glass-card widget-section">
+            <div class="section-label">
+              <i class="fa-solid fa-headset"></i>
+              <span>Contact Us</span>
+            </div>
+            <div class="social-grid" id="social-buttons-container"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. MESSAGES / WHATSAPP-PARITY CHAT VIEW -->
+      <section id="view-messages" class="app-view">
+        <div class="chat-layout">
+          <!-- Left Sidebar: Chats, Channels, Groups -->
+          <aside class="chat-sidebar glass-surface" id="chat-sidebar">
+            <div class="chat-sidebar-header">
+              <h2>Messages</h2>
+              <div class="chat-header-actions">
+                <button class="icon-btn" id="new-group-btn" title="New Group"><i class="fa-solid fa-users"></i></button>
+                <button class="icon-btn" id="new-dm-btn" title="New Chat"><i class="fa-solid fa-pen-to-square"></i></button>
+              </div>
+            </div>
+            <div class="chat-search-box">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input type="text" id="chat-search-input" placeholder="Search chats, channels, or messages..." />
+            </div>
+            <div class="chat-filter-pills">
+              <button class="pill active" data-chat-filter="all">All</button>
+              <button class="pill" data-chat-filter="channels">Channels</button>
+              <button class="pill" data-chat-filter="groups">Groups</button>
+              <button class="pill" data-chat-filter="unread">Unread</button>
+            </div>
+            <div class="chat-list" id="chat-list-container"></div>
+          </aside>
+
+          <!-- Right Pane: Active Conversation -->
+          <div class="chat-room-pane" id="chat-room-pane">
+            <div class="chat-empty-state" id="chat-empty-state">
+              <div class="empty-icon"><i class="fa-solid fa-comments"></i></div>
+              <h3>Lumina Messenger</h3>
+              <p>Select a channel or conversation to start chatting. You are automatically enrolled in <strong>Lumina Edu LK</strong> and <strong>Lumina Note Sharing</strong>.</p>
+            </div>
+
+            <div class="chat-active-shell hidden" id="chat-active-shell">
+              <div class="chat-room-header glass-surface">
+                <button class="icon-btn mobile-only" id="chat-back-btn"><i class="fa-solid fa-arrow-left"></i></button>
+                <img id="active-room-dp" class="room-avatar" src="" alt="" />
+                <div class="room-meta" id="active-room-meta-trigger">
+                  <div class="room-title-row">
+                    <h3 id="active-room-name">Channel</h3>
+                    <span class="verified-badge hidden" id="active-room-verified"><i class="fa-solid fa-circle-check"></i></span>
+                  </div>
+                  <span class="room-sub" id="active-room-sub">Online</span>
+                </div>
+                <div class="room-actions">
+                  <button class="icon-btn" id="chat-search-in-room-btn" title="Search in chat"><i class="fa-solid fa-magnifying-glass"></i></button>
+                  <button class="icon-btn" id="chat-mute-btn" title="Mute / Unmute"><i class="fa-solid fa-bell"></i></button>
+                  <button class="icon-btn" id="chat-more-btn" title="Room Info & Tools"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+                </div>
+              </div>
+
+              <!-- Pinned Message Bar -->
+              <div class="pinned-bar hidden" id="chat-pinned-bar">
+                <i class="fa-solid fa-thumbtack"></i>
+                <span id="chat-pinned-text"></span>
+              </div>
+
+              <!-- Message Feed -->
+              <div class="chat-messages-scroll" id="chat-messages-scroll">
+                <div id="chat-messages-list" class="chat-messages-list"></div>
+              </div>
+
+              <!-- Floating Scroll-to-Bottom Button with Unread Count -->
+              <button class="scroll-bottom-btn hidden" id="scroll-bottom-btn" title="Jump to latest">
+                <span class="scroll-unread-count hidden" id="scroll-unread-count">0</span>
+                <i class="fa-solid fa-chevron-down"></i>
+              </button>
+
+              <!-- Reply Preview Strip -->
+              <div class="reply-preview hidden" id="reply-preview-bar">
+                <div class="reply-preview-body">
+                  <strong id="reply-preview-sender"></strong>
+                  <span id="reply-preview-text"></span>
+                </div>
+                <button class="icon-btn" id="cancel-reply-btn"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+
+              <!-- @Mention Autocomplete Popover -->
+              <div class="mention-popover glass-card hidden" id="mention-popover">
+                <div class="mention-popover-header">Mention a member</div>
+                <div class="mention-list" id="mention-list"></div>
+              </div>
+
+              <!-- Message Composer -->
+              <div class="chat-composer glass-surface" id="chat-composer">
+                <button class="icon-btn" id="chat-attach-btn" title="Attach Image / PDF / Poll">
+                  <i class="fa-solid fa-paperclip"></i>
+                </button>
+                <input type="file" id="chat-file-input" class="hidden" accept="image/*,application/pdf,video/*" />
+                <div class="composer-input-wrap">
+                  <input type="text" id="chat-message-input" placeholder="Message... Type @ to mention" autocomplete="off" />
+                </div>
+                <button class="icon-btn" id="chat-voice-btn" title="Hold or click to record voice note">
+                  <i class="fa-solid fa-microphone"></i>
+                </button>
+                <button class="btn-send" id="chat-send-btn" title="Send">
+                  <i class="fa-solid fa-paper-plane"></i>
+                </button>
+              </div>
+
+              <!-- Read-Only Channel Notice -->
+              <div class="readonly-banner hidden" id="chat-readonly-banner">
+                <i class="fa-solid fa-lock"></i> Only Admins can post in this official channel.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. STATUS / STORIES VIEW -->
+      <section id="view-status" class="app-view">
+        <div class="view-container">
+          <div class="section-header-row">
+            <h2>Status Updates</h2>
+            <button class="btn-primary" id="add-status-btn"><i class="fa-solid fa-plus"></i> New Status</button>
+          </div>
+          <div class="status-grid" id="status-list-container"></div>
+        </div>
+      </section>
+
+      <!-- 4. SETTINGS VIEW -->
+      <section id="view-settings" class="app-view">
+        <div class="view-container">
+          <h2>Settings</h2>
+          <div class="glass-card profile-settings-card">
+            <div class="profile-edit-row">
+              <div class="dp-upload-wrap">
+                <img id="settings-dp-preview" src="https://api.dicebear.com/9.x/initials/svg?seed=LU" alt="DP" />
+                <label for="settings-dp-file" class="dp-edit-badge"><i class="fa-solid fa-camera"></i></label>
+                <input type="file" id="settings-dp-file" class="hidden" accept="image/*" />
+              </div>
+              <div class="profile-fields">
+                <div class="input-group">
+                  <label>Display Name</label>
+                  <input type="text" id="settings-display-name" />
+                </div>
+                <div class="input-group">
+                  <label>Username (@handle)</label>
+                  <input type="text" id="settings-username" />
+                </div>
+                <div class="input-group">
+                  <label>Bio</label>
+                  <input type="text" id="settings-bio" placeholder="A/L 2027 Student" />
+                </div>
+                <button class="btn-primary" id="save-profile-btn">Save Profile</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-card settings-list-card">
+            <div class="setting-row">
+              <div>
+                <strong>Push Notifications</strong>
+                <p>Instant alerts for recordings, papers, messages & @mentions</p>
+              </div>
+              <button class="btn-glass" id="enable-push-btn">Enable</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Theme Mode</strong>
+                <p>Switch between Midnight Dark and Crystal Light</p>
+              </div>
+              <button class="btn-glass" id="toggle-theme-btn"><i class="fa-solid fa-moon"></i> Dark</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Admin Console</strong>
+                <p>Manage Syllabus, Telegram Auto-Ingest, Google Sheets API & Push</p>
+              </div>
+              <button class="btn-glass" id="open-admin-from-settings">Open Admin</button>
+            </div>
+            <div class="setting-row">
+              <div>
+                <strong>Sign Out</strong>
+                <p>Switch account or sign out on this device</p>
+              </div>
+              <button class="btn-danger" id="signout-btn">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. ADMIN PANEL VIEW -->
+      <section id="view-admin" class="app-view">
+        <div class="view-container admin-container">
+          <div class="section-header-row">
+            <h2><i class="fa-solid fa-shield-halved"></i> Lumina Admin Control</h2>
+            <button class="btn-glass" id="exit-admin-btn">Back to App</button>
+          </div>
+
+          <div class="admin-tabs">
+            <button class="admin-tab active" data-admin-tab="ingest"><i class="fa-solid fa-bolt"></i> Smart Upload</button>
+            <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> Syllabus & Visibility</button>
+            <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
+            <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> Sheets, Links & Info</button>
+          </div>
+
+          <!-- Admin Tab 1: Smart Telegram Link Ingestion + Manual Upload -->
+          <div class="admin-panel-tab active" id="admin-tab-ingest">
+            <div class="glass-card">
+              <h3>Smart Backend Link Ingestion</h3>
+              <p class="muted">Paste a message link. The Python + C++ backend fetches the files, filters Sinhala Medium tutes/Bio papers automatically, detects SM/EM/TM paper sets, strips source metadata, uploads to Lumina storage, and sends push notifications.</p>
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label>Batch Year</label>
+                  <select id="ingest-year">
+                    <option value="2026">2026</option>
+                    <option value="2027" selected>2027</option>
+                    <option value="2028">2028</option>
+                    <option value="2029">2029</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>Class Category</label>
+                  <select id="ingest-category">
+                    <option value="theory">Theory</option>
+                    <option value="revision">Revision</option>
+                    <option value="papers">Papers (Full & Main)</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>Teacher</label>
+                  <select id="ingest-teacher"></select>
+                </div>
+                <div class="input-group" id="ingest-lesson-wrap">
+                  <label>Syllabus Lesson (for Theory/Revision)</label>
+                  <select id="ingest-lesson"></select>
+                </div>
+                <div class="input-group hidden" id="ingest-papertype-wrap">
+                  <label>Paper Type</label>
+                  <select id="ingest-papertype">
+                    <option value="main">Main Paper</option>
+                    <option value="full">Full Paper</option>
+                    <option value="half">Half Paper</option>
+                  </select>
+                </div>
+              </div>
+              <div class="input-group">
+                <label>Message Link</label>
+                <input type="url" id="ingest-link" placeholder="https://t.me/..." />
+              </div>
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="ingest-sm-only" checked /> Auto-filter Sinhala Medium tutes (Always enforced for Bio Papers)</label>
+                <label><input type="checkbox" id="ingest-send-push" checked /> Trigger Push Notification immediately on upload</label>
+              </div>
+              <button class="btn-primary" id="run-ingest-btn"><i class="fa-solid fa-cloud-arrow-up"></i> Process & Publish to Lumina</button>
+              <div id="ingest-status-log" class="status-console hidden"></div>
+            </div>
+          </div>
+
+          <!-- Admin Tab 2: Syllabus & Class Button Visibility Editor -->
+          <div class="admin-panel-tab" id="admin-tab-syllabus">
+            <div class="glass-card">
+              <h3>Class Button Visibility (Hide / Show)</h3>
+              <p class="muted">Toggle any Batch Year or Class Category (Theory, Revision, Full/Half Papers) instantly.</p>
+              <div id="admin-visibility-matrix" class="visibility-matrix"></div>
+            </div>
+
+            <div class="glass-card">
+              <h3>Dynamic Syllabus Lesson Editor</h3>
+              <p class="muted">Add a new lesson anywhere in the list, rename, reorder, or hide lessons without touching code.</p>
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label>Subject</label>
+                  <select id="admin-syl-subject">
+                    <option value="biology">Biology</option>
+                    <option value="combined_maths">Combined Mathematics</option>
+                    <option value="chemistry">Chemistry</option>
+                    <option value="physics">Physics</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>Insert New Lesson Title</label>
+                  <div class="inline-action">
+                    <input type="text" id="admin-new-lesson-title" placeholder="e.g. 04. Optics" />
+                    <input type="number" id="admin-new-lesson-pos" placeholder="Pos" min="1" style="width:72px;" />
+                    <button class="btn-primary" id="admin-add-lesson-btn">Insert</button>
+                  </div>
+                </div>
+              </div>
+              <div id="admin-lesson-list" class="admin-lesson-list"></div>
+            </div>
+          </div>
+
+          <!-- Admin Tab 3: Custom Push Notification Broadcaster -->
+          <div class="admin-panel-tab" id="admin-tab-push">
+            <div class="glass-card">
+              <h3>Send Instant Push Notification</h3>
+              <div class="input-group">
+                <label>Notification Title</label>
+                <input type="text" id="push-title" placeholder="e.g. 2027 Main Paper 06 Released!" />
+              </div>
+              <div class="input-group">
+                <label>Message Body</label>
+                <textarea id="push-body" rows="3" placeholder="Type your message to all Lumina Edu LK users..."></textarea>
+              </div>
+              <div class="form-grid-2">
+                <div class="input-group">
+                  <label>Target Audience</label>
+                  <select id="push-topic">
+                    <option value="all_users">All Users</option>
+                    <option value="batch_2026">2026 Batch</option>
+                    <option value="batch_2027">2027 Batch</option>
+                    <option value="batch_2028">2028 Batch</option>
+                    <option value="batch_2029">2029 Batch</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>Optional Icon / Image URL</label>
+                  <input type="url" id="push-image" placeholder="https://..." />
+                </div>
+              </div>
+              <button class="btn-primary" id="send-push-broadcast-btn"><i class="fa-solid fa-paper-plane"></i> Send Broadcast Now</button>
+            </div>
+          </div>
+
+          <!-- Admin Tab 4: Google Sheets API, Backend URL, Social & Download Links, Trilingual Info Box -->
+          <div class="admin-panel-tab" id="admin-tab-integrations">
+            <div class="glass-card">
+              <h3>Google Sheets API & Backend Endpoints</h3>
+              <div class="input-group">
+                <label>Google Sheets Apps Script Web App URL</label>
+                <input type="url" id="cfg-sheets-url" placeholder="https://script.google.com/macros/s/.../exec" />
+              </div>
+              <div class="input-group">
+                <label>Google Sheet ID (Optional Direct API)</label>
+                <input type="text" id="cfg-sheets-id" placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms" />
+              </div>
+              <div class="input-group">
+                <label>Lumina Backend API Base URL (Python/C++ Engine)</label>
+                <input type="url" id="cfg-backend-url" placeholder="https://api.luminaedulk.com" />
+              </div>
+              <div class="btn-row">
+                <button class="btn-primary" id="save-integrations-btn">Save API Config</button>
+                <button class="btn-glass" id="test-sheets-btn">Test Google Sheets Sync</button>
+              </div>
+            </div>
+
+            <div class="glass-card">
+              <h3>Contact Us & App Download Links</h3>
+              <div class="form-grid-2">
+                <div class="input-group"><label>TikTok URL</label><input type="url" id="link-tiktok" /></div>
+                <div class="input-group"><label>WhatsApp URL</label><input type="url" id="link-whatsapp" /></div>
+                <div class="input-group"><label>Telegram URL</label><input type="url" id="link-telegram" /></div>
+                <div class="input-group"><label>Instagram URL</label><input type="url" id="link-instagram" /></div>
+                <div class="input-group"><label>Facebook URL</label><input type="url" id="link-facebook" /></div>
+                <div class="input-group"><label>Android APK Download URL</label><input type="url" id="link-android" /></div>
+                <div class="input-group"><label>iOS IPA Download URL</label><input type="url" id="link-ios" /></div>
+                <div class="input-group"><label>Windows Store URL</label><input type="url" id="link-windows" /></div>
+              </div>
+              <button class="btn-primary" id="save-links-btn">Save Links</button>
+            </div>
+
+            <div class="glass-card">
+              <h3>Trilingual Info Box Editor (Sinhala / Tamil / English)</h3>
+              <div class="input-group"><label>Notice Title (English)</label><input type="text" id="edit-info-title" /></div>
+              <div class="input-group"><label>English Message</label><textarea id="edit-info-en" rows="2"></textarea></div>
+              <div class="input-group"><label>Sinhala Message (සිංහල)</label><textarea id="edit-info-si" rows="2"></textarea></div>
+              <div class="input-group"><label>Tamil Message (தமிழ்)</label><textarea id="edit-info-ta" rows="2"></textarea></div>
+              <div class="checkbox-row">
+                <label><input type="checkbox" id="edit-info-enabled" checked /> Show Info Box on next app launch</label>
+              </div>
+              <button class="btn-primary" id="save-info-box-btn">Publish Info Box</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- LIQUID GLASS BOTTOM NAVIGATION BAR -->
+    <nav class="liquid-glass-nav" aria-label="Main Navigation">
+      <button class="nav-item active" data-nav="home">
+        <i class="fa-solid fa-house"></i>
+        <span>Classes</span>
+      </button>
+      <button class="nav-item" data-nav="messages">
+        <i class="fa-solid fa-comment-dots"></i>
+        <span>Messages</span>
+        <span class="nav-badge hidden" id="nav-unread-badge">0</span>
+      </button>
+      <button class="nav-item" data-nav="status">
+        <i class="fa-solid fa-circle-notch"></i>
+        <span>Status</span>
+      </button>
+      <button class="nav-item" data-nav="settings">
+        <i class="fa-solid fa-gear"></i>
+        <span>Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- BUILT-IN PDF VIEWER MODAL -->
+  <div id="pdf-viewer-modal" class="fullscreen-modal hidden">
+    <div class="pdf-toolbar glass-surface">
+      <div class="pdf-toolbar-left">
+        <button class="icon-btn" id="pdf-close-btn"><i class="fa-solid fa-xmark"></i></button>
+        <span id="pdf-doc-title" class="pdf-title">Document.pdf</span>
+      </div>
+      <div class="pdf-toolbar-center">
+        <button class="icon-btn" id="pdf-prev-page" title="Previous Page"><i class="fa-solid fa-chevron-left"></i></button>
+        <span class="pdf-page-indicator"><span id="pdf-page-num">1</span> / <span id="pdf-page-count">1</span></span>
+        <button class="icon-btn" id="pdf-next-page" title="Next Page"><i class="fa-solid fa-chevron-right"></i></button>
+      </div>
+      <div class="pdf-toolbar-right">
+        <button class="icon-btn" id="pdf-zoom-out" title="Zoom Out"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+        <span id="pdf-zoom-label">100%</span>
+        <button class="icon-btn" id="pdf-zoom-in" title="Zoom In"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+        <button class="icon-btn" id="pdf-night-toggle" title="Night Reading Mode"><i class="fa-solid fa-circle-half-stroke"></i></button>
+        <button class="btn-primary sm" id="pdf-download-btn"><i class="fa-solid fa-download"></i> Download</button>
+      </div>
+    </div>
+    <div class="pdf-canvas-viewport" id="pdf-canvas-viewport">
+      <div id="pdf-loading" class="loader-pill"><i class="fa-solid fa-spinner fa-spin"></i> Loading PDF...</div>
+      <canvas id="pdf-render-canvas"></canvas>
+    </div>
+  </div>
+
+  <!-- BUILT-IN RECORDING VIDEO PLAYER MODAL -->
+  <div id="video-player-modal" class="fullscreen-modal hidden">
+    <div class="video-toolbar glass-surface">
+      <div class="video-toolbar-left">
+        <button class="icon-btn" id="video-close-btn"><i class="fa-solid fa-xmark"></i></button>
+        <div>
+          <div id="video-title" class="video-title">Recording</div>
+          <div id="video-subtitle" class="video-subtitle"></div>
+        </div>
+      </div>
+      <div class="video-toolbar-right">
+        <select id="video-speed-select" class="speed-select" title="Playback Speed">
+          <option value="0.75">0.75x</option>
+          <option value="1" selected>1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="1.75">1.75x</option>
+          <option value="2">2.0x</option>
+        </select>
+        <button class="icon-btn" id="video-pip-btn" title="Picture-in-Picture"><i class="fa-solid fa-up-right-from-square"></i></button>
+      </div>
+    </div>
+    <div class="video-stage" id="video-stage"></div>
+    <div class="video-controls-bar glass-surface" id="video-custom-controls">
+      <button class="icon-btn" id="video-back-10"><i class="fa-solid fa-rotate-left"></i> 10s</button>
+      <button class="icon-btn" id="video-play-toggle"><i class="fa-solid fa-play"></i></button>
+      <button class="icon-btn" id="video-fwd-10">10s <i class="fa-solid fa-rotate-right"></i></button>
+      <input type="range" id="video-seek-bar" min="0" max="100" value="0" />
+      <span id="video-time-display">00:00 / 00:00</span>
+    </div>
+  </div>
+
+  <!-- USER PROFILE MODAL (Opened when clicking @mention links!) -->
+  <div id="user-profile-modal" class="modal-backdrop hidden">
+    <div class="glass-card profile-popup-card">
+      <button class="icon-btn modal-close-abs" id="close-user-profile-modal"><i class="fa-solid fa-xmark"></i></button>
+      <img id="popup-user-dp" class="popup-avatar" src="" alt="User DP" />
+      <h3 id="popup-user-name">User Name</h3>
+      <p id="popup-user-handle" class="muted">@username</p>
+      <p id="popup-user-bio" class="popup-bio"></p>
+      <button class="btn-primary full-width" id="popup-dm-user-btn"><i class="fa-solid fa-message"></i> Send Direct Message</button>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Firebase Compat SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+
+  <!-- Lumina Edu LK v2 App Modules -->
+  <script src="./js/firebase-config.js"></script>
+  <script src="./js/syllabus-data.js"></script>
+  <script src="./js/pdf-viewer.js"></script>
+  <script src="./js/video-player.js"></script>
+  <script src="./js/chat-engine.js"></script>
+  <script src="./js/admin-panel.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
