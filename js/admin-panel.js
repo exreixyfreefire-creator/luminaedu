@@ -476,6 +476,16 @@ window.LuminaAdmin = (() => {
     });
     document.getElementById("apply-whole-tute-btn")?.addEventListener("click", addWholeTuteAttachment);
     document.getElementById("upload-phy-book-btn")?.addEventListener("click", uploadPhyBookPdf);
+    document.getElementById("run-auto-2026-pack-btn")?.addEventListener("click", runAuto2026LessonPack);
+    if (!window._lumina2026PackDelegated) {
+      window._lumina2026PackDelegated = true;
+      document.addEventListener("click", (e) => {
+        if (e.target.closest("#run-auto-2026-pack-btn")) {
+          e.preventDefault();
+          runAuto2026LessonPack();
+        }
+      });
+    }
     document.getElementById("apply-ui-theme-btn")?.addEventListener("click", () => {
       const id = selectedUiDesignId || window.LuminaApp.getUiDesign();
       window.LuminaApp.saveUiDesign(id);
@@ -735,7 +745,9 @@ window.LuminaAdmin = (() => {
   }
 
 
+  let isImporting2026Pack = false;
   async function runAuto2026LessonPack() {
+    if (isImporting2026Pack) return;
     const year = document.getElementById("rec-year")?.value || "";
     const category = document.getElementById("rec-category")?.value || "revision";
     const teacherId = document.getElementById("rec-teacher")?.value || "";
@@ -757,15 +769,26 @@ window.LuminaAdmin = (() => {
     const cfg = window.LuminaApp.getIntegrations();
     const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
 
-    btn.disabled = true;
-    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Importing 2026 Lesson Pack...`;
-    logEl.classList.remove("hidden");
+    isImporting2026Pack = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Uploading please wait...`;
+    }
+    const statusBox = document.getElementById("auto-2026-upload-status");
+    const statusText = document.getElementById("auto-2026-upload-status-text");
+    if (statusBox) {
+      statusBox.classList.remove("hidden");
+      statusBox.style.display = "flex";
+    }
+    if (logEl) logEl.classList.remove("hidden");
     const t0 = performance.now();
-    logEl.textContent = "⚡ Extracting 2026 YouTube recordings (top→bottom) & uploading Tute PDFs... 0.0s";
-    const timer = setInterval(() => {
+    const updateProgress = () => {
       const sec = ((performance.now() - t0) / 1000).toFixed(1);
-      logEl.textContent = `⚡ Extracting 2026 YouTube recordings (top→bottom) & uploading Tute PDFs... ${sec}s`;
-    }, 100);
+      if (statusText) statusText.textContent = `Uploading please wait... (${sec}s)`;
+      if (logEl) logEl.textContent = `Uploading please wait... Extracting 2026 YouTube recordings (top→bottom) & Tute PDFs (${sec}s)`;
+    };
+    updateProgress();
+    const timer = setInterval(updateProgress, 100);
 
     try {
       const res = await fetch(`${backendUrl}/api/v1/ingest/lesson-pack-2026`, {
@@ -835,8 +858,15 @@ window.LuminaAdmin = (() => {
       logEl.textContent = `Error: ${err.message}`;
       window.LuminaToast?.(`2026 Auto-Import failed: ${err.message}`);
     } finally {
-      btn.disabled = false;
-      btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings & Whole Tutes`;
+      isImporting2026Pack = false;
+      if (statusBox) {
+        statusBox.classList.add("hidden");
+        statusBox.style.display = "none";
+      }
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings & Whole Tutes`;
+      }
     }
   }
 

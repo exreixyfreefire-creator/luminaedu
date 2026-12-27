@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.2" />
+  <link rel="stylesheet" href="./css/style.css?v=3.3" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -523,6 +523,10 @@
                   <input type="url" id="auto-2026-link-input" placeholder="https://t.me/Sci_Link/1694" />
                 </div>
                 <button type="button" class="btn-primary full-width" id="run-auto-2026-pack-btn"><i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings &amp; Whole Tutes</button>
+                <div id="auto-2026-upload-status" class="hidden" style="display:none;align-items:center;justify-content:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:12px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.45);font-weight:700;font-size:0.9rem;color:#e0f2fe;">
+                  <i class="fa-solid fa-circle-notch fa-spin" style="font-size:1.25rem;color:#38bdf8;"></i>
+                  <span id="auto-2026-upload-status-text">Uploading please wait...</span>
+                </div>
                 <pre id="auto-2026-pack-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
               </div>
 
@@ -1099,12 +1103,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.2"></script>
-  <script src="./js/syllabus-data.js?v=3.2"></script>
-  <script src="./js/pdf-viewer.js?v=3.2"></script>
-  <script src="./js/video-player.js?v=3.2"></script>
-  <script src="./js/chat-engine.js?v=3.2"></script>
-  <script src="./js/admin-panel.js?v=3.2"></script>
-  <script src="./js/app.js?v=3.2"></script>
+  <script src="./js/firebase-config.js?v=3.3"></script>
+  <script src="./js/syllabus-data.js?v=3.3"></script>
+  <script src="./js/pdf-viewer.js?v=3.3"></script>
+  <script src="./js/video-player.js?v=3.3"></script>
+  <script src="./js/chat-engine.js?v=3.3"></script>
+  <script src="./js/admin-panel.js?v=3.3"></script>
+  <script src="./js/app.js?v=3.3"></script>
 </body>
 </html>
