@@ -23,7 +23,7 @@
   <!-- Smooth Cursor Glow (Desktop) -->
   <div id="cursor-glow" aria-hidden="true"></div>
 
-  <!-- Splash Loading Screen (Prevents ugly partial flash while loading) -->
+  <!-- Splash Loading Screen -->
   <div id="lumina-splash" class="lumina-splash">
     <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" class="splash-logo" />
     <h2>Lumina Edu LK</h2>
@@ -37,16 +37,16 @@
     <div class="orb orb-3"></div>
   </div>
 
-  <!-- Auth Overlay -->
+  <!-- Auth Overlay (Existing Login vs New Account Sign-Up with Name, @username, Phone, Study Year + Google) -->
   <div id="auth-overlay" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="brand-hero compact">
         <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
         <h1>Lumina Edu LK</h1>
-        <p class="subtitle">Sign in with your existing Lumina account or create a new one.</p>
+        <p class="subtitle">Existing members can log in directly. New students can register with their details & Google.</p>
       </div>
       <div class="auth-tabs">
-        <button class="auth-tab active" data-auth-mode="login">Existing Account</button>
+        <button class="auth-tab active" data-auth-mode="login">Log In</button>
         <button class="auth-tab" data-auth-mode="signup">New Account</button>
       </div>
       <form id="auth-form" autocomplete="on">
@@ -56,8 +56,23 @@
             <input type="text" id="auth-name" placeholder="e.g. Kasun Perera" />
           </div>
           <div class="input-group">
-            <label for="auth-username">Username (for @mentions)</label>
+            <label for="auth-username">Username (@handle)</label>
             <input type="text" id="auth-username" placeholder="e.g. kasun_27" />
+          </div>
+          <div class="form-grid-2">
+            <div class="input-group">
+              <label for="auth-phone">Phone Number</label>
+              <input type="tel" id="auth-phone" placeholder="+94 7X XXX XXXX" />
+            </div>
+            <div class="input-group">
+              <label for="auth-batch-year">A/L Study Year</label>
+              <select id="auth-batch-year">
+                <option value="2026">2026 A/L</option>
+                <option value="2027" selected>2027 A/L</option>
+                <option value="2028">2028 A/L</option>
+                <option value="2029">2029 A/L</option>
+              </select>
+            </div>
           </div>
         </div>
         <div class="input-group">
@@ -69,19 +84,57 @@
           <input type="password" id="auth-password" required placeholder="••••••••" minlength="6" />
         </div>
         <div id="auth-error" class="error-banner hidden"></div>
-        <button type="submit" id="auth-submit-btn" class="btn-primary full-width">Sign In</button>
+        <button type="submit" id="auth-submit-btn" class="btn-primary full-width">Log In</button>
       </form>
-      <div class="divider-text"><span>or continue with</span></div>
+      <div class="divider-text"><span>or</span></div>
       <div class="auth-alt-actions">
         <button type="button" id="google-signin-btn" class="btn-glass full-width">
-          <i class="fa-brands fa-google"></i> Google Account
+          <i class="fa-brands fa-google"></i> <span id="google-btn-label">Log In with Google</span>
         </button>
         <button type="button" id="guest-signin-btn" class="btn-ghost full-width">Continue as Guest</button>
       </div>
     </div>
   </div>
 
-  <!-- Admin Panel Lock Modal (januzz / 0308 + Email Reset to rajithathejan21@gmail.com) -->
+  <!-- New User Profile Onboarding Modal (Shown once for brand-new Google signups) -->
+  <div id="onboarding-modal" class="modal-backdrop hidden">
+    <div class="glass-card auth-card">
+      <div class="brand-hero compact">
+        <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
+        <h2>Complete Your Profile</h2>
+        <p class="subtitle">Set your unique @username, phone number, and A/L batch year to finish signing up.</p>
+      </div>
+      <form id="onboarding-form">
+        <div class="input-group">
+          <label for="ob-name">Full Name</label>
+          <input type="text" id="ob-name" required placeholder="Your Name" />
+        </div>
+        <div class="input-group">
+          <label for="ob-username">Unique Username (@handle)</label>
+          <input type="text" id="ob-username" required placeholder="e.g. kasun_27" />
+        </div>
+        <div class="form-grid-2">
+          <div class="input-group">
+            <label for="ob-phone">Phone Number</label>
+            <input type="tel" id="ob-phone" required placeholder="+94 7X XXX XXXX" />
+          </div>
+          <div class="input-group">
+            <label for="ob-batch-year">A/L Study Year</label>
+            <select id="ob-batch-year">
+              <option value="2026">2026 A/L</option>
+              <option value="2027" selected>2027 A/L</option>
+              <option value="2028">2028 A/L</option>
+              <option value="2029">2029 A/L</option>
+            </select>
+          </div>
+        </div>
+        <div id="ob-error" class="error-banner hidden"></div>
+        <button type="submit" class="btn-primary full-width">Save & Enter Lumina</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Admin Panel Lock Modal -->
   <div id="admin-lock-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <button class="icon-btn modal-close-abs" id="close-admin-lock"><i class="fa-solid fa-xmark"></i></button>
@@ -144,7 +197,6 @@
   <div id="app-shell">
     <header class="top-bar glass-surface">
       <div class="top-bar-left">
-        <!-- Apple-Style In-App Back Button -->
         <button class="ios-back-btn hidden" id="ios-back-btn" aria-label="Back">
           <i class="fa-solid fa-chevron-left"></i><span>Back</span>
         </button>
@@ -182,7 +234,6 @@
         <div id="class-breadcrumb" class="breadcrumb-bar hidden"></div>
         <div id="classes-stage" class="classes-stage"></div>
 
-        <!-- Hidden until classes render to prevent ugly loading flash -->
         <div id="home-footer-widgets" class="home-footer-widgets hidden">
           <div class="glass-card widget-section">
             <div class="section-label"><i class="fa-solid fa-download"></i><span>Download Lumina App</span></div>
@@ -203,18 +254,19 @@
               <h2>Messages</h2>
               <div class="chat-header-actions">
                 <button class="icon-btn" id="new-group-btn" title="New Group"><i class="fa-solid fa-users"></i></button>
-                <button class="icon-btn" id="new-dm-btn" title="New Chat (All Users)"><i class="fa-solid fa-plus"></i></button>
+                <button class="icon-btn" id="new-dm-btn" title="New Chat"><i class="fa-solid fa-plus"></i></button>
               </div>
             </div>
             <div class="chat-search-box">
               <i class="fa-solid fa-magnifying-glass"></i>
-              <input type="text" id="chat-search-input" placeholder="Search chats, channels, or messages..." />
+              <input type="text" id="chat-search-input" placeholder="Search chats, channels, or @username..." />
             </div>
             <div class="chat-filter-pills">
               <button class="pill active" data-chat-filter="all">All</button>
               <button class="pill" data-chat-filter="channels">Channels</button>
               <button class="pill" data-chat-filter="groups">Groups</button>
               <button class="pill" data-chat-filter="unread">Unread</button>
+              <button class="pill" data-chat-filter="archived">Archived</button>
             </div>
             <div class="chat-list" id="chat-list-container"></div>
           </aside>
@@ -256,7 +308,6 @@
                 <i class="fa-solid fa-chevron-down"></i>
               </button>
 
-              <!-- Upload Progress Ring Overlay (WhatsApp Style) -->
               <div class="upload-progress-bar hidden" id="chat-upload-progress">
                 <div class="upload-ring-spinner"></div>
                 <span id="chat-upload-label">Uploading media...</span>
@@ -275,10 +326,14 @@
                 <div class="mention-list" id="mention-list"></div>
               </div>
 
-              <!-- Stickers Picker Popover -->
               <div class="sticker-popover glass-card hidden" id="sticker-popover">
                 <div class="mention-popover-header">Stickers</div>
                 <div class="sticker-grid" id="sticker-grid"></div>
+              </div>
+
+              <div class="blocked-banner hidden" id="chat-blocked-banner">
+                <span><i class="fa-solid fa-ban"></i> You blocked this user.</span>
+                <button class="btn-glass sm" id="chat-unblock-inline-btn">Unblock</button>
               </div>
 
               <div class="chat-composer glass-surface" id="chat-composer">
@@ -316,7 +371,6 @@
         <div class="view-container">
           <h2>Settings & Profile</h2>
           <div class="glass-card profile-settings-card">
-            <!-- Cover Photo Banner -->
             <div class="cover-photo-wrap">
               <img id="settings-cover-preview" src="https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80" alt="Cover" />
               <label for="settings-cover-file" class="cover-edit-btn"><i class="fa-solid fa-image"></i> Change Cover</label>
@@ -331,13 +385,24 @@
               <div class="profile-fields">
                 <div class="input-group"><label>Display Name</label><input type="text" id="settings-display-name" /></div>
                 <div class="input-group"><label>Username (@handle)</label><input type="text" id="settings-username" /></div>
+                <div class="form-grid-2">
+                  <div class="input-group"><label>Phone Number</label><input type="tel" id="settings-phone" placeholder="+94 7X XXX XXXX" /></div>
+                  <div class="input-group">
+                    <label>A/L Study Year</label>
+                    <select id="settings-batch-year">
+                      <option value="2026">2026 A/L</option>
+                      <option value="2027">2027 A/L</option>
+                      <option value="2028">2028 A/L</option>
+                      <option value="2029">2029 A/L</option>
+                    </select>
+                  </div>
+                </div>
                 <div class="input-group"><label>Bio</label><input type="text" id="settings-bio" placeholder="A/L 2027 Student" /></div>
                 <button class="btn-primary" id="save-profile-btn">Save Profile</button>
               </div>
             </div>
           </div>
 
-          <!-- 3-Account Switcher -->
           <div class="glass-card">
             <div class="section-header-row" style="margin-bottom:10px;">
               <h3>Account Switcher (Up to 3 Accounts)</h3>
@@ -346,7 +411,6 @@
             <div id="account-switcher-list" class="account-switcher-list"></div>
           </div>
 
-          <!-- WhatsApp-style Privacy & App Controls -->
           <div class="glass-card settings-list-card">
             <div class="setting-row">
               <div><strong>Last Seen & Online Privacy</strong><p>Control who can see your online status</p></div>
@@ -393,7 +457,6 @@
             <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> Sheets, Links & Lock</button>
           </div>
 
-          <!-- Tab 1: Papers Smart Telegram Auto-Upload -->
           <div class="admin-panel-tab active" id="admin-tab-ingest">
             <div class="glass-card">
               <h3>Papers Smart Telegram Auto-Upload</h3>
@@ -428,7 +491,6 @@
             </div>
           </div>
 
-          <!-- Tab 2: Classic MindSpark / Lumina Edu LK Recordings & Whole Tute Upload -->
           <div class="admin-panel-tab" id="admin-tab-recordings">
             <div class="glass-card">
               <h3>Upload Theory / Revision Recording & Tute</h3>
@@ -478,7 +540,6 @@
             </div>
           </div>
 
-          <!-- Tab 3: Syllabus & Visibility -->
           <div class="admin-panel-tab" id="admin-tab-syllabus">
             <div class="glass-card">
               <h3>Class Button Visibility (Hide / Show)</h3>
@@ -509,7 +570,6 @@
             </div>
           </div>
 
-          <!-- Tab 4: Logged-In Users Directory -->
           <div class="admin-panel-tab" id="admin-tab-users">
             <div class="glass-card">
               <div class="section-header-row" style="margin-bottom:12px;">
@@ -520,7 +580,6 @@
             </div>
           </div>
 
-          <!-- Tab 5: Push Broadcast -->
           <div class="admin-panel-tab" id="admin-tab-push">
             <div class="glass-card">
               <h3>Send Instant Push Notification</h3>
@@ -537,7 +596,6 @@
             </div>
           </div>
 
-          <!-- Tab 6: Integrations, Links, Info Box & Change Admin Credentials -->
           <div class="admin-panel-tab" id="admin-tab-integrations">
             <div class="glass-card">
               <h3>Change Admin Panel Credentials</h3>
@@ -589,7 +647,7 @@
       </section>
     </main>
 
-    <!-- LIQUID GLASS BOTTOM NAVIGATION BAR (Automatically hidden inside open chats!) -->
+    <!-- LIQUID GLASS BOTTOM NAVIGATION BAR -->
     <nav class="liquid-glass-nav" id="liquid-glass-nav" aria-label="Main Navigation">
       <button class="nav-item active" data-nav="home"><i class="fa-solid fa-house"></i><span>Classes</span></button>
       <button class="nav-item" data-nav="messages">
@@ -645,7 +703,6 @@
         <button class="icon-btn" id="video-pip-btn" title="PiP"><i class="fa-solid fa-up-right-from-square"></i></button>
       </div>
     </div>
-    <!-- Dismissible VPN Warning Info Box + Watch Recording via YouTube Button -->
     <div class="vpn-info-banner hidden" id="vpn-info-banner">
       <div class="vpn-info-text">
         <i class="fa-solid fa-shield-virus"></i>
@@ -668,22 +725,91 @@
     </div>
   </div>
 
-  <!-- + NEW CHAT ALL-USERS DIRECTORY MODAL -->
+  <!-- + NEW CHAT WHATSAPP-STYLE SHEET -->
   <div id="new-chat-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="modal-header">
-        <h3>Start New Chat</h3>
+        <h3>New Chat</h3>
         <button class="icon-btn" id="close-new-chat-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="chat-search-box" style="margin:0 0 12px;">
         <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" id="new-chat-user-search" placeholder="Search all Lumina users..." />
+        <input type="text" id="new-chat-user-search" placeholder="Name, phone, @username..." />
       </div>
+      <div class="new-chat-quick-list">
+        <button type="button" class="new-chat-quick-btn" id="nc-new-group-btn"><i class="fa-solid fa-users"></i> New Group</button>
+        <button type="button" class="new-chat-quick-btn" id="nc-self-chat-btn"><i class="fa-solid fa-note-sticky"></i> My Notes (You)</button>
+      </div>
+      <div class="muted" style="font-size:0.76rem;font-weight:700;margin:0 0 8px 4px;text-transform:uppercase;">Contacts on Lumina</div>
       <div id="new-chat-users-list" class="new-chat-users-list"></div>
     </div>
   </div>
 
-  <!-- RICH STATUS COMPOSER MODAL (Photo/Video + Caption + Privacy) -->
+  <!-- iOS WHATSAPP MESSAGE LONG-PRESS TOOLBOX OVERLAY -->
+  <div id="msg-context-overlay" class="ios-context-overlay hidden">
+    <div class="ios-reaction-bar" id="msg-ctx-reactions"></div>
+    <div class="ios-context-preview-bubble" id="msg-ctx-preview"></div>
+    <div class="ios-action-menu">
+      <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-forward"><span>Forward</span><i class="fa-solid fa-share"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-copy"><span>Copy</span><i class="fa-regular fa-copy"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-info"><span>Message Info</span><i class="fa-solid fa-circle-info"></i></button>
+      <button type="button" class="ios-action-item danger" id="msg-ctx-delete"><span>Delete</span><i class="fa-regular fa-trash-can"></i></button>
+    </div>
+  </div>
+
+  <!-- iOS WHATSAPP CHAT LIST LONG-PRESS PREVIEW & ACTIONS OVERLAY -->
+  <div id="chat-preview-overlay" class="ios-context-overlay hidden">
+    <div class="chat-preview-card">
+      <div class="chat-preview-header" id="cp-title">Chat Preview</div>
+      <div class="chat-preview-msgs" id="cp-messages"></div>
+    </div>
+    <div class="ios-action-menu">
+      <button type="button" class="ios-action-item" id="cp-unread"><span>Mark as Unread</span><i class="fa-regular fa-comment-dots"></i></button>
+      <button type="button" class="ios-action-item" id="cp-archive"><span>Archive</span><i class="fa-solid fa-box-archive"></i></button>
+      <button type="button" class="ios-action-item" id="cp-mute"><span>Mute</span><i class="fa-solid fa-bell-slash"></i></button>
+      <button type="button" class="ios-action-item" id="cp-disappear"><span>Disappearing Messages</span><i class="fa-regular fa-clock"></i></button>
+      <button type="button" class="ios-action-item" id="cp-clear"><span>Clear Chat</span><i class="fa-solid fa-broom"></i></button>
+      <button type="button" class="ios-action-item danger" id="cp-block"><span>Block User</span><i class="fa-solid fa-ban"></i></button>
+      <button type="button" class="ios-action-item danger" id="cp-delete"><span>Delete Chat</span><i class="fa-regular fa-trash-can"></i></button>
+    </div>
+  </div>
+
+  <!-- MESSAGE INFO MODAL (Swipe-Left / Info: Sent, Delivered, Read Timestamps) -->
+  <div id="msg-info-modal" class="modal-backdrop hidden">
+    <div class="glass-card auth-card">
+      <div class="modal-header">
+        <h3>Message Info</h3>
+        <button class="icon-btn" id="close-msg-info"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div class="ios-context-preview-bubble" id="msg-info-preview" style="width:100%;margin-bottom:14px;"></div>
+      <div class="msg-info-row">
+        <span><i class="fa-solid fa-check-double" style="color:#38bdf8;margin-right:8px;"></i>Read / Seen</span>
+        <strong id="msg-info-seen">—</strong>
+      </div>
+      <div class="msg-info-row">
+        <span><i class="fa-solid fa-check-double" style="color:var(--text-secondary);margin-right:8px;"></i>Delivered</span>
+        <strong id="msg-info-delivered">—</strong>
+      </div>
+      <div class="msg-info-row">
+        <span><i class="fa-solid fa-check" style="color:var(--text-secondary);margin-right:8px;"></i>Sent</span>
+        <strong id="msg-info-sent">—</strong>
+      </div>
+    </div>
+  </div>
+
+  <!-- FORWARD MESSAGE MODAL -->
+  <div id="forward-modal" class="modal-backdrop hidden">
+    <div class="glass-card auth-card">
+      <div class="modal-header">
+        <h3>Forward To...</h3>
+        <button class="icon-btn" id="close-forward-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="forward-rooms-list" class="new-chat-users-list"></div>
+    </div>
+  </div>
+
+  <!-- RICH STATUS COMPOSER MODAL -->
   <div id="status-composer-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="modal-header">
@@ -710,7 +836,7 @@
     </div>
   </div>
 
-  <!-- STATUS VIEWER MODAL (Views List + Reply to Status) -->
+  <!-- STATUS VIEWER MODAL -->
   <div id="status-viewer-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="modal-header">
@@ -736,7 +862,7 @@
     </div>
   </div>
 
-  <!-- FULL USER PROFILE MODAL (Cover + DP + Bio + Tap to Zoom) -->
+  <!-- FULL USER PROFILE MODAL -->
   <div id="user-profile-modal" class="modal-backdrop hidden">
     <div class="glass-card profile-popup-card" style="padding:0;overflow:hidden;">
       <button class="icon-btn modal-close-abs" id="close-user-profile-modal" style="z-index:5;"><i class="fa-solid fa-xmark"></i></button>
@@ -751,7 +877,7 @@
     </div>
   </div>
 
-  <!-- FULLSCREEN MEDIA LIGHTBOX (Tap DP / Cover / Chat Photo to Zoom) -->
+  <!-- FULLSCREEN MEDIA LIGHTBOX -->
   <div id="media-lightbox" class="modal-backdrop hidden">
     <button class="icon-btn modal-close-abs" id="close-media-lightbox" style="top:20px;right:20px;"><i class="fa-solid fa-xmark"></i></button>
     <img id="lightbox-img" src="" alt="Zoomed Media" style="max-width:94vw;max-height:88vh;border-radius:16px;box-shadow:0 20px 60px rgba(0,0,0,0.75);" />

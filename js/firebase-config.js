@@ -1,6 +1,8 @@
 /* ============================================================
-   LUMINA EDU LK v2.1 — FIREBASE CONFIG & AUTH PERSISTENCE GATE
-   Pre-configured for existing mindspark-chat Firebase project.
+   LUMINA EDU LK v2.2 — FIREBASE CONFIG, REAL-TIME PRESENCE & ONBOARDING
+   - Real-time Online / Last Seen via .info/connected + onDisconnect()
+   - New Account Onboarding (Name, @username, Phone, A/L Batch Year)
+   - Existing Account fast login (skips onboarding automatically)
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
@@ -28,6 +30,7 @@ window.LuminaFirebase = (() => {
   let isLive = false;
   let currentUser = null;
   let currentProfile = null;
+  let pendingSignupData = null;
   const authReadyListeners = [];
 
   function init() {
@@ -39,7 +42,7 @@ window.LuminaFirebase = (() => {
     if (!configured) {
       isLive = false;
       currentUser = { uid: "local_01", email: "rajithathejan21@gmail.com", displayName: "Lumina Admin", photoURL: "./assets/lumina-logo.png" };
-      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", email: "rajithathejan21@gmail.com", dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
+      currentProfile = { uid: "local_01", name: "Lumina Admin", username: "januzz", phone: "", batchYear: "2027", email: "rajithathejan21@gmail.com", dp: "./assets/lumina-logo.png", cover: "", bio: "Lumina Edu LK", isAdmin: true };
       notifyReady(currentUser, currentProfile);
       return;
     }
@@ -56,6 +59,7 @@ window.LuminaFirebase = (() => {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && auth && auth.currentUser) {
         auth.currentUser.getIdToken(true).catch(() => {});
+        setPresence(auth.currentUser.uid, true);
       }
     });
 
@@ -70,11 +74,45 @@ window.LuminaFirebase = (() => {
 
       document.getElementById("auth-overlay")?.classList.add("hidden");
       currentUser = user;
-      currentProfile = await syncOrMigrateUserProfile(user);
+      const { profile, needsOnboarding } = await syncOrMigrateUserProfile(user);
+      currentProfile = profile;
       saveAccountToSwitcher(currentProfile);
+      setupRealtimePresence(user.uid);
       await ensureDefaultChannelMembership(user.uid);
       notifyReady(currentUser, currentProfile);
+
+      if (needsOnboarding && !user.isAnonymous) {
+        window.LuminaApp?.openOnboardingModal?.(currentProfile);
+      }
     });
+  }
+
+  function setupRealtimePresence(uid) {
+    if (!db || !uid) return;
+    const connectedRef = db.ref(".info/connected");
+    const presRef = db.ref(`presence/${uid}`);
+    const userRef = db.ref(`users/${uid}`);
+    connectedRef.on("value", (snap) => {
+      if (snap.val() === true) {
+        const offlineState = { online: false, lastSeen: firebase.database.ServerValue.TIMESTAMP };
+        const onlineState = { online: true, lastSeen: firebase.database.ServerValue.TIMESTAMP };
+        presRef.onDisconnect().update(offlineState).catch(() => {});
+        userRef.onDisconnect().update(offlineState).catch(() => {});
+        presRef.update(onlineState).catch(() => {});
+        userRef.update(onlineState).catch(() => {});
+      }
+    });
+  }
+
+  function setPresence(uid, online) {
+    if (!db || !uid) return;
+    const state = { online: !!online, lastSeen: firebase.database.ServerValue.TIMESTAMP };
+    db.ref(`presence/${uid}`).update(state).catch(() => {});
+    db.ref(`users/${uid}`).update(state).catch(() => {});
+  }
+
+  function setPendingSignupData(data) {
+    pendingSignupData = data;
   }
 
   async function syncOrMigrateUserProfile(user) {
@@ -88,26 +126,44 @@ window.LuminaFirebase = (() => {
         updates.username = (existing.name || user.displayName || "student")
           .toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4);
       }
+      if (pendingSignupData) {
+        if (pendingSignupData.name) updates.name = pendingSignupData.name;
+        if (pendingSignupData.username) updates.username = pendingSignupData.username;
+        if (pendingSignupData.phone) updates.phone = pendingSignupData.phone;
+        if (pendingSignupData.batchYear) updates.batchYear = pendingSignupData.batchYear;
+        pendingSignupData = null;
+      }
       await userRef.update(updates).catch(() => {});
-      return { ...existing, ...updates, uid: user.uid, isAdmin: checkIsAdmin(user.email, existing) };
+      return {
+        profile: { ...existing, ...updates, uid: user.uid, isAdmin: checkIsAdmin(user.email, existing) },
+        needsOnboarding: false
+      };
     }
 
-    const fallbackName = user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student");
+    const p = pendingSignupData || {};
+    pendingSignupData = null;
+    const fallbackName = p.name || user.displayName || (user.email ? user.email.split("@")[0] : "Lumina Student");
+    const cleanUsername = (p.username || fallbackName)
+      .toLowerCase().replace(/^@/, "").replace(/[^a-z0-9_]/g, "_") + (p.username ? "" : "_" + user.uid.slice(0, 4));
+
     const newProfile = {
       uid: user.uid,
       name: fallbackName,
-      username: fallbackName.toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4),
+      username: cleanUsername,
+      phone: p.phone || "",
+      batchYear: p.batchYear || "",
       email: user.email || "",
       dp: user.photoURL || "./assets/lumina-logo.png",
       cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
-      bio: "Lumina Edu LK Student",
+      bio: p.batchYear ? `A/L ${p.batchYear} Student` : "Lumina Edu LK Student",
       createdAt: Date.now(),
       lastSeen: Date.now(),
       online: true,
       isAdmin: checkIsAdmin(user.email, null)
     };
     await userRef.set(newProfile).catch(() => {});
-    return newProfile;
+    const needsOnboarding = !p.phone && !p.batchYear;
+    return { profile: newProfile, needsOnboarding };
   }
 
   function saveAccountToSwitcher(profile) {
@@ -170,6 +226,8 @@ window.LuminaFirebase = (() => {
     init,
     onReady,
     requestPushToken,
+    setPendingSignupData,
+    setPresence,
     get isLive() { return isLive; },
     get auth() { return auth; },
     get db() { return db; },

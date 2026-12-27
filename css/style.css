@@ -527,3 +527,285 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   .chat-layout:not(.room-open) .chat-room-pane { display: none; }
   .msg-row { max-width: 88%; }
 }
+
+
+/* ============================================================
+   LUMINA EDU LK v2.2 — WHATSAPP iOS PARITY POLISH
+   ============================================================ */
+
+/* Prevent native iOS text-selection callout on long-pressed bubbles & chat items */
+.msg-bubble, .chat-item {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+/* Fix + New Chat compact WhatsApp-style user rows & Account Switcher */
+.new-chat-quick-list {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.new-chat-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--glass-border);
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  text-align: left;
+}
+.new-chat-quick-btn:last-child { border-bottom: none; }
+.new-chat-quick-btn i { width: 22px; text-align: center; color: var(--accent); font-size: 1rem; }
+
+.new-chat-user-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.new-chat-user-row:hover { background: rgba(255, 255, 255, 0.09); }
+.new-chat-avatar-wrap { position: relative; width: 42px; height: 42px; flex-shrink: 0; }
+.new-chat-user-row img {
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+.online-dot-badge {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #22c55e;
+  border: 2px solid #0b1120;
+}
+
+.account-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+}
+.account-switch-row img {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.sv-viewer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.76rem;
+}
+.sv-viewer-chip img {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* iOS WhatsApp Message Long-Press Context Overlay */
+.ios-context-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(3, 7, 18, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  gap: 12px;
+}
+.ios-reaction-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: rgba(24, 34, 56, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.ios-reaction-btn {
+  background: transparent;
+  border: none;
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: 3px 5px;
+  border-radius: 50%;
+  transition: transform 0.14s ease;
+}
+.ios-reaction-btn:hover { transform: scale(1.25); }
+
+.ios-context-preview-bubble {
+  width: min(340px, 92vw);
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(30, 58, 138, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  font-size: 0.9rem;
+  max-height: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios-action-menu {
+  width: min(270px, 86vw);
+  border-radius: 18px;
+  background: rgba(20, 28, 46, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+}
+.ios-action-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+.ios-action-item:last-child { border-bottom: none; }
+.ios-action-item:hover { background: rgba(255, 255, 255, 0.07); }
+.ios-action-item.danger { color: #f87171; }
+.ios-action-item i { width: 20px; text-align: center; opacity: 0.9; }
+
+/* Chat List Long-Press Live Preview Window */
+.chat-preview-card {
+  width: min(360px, 94vw);
+  max-height: 44vh;
+  border-radius: 18px;
+  background: rgba(11, 18, 34, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.6);
+}
+.chat-preview-header {
+  padding: 11px 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-weight: 700;
+  text-align: center;
+  font-size: 0.95rem;
+}
+.chat-preview-msgs {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+.chat-preview-bubble {
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.82rem;
+  max-width: 85%;
+  align-self: flex-start;
+}
+.chat-preview-bubble.mine {
+  background: rgba(37, 99, 235, 0.45);
+  align-self: flex-end;
+}
+
+/* Voice Note Audio Player & Recording Indicator */
+.voice-note-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.25);
+  min-width: 210px;
+}
+.voice-note-player audio {
+  width: 100%;
+  height: 34px;
+  max-width: 230px;
+}
+.recording-pulse {
+  animation: recPulse 1s infinite ease-in-out;
+  color: #ef4444 !important;
+}
+@keyframes recPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.18); opacity: 0.65; }
+}
+
+/* Message Info Modal Rows */
+.msg-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+  margin-bottom: 8px;
+  font-size: 0.86rem;
+}
+
+/* Blocked Banner */
+.blocked-banner {
+  padding: 12px 16px;
+  background: rgba(239, 68, 68, 0.16);
+  border-top: 1px solid rgba(239, 68, 68, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+/* Forwarded Tag */
+.forwarded-tag {
+  font-size: 0.72rem;
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.72);
+  margin-bottom: 3px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}

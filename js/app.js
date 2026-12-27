@@ -1,12 +1,11 @@
 /* ============================================================
-   LUMINA EDU LK v2.1 — MAIN APPLICATION CONTROLLER
-   - Splash screen & zero loading flash
-   - Apple-style in-app Back navigation + left-edge swipe back
-   - Global Refresh button (live-reloads Firebase data without restart)
-   - Default Render Backend URL + Live Firebase config/* sync
+   LUMINA EDU LK v2.2 — MAIN APPLICATION CONTROLLER
+   - Clean Standardized Paper Section Names & Ordering (Fixes BOTH old & new papers!)
+   - Instant real-time Firebase sync for Classes & Config (no refresh needed)
+   - New User Onboarding (Name, @username, Phone, A/L Batch Year + Google Sign-Up)
+   - Splash screen, Apple-style Back navigation, Global Refresh
    - Whole Unit Tutes pinned + Built-in PDF Viewer for Theory/Revision
-   - Cover Photo upload, 3-Account Switcher, Privacy, Media Lightbox
-   - Click Ripple & Desktop Cursor Glow animations
+   - Cover Photo upload, 3-Account Switcher, Privacy, Lightbox, Animations
    ============================================================ */
 
 window.LuminaToast = (message) => {
@@ -36,6 +35,35 @@ window.LuminaApp = (() => {
   let navState = { year: null, category: null, teacherId: null, lessonId: null };
   let activeView = "home";
   let liveResources = { ...window.LuminaSyllabus.sampleResources };
+
+  // ---- PAPER SECTION LABEL NORMALIZER & CANONICAL ORDERING ----
+  // Fixes BOTH previously uploaded mangled labels ("Cq Papers", "Ssay Papers", "Q Reviews", "Y Markings")
+  // AND keeps all newly uploaded papers in spotless order!
+  function normalizePaperSection(sec) {
+    const raw = String(sec.label || "").toLowerCase();
+    const isVideo = sec.kind === "video" || raw.includes("discussion") || raw.includes("video") || raw.includes("youtube");
+
+    if (isVideo) {
+      if (raw.includes("mcq") || raw.includes("cq") || raw.includes("q ")) {
+        return { label: "MCQ DISCUSSION", order: 7, kind: "video" };
+      }
+      if (raw.includes("essay") || raw.includes("ssay") || raw.includes("structured") || raw.includes("y ")) {
+        return { label: "ESSAY DISCUSSION", order: 8, kind: "video" };
+      }
+      return { label: "PAPER DISCUSSION", order: 9, kind: "video" };
+    }
+
+    const isMarking = raw.includes("marking") || raw.includes("scheme") || raw.includes("review") || raw.includes("answer");
+    const isMcq = raw.includes("mcq") || raw.includes("cq") || /\bq\s+(review|marking|paper)/i.test(raw);
+    const isEssay = raw.includes("essay") || raw.includes("ssay") || /\by\s+(marking|paper|review)/i.test(raw);
+
+    if (isMcq && isMarking) return { label: "MCQ MARKINGS", order: 2, kind: "pdf" };
+    if (isMcq) return { label: "MCQ PAPERS", order: 1, kind: "pdf" };
+    if (isEssay && isMarking) return { label: "ESSAY MARKINGS", order: 4, kind: "pdf" };
+    if (isEssay) return { label: "ESSAY PAPERS", order: 3, kind: "pdf" };
+    if (isMarking) return { label: "FULL MARKINGS", order: 6, kind: "pdf" };
+    return { label: "FULL PAPERS", order: 5, kind: "pdf" };
+  }
 
   function getVisibilityConfig() {
     return JSON.parse(localStorage.getItem("lumina_visibility") || "{}");
@@ -124,7 +152,15 @@ window.LuminaApp = (() => {
     document.getElementById("trilingual-info-modal").classList.remove("hidden");
   }
 
-  // ---- APPLE-STYLE IN-APP NAVIGATION & BACK HANDLING ----
+  function openOnboardingModal(profile) {
+    document.getElementById("ob-name").value = profile.name || "";
+    document.getElementById("ob-username").value = profile.username || "";
+    document.getElementById("ob-phone").value = profile.phone || "";
+    document.getElementById("ob-batch-year").value = profile.batchYear || "2027";
+    document.getElementById("onboarding-modal").classList.remove("hidden");
+  }
+
+  // ---- APPLE-STYLE IN-APP NAVIGATION ----
   function pushNavHistory() {
     try { history.pushState({ lumina: true, view: activeView, nav: { ...navState } }, ""); } catch {}
   }
@@ -139,7 +175,6 @@ window.LuminaApp = (() => {
   }
 
   function handleAppleBack() {
-    // 1. Close open fullscreen modals first
     if (!document.getElementById("media-lightbox").classList.contains("hidden")) {
       window.LuminaLightbox.close(); return;
     }
@@ -149,25 +184,23 @@ window.LuminaApp = (() => {
     if (!document.getElementById("video-player-modal").classList.contains("hidden")) {
       window.LuminaVideoPlayer.close(); return;
     }
-    const openBackdrop = ["user-profile-modal", "status-viewer-modal", "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal"]
-      .find((id) => !document.getElementById(id)?.classList.contains("hidden"));
+    const openBackdrop = [
+      "msg-context-overlay", "chat-preview-overlay", "msg-info-modal", "forward-modal",
+      "user-profile-modal", "status-viewer-modal", "status-composer-modal",
+      "new-chat-modal", "admin-lock-modal", "trilingual-info-modal"
+    ].find((id) => !document.getElementById(id)?.classList.contains("hidden"));
     if (openBackdrop) {
       document.getElementById(openBackdrop).classList.add("hidden"); return;
     }
 
-    // 2. If inside an open chat room, go back to chat list
     if (activeView === "messages" && window.LuminaChat?.isRoomOpen?.()) {
       window.LuminaChat.closeRoom();
       return;
     }
-
-    // 3. If in another tab, return to Home
     if (activeView !== "home") {
       switchView("home");
       return;
     }
-
-    // 4. Step up Home class hierarchy
     if (navState.lessonId) navState.lessonId = null;
     else if (navState.teacherId) navState.teacherId = null;
     else if (navState.category) navState.category = null;
@@ -227,7 +260,6 @@ window.LuminaApp = (() => {
     const footer = document.getElementById("home-footer-widgets");
     const vis = getVisibilityConfig();
 
-    // LEVEL 1: Home Year Buttons
     if (!navState.year) {
       const visibleYears = window.LuminaSyllabus.years.filter((y) => vis[y]?.visible !== false);
       stage.innerHTML = `
@@ -253,7 +285,6 @@ window.LuminaApp = (() => {
 
     footer.classList.add("hidden");
 
-    // LEVEL 2: Theory / Revision / Papers
     if (!navState.category) {
       const yCfg = vis[navState.year] || {};
       const visibleCats = window.LuminaSyllabus.categories.filter((c) => yCfg[c.id] !== false);
@@ -274,7 +305,6 @@ window.LuminaApp = (() => {
       return;
     }
 
-    // LEVEL 3: Teachers
     if (!navState.teacherId) {
       stage.innerHTML = `
         <div class="teacher-grid">
@@ -298,7 +328,7 @@ window.LuminaApp = (() => {
 
     const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === navState.teacherId);
 
-    // LEVEL 4A: Papers View (Clean standardized labels + auto-fetched YouTube discussions)
+    // LEVEL 4A: Papers View (Normalized & Ordered: MCQ PAPERS -> MCQ MARKINGS -> ESSAY PAPERS -> ESSAY MARKINGS -> DISCUSSIONS)
     if (navState.category === "papers") {
       const key = `${navState.year}_papers_${teacher.id}`;
       const rawPapers = liveResources[key] || [];
@@ -315,43 +345,51 @@ window.LuminaApp = (() => {
         return;
       }
 
-      stage.innerHTML = papers.map((p) => `
-        <div class="paper-card">
-          <div class="paper-card-header">
-            <div>
-              <h3>${p.title}</h3>
-              <span class="muted">${p.date || ""}</span>
-            </div>
-            <span class="paper-tag">${p.paperType || "Paper"}</span>
-          </div>
-          ${(p.sections || []).map((sec) => {
-            const allowedMediums = teacher.papersSinhalaOnly
-              ? Object.entries(sec.mediums || {}).filter(([k]) => k === "sm")
-              : Object.entries(sec.mediums || {});
-            if (!allowedMediums.length) return "";
-            return `
+      stage.innerHTML = papers.map((p) => {
+        const cleanSections = (p.sections || [])
+          .map((sec) => {
+            const norm = normalizePaperSection(sec);
+            return { ...sec, cleanLabel: norm.label, sortOrder: norm.order, cleanKind: norm.kind };
+          })
+          .sort((a, b) => a.sortOrder - b.sortOrder);
+
+        return `
+          <div class="paper-card">
+            <div class="paper-card-header">
               <div>
-                <div style="font-size:0.82rem;font-weight:800;letter-spacing:0.03em;margin-bottom:8px;color:var(--text-secondary);">${sec.label}</div>
-                <div class="medium-btn-group">
-                  ${allowedMediums.map(([medKey, url]) => {
-                    const medLabel = window.LuminaSyllabus.mediumLabels[medKey] || medKey.toUpperCase();
-                    if (sec.kind === "video") {
-                      return `<button class="resource-btn video" data-open-video="${url}" data-res-title="${p.title} — ${sec.label}"><i class="fa-solid fa-play"></i> Watch ${sec.label}${allowedMediums.length > 1 ? ` (${medLabel})` : ""}</button>`;
-                    }
-                    return `<button class="resource-btn" data-open-pdf="${url}" data-res-title="${p.title} — ${sec.label} (${medLabel})"><i class="fa-solid fa-file-pdf"></i> ${medLabel}</button>`;
-                  }).join("")}
-                </div>
+                <h3>${p.title}</h3>
+                <span class="muted">${p.date || ""}</span>
               </div>
-            `;
-          }).join("")}
-        </div>
-      `).join("");
+              <span class="paper-tag">${p.paperType || "Paper"}</span>
+            </div>
+            ${cleanSections.map((sec) => {
+              const allowedMediums = teacher.papersSinhalaOnly
+                ? Object.entries(sec.mediums || {}).filter(([k]) => k === "sm")
+                : Object.entries(sec.mediums || {});
+              if (!allowedMediums.length) return "";
+              return `
+                <div>
+                  <div style="font-size:0.8rem;font-weight:800;letter-spacing:0.04em;margin-bottom:8px;color:var(--accent);">${sec.cleanLabel}</div>
+                  <div class="medium-btn-group">
+                    ${allowedMediums.map(([medKey, url]) => {
+                      const medLabel = window.LuminaSyllabus.mediumLabels[medKey] || medKey.toUpperCase();
+                      if (sec.cleanKind === "video") {
+                        return `<button class="resource-btn video" data-open-video="${url}" data-res-title="${p.title} — ${sec.cleanLabel}"><i class="fa-solid fa-play"></i> Watch ${sec.cleanLabel}${allowedMediums.length > 1 ? ` (${medLabel})` : ""}</button>`;
+                      }
+                      return `<button class="resource-btn" data-open-pdf="${url}" data-res-title="${p.title} — ${sec.cleanLabel} (${medLabel})"><i class="fa-solid fa-file-pdf"></i> ${medLabel}</button>`;
+                    }).join("")}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }).join("");
 
       bindResourceTriggers(stage);
       return;
     }
 
-    // LEVEL 4B: Theory / Revision Syllabus Lessons
     if (!navState.lessonId) {
       const lessons = getSyllabusForSubject(teacher.subjectId);
       stage.innerHTML = `
@@ -376,7 +414,6 @@ window.LuminaApp = (() => {
       return;
     }
 
-    // LEVEL 5: Recordings & Tutes (Whole Unit Tutes pinned on top, PDFs open in built-in PDF viewer)
     const lessonKey = `${navState.year}_${navState.category}_${teacher.id}_${navState.lessonId}`;
     const rawItems = liveResources[lessonKey] || [];
     const items = (Array.isArray(rawItems) ? rawItems : Object.values(rawItems))
@@ -516,7 +553,6 @@ window.LuminaApp = (() => {
   }
 
   function initAnimations() {
-    // Desktop smooth cursor glow
     const glow = document.getElementById("cursor-glow");
     if (glow && window.matchMedia("(pointer: fine)").matches) {
       window.addEventListener("mousemove", (e) => {
@@ -524,7 +560,6 @@ window.LuminaApp = (() => {
       }, { passive: true });
     }
 
-    // Click ripple on interactive elements
     document.addEventListener("click", (e) => {
       const target = e.target.closest("button, .year-card, .class-action-card, .lesson-row, .chat-item, .resource-btn");
       if (!target) return;
@@ -541,7 +576,6 @@ window.LuminaApp = (() => {
       setTimeout(() => ripple.remove(), 550);
     });
 
-    // Apple-style left-edge swipe back gesture
     let swipeStartX = 0;
     let swipeStartY = 0;
     document.addEventListener("touchstart", (e) => {
@@ -595,7 +629,6 @@ window.LuminaApp = (() => {
       });
     });
 
-    // Admin panel ALWAYS goes through the januzz / 0308 lock gate
     document.getElementById("admin-quick-btn")?.addEventListener("click", () => window.LuminaAdmin.requestOpenAdmin());
     document.getElementById("top-profile-btn")?.addEventListener("click", () => switchView("settings"));
 
@@ -613,7 +646,6 @@ window.LuminaApp = (() => {
         : `<i class="fa-solid fa-sun"></i> Light`;
     });
 
-    // Privacy controls
     document.getElementById("privacy-last-seen")?.addEventListener("change", (e) => {
       localStorage.setItem("lumina_privacy_last_seen", e.target.value);
       const p = window.LuminaFirebase.profile;
@@ -639,12 +671,14 @@ window.LuminaApp = (() => {
     document.getElementById("save-profile-btn")?.addEventListener("click", async () => {
       const p = window.LuminaFirebase.profile;
       p.name = document.getElementById("settings-display-name").value.trim() || p.name;
-      p.username = document.getElementById("settings-username").value.trim().replace(/^@/, "") || p.username;
+      p.username = document.getElementById("settings-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_") || p.username;
+      p.phone = document.getElementById("settings-phone").value.trim();
+      p.batchYear = document.getElementById("settings-batch-year").value;
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
-          name: p.name, username: p.username, bio: p.bio, dp: p.dp, cover: p.cover || ""
+          name: p.name, username: p.username, phone: p.phone, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
         });
       }
       window.LuminaToast?.("Profile updated!");
@@ -681,6 +715,38 @@ window.LuminaApp = (() => {
     document.getElementById("settings-cover-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));
 
     bindAuthModal();
+    bindOnboardingModal();
+  }
+
+  function bindOnboardingModal() {
+    document.getElementById("onboarding-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("ob-name").value.trim();
+      const username = document.getElementById("ob-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      const phone = document.getElementById("ob-phone").value.trim();
+      const batchYear = document.getElementById("ob-batch-year").value;
+      const errBox = document.getElementById("ob-error");
+      errBox.classList.add("hidden");
+
+      if (!name || !username || !phone) {
+        errBox.textContent = "Please fill in your name, @username, and phone number.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      const p = window.LuminaFirebase.profile;
+      const updates = { name, username, phone, batchYear, bio: `A/L ${batchYear} Student` };
+      window.LuminaFirebase.setProfile({ ...p, ...updates });
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
+      }
+      document.getElementById("settings-display-name").value = name;
+      document.getElementById("settings-username").value = username;
+      document.getElementById("settings-phone").value = phone;
+      document.getElementById("settings-batch-year").value = batchYear;
+      document.getElementById("onboarding-modal").classList.add("hidden");
+      window.LuminaToast?.(`Welcome to Lumina Edu LK, @${username}!`);
+    });
   }
 
   function bindAuthModal() {
@@ -691,9 +757,20 @@ window.LuminaApp = (() => {
         document.querySelectorAll("[data-auth-mode]").forEach((x) => x.classList.remove("active"));
         t.classList.add("active");
         document.getElementById("signup-fields").classList.toggle("hidden", mode !== "signup");
-        document.getElementById("auth-submit-btn").textContent = mode === "signup" ? "Create Account" : "Sign In";
+        document.getElementById("auth-submit-btn").textContent = mode === "signup" ? "Create Account" : "Log In";
+        const gLabel = document.getElementById("google-btn-label");
+        if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
       });
     });
+
+    const capturePendingSignup = () => {
+      if (mode !== "signup") return;
+      const name = document.getElementById("auth-name").value.trim();
+      const username = document.getElementById("auth-username").value.trim().replace(/^@/, "");
+      const phone = document.getElementById("auth-phone").value.trim();
+      const batchYear = document.getElementById("auth-batch-year").value;
+      window.LuminaFirebase.setPendingSignupData({ name, username, phone, batchYear });
+    };
 
     document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -704,6 +781,7 @@ window.LuminaApp = (() => {
       errBox.classList.add("hidden");
       try {
         if (mode === "signup") {
+          capturePendingSignup();
           const cred = await window.LuminaFirebase.auth.createUserWithEmailAndPassword(email, pass);
           const name = document.getElementById("auth-name").value.trim();
           if (name) await cred.user.updateProfile({ displayName: name });
@@ -718,6 +796,7 @@ window.LuminaApp = (() => {
 
     document.getElementById("google-signin-btn")?.addEventListener("click", () => {
       if (!window.LuminaFirebase.isLive) return;
+      capturePendingSignup();
       const provider = new firebase.auth.GoogleAuthProvider();
       window.LuminaFirebase.auth.signInWithPopup(provider).catch((err) => window.LuminaToast?.(err.message));
     });
@@ -729,6 +808,7 @@ window.LuminaApp = (() => {
 
     document.getElementById("signout-btn")?.addEventListener("click", () => {
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
+        if (window.LuminaFirebase.user) window.LuminaFirebase.setPresence(window.LuminaFirebase.user.uid, false);
         window.LuminaFirebase.auth.signOut();
       } else {
         window.LuminaToast?.("Signed out (Local Demo Mode).");
@@ -749,8 +829,6 @@ window.LuminaApp = (() => {
     window.LuminaVideoPlayer.init();
     bindGlobalUI();
     initAnimations();
-
-    // Safety fallback so splash never stays stuck
     setTimeout(hideSplash, 2600);
 
     window.LuminaFirebase.init();
@@ -760,12 +838,18 @@ window.LuminaApp = (() => {
       if (profile.cover) document.getElementById("settings-cover-preview").src = profile.cover;
       document.getElementById("settings-display-name").value = profile.name || "";
       document.getElementById("settings-username").value = profile.username || "";
+      if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
+      if (document.getElementById("settings-batch-year") && profile.batchYear) {
+        document.getElementById("settings-batch-year").value = profile.batchYear;
+      }
       document.getElementById("settings-bio").value = profile.bio || "";
 
+      // Instant live real-time Firebase listeners for Classes & Config (zero refresh needed!)
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         window.LuminaFirebase.db.ref("resources").on("value", (snap) => {
           const val = snap.val();
-          if (val) { liveResources = { ...window.LuminaSyllabus.sampleResources, ...val }; renderClassesStage(); }
+          liveResources = { ...window.LuminaSyllabus.sampleResources, ...(val || {}) };
+          renderClassesStage();
         });
         window.LuminaFirebase.db.ref("config").on("value", (snap) => {
           applyRemoteConfig(snap.val());
@@ -809,6 +893,7 @@ window.LuminaApp = (() => {
     saveInfoBoxConfig,
     switchView,
     updateBackButton,
+    openOnboardingModal,
     pushModalHistory: pushNavHistory
   };
 })();
