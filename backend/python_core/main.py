@@ -320,28 +320,58 @@ def _save_2026_lesson_pack_rtdb(req: LessonPack2026Request, recordings: list, tu
             tute_ref.set(existing_tutes)
 
 
+INGEST_JOBS: dict = {}
+
+
+def _prune_old_jobs():
+    now = time.time()
+    stale = [jid for jid, j in INGEST_JOBS.items() if now - j.get("created", now) > 1800]
+    for jid in stale:
+        INGEST_JOBS.pop(jid, None)
+
+
+@app.get("/api/v1/ingest/job/{job_id}")
+async def get_ingest_job_status(job_id: str):
+    job = INGEST_JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found or expired.")
+    return job
+
+
 @app.post("/api/v1/ingest/lesson-pack-2026")
 async def ingest_lesson_pack_2026_endpoint(req: LessonPack2026Request):
-    """Auto-imports 2026 Theory/Revision recordings (top-to-bottom order) + whole tutes from a Telegram message."""
-    if str(req.year).strip() != "2026":
-        raise HTTPException(status_code=400, detail="This auto-import is strictly for 2026 Theory / Revision only.")
-    try:
-        result = await ingest_2026_lesson_pack(
-            message_link=req.message_link,
-            year=req.year,
-            category=req.category,
-            teacher_id=req.teacher_id,
-            lesson_id=req.lesson_id,
-        )
-        await asyncio.to_thread(
-            _save_2026_lesson_pack_rtdb,
-            req,
-            result.get("recordings", []),
-            result.get("tutes", []),
-        )
-        return result
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    """Async background Lesson Pack auto-importer (ALL Years & ALL Teachers — zero Render timeout)."""
+    _prune_old_jobs()
+    job_id = f"lp_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+    INGEST_JOBS[job_id] = {
+        "job_id": job_id,
+        "status": "running",
+        "progress": "Connecting to Telegram & reading lesson pack...",
+        "created": time.time(),
+    }
+
+    async def _run():
+        try:
+            result = await ingest_2026_lesson_pack(
+                message_link=req.message_link,
+                year=req.year,
+                category=req.category,
+                teacher_id=req.teacher_id,
+                lesson_id=req.lesson_id,
+            )
+            INGEST_JOBS[job_id]["progress"] = "Saving recordings & tutes to Firebase..."
+            await asyncio.to_thread(
+                _save_2026_lesson_pack_rtdb,
+                req,
+                result.get("recordings", []),
+                result.get("tutes", []),
+            )
+            INGEST_JOBS[job_id].update({"status": "done", "result": result, "progress": "Completed!"})
+        except Exception as exc:
+            INGEST_JOBS[job_id].update({"status": "error", "error": str(exc)})
+
+    asyncio.create_task(_run())
+    return {"job_id": job_id, "status": "running"}
 
 
 class SmartQuoteBlocksRequest(BaseModel):
@@ -398,16 +428,35 @@ def _save_smart_quote_blocks_rtdb(req: SmartQuoteBlocksRequest, routed: list):
 
 @app.post("/api/v1/ingest/smart-quote-blocks")
 async def ingest_smart_quote_blocks_endpoint(req: SmartQuoteBlocksRequest):
-    """Smart Quote-Block Auto-Router for 2026 & 2027 Ruwan Darshana / Darshana Ukuwela."""
-    try:
-        result = await ingest_quote_blocks_smart(
-            message_link=req.message_link,
-            year=req.year,
-            category=req.category,
-            teacher_id=req.teacher_id,
-            fallback_lesson_id=req.fallback_lesson_id,
-        )
-        await asyncio.to_thread(_save_smart_quote_blocks_rtdb, req, result.get("routed", []))
-        return result
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    """Async background Smart Quote-Block Auto-Router (ALL Years & ALL Teachers — zero Render timeout)."""
+    _prune_old_jobs()
+    job_id = f"sq_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+    INGEST_JOBS[job_id] = {
+        "job_id": job_id,
+        "status": "running",
+        "progress": "Connecting to Telegram & parsing quoted lessons...",
+        "created": time.time(),
+    }
+
+    def _on_prog(msg: str):
+        if job_id in INGEST_JOBS:
+            INGEST_JOBS[job_id]["progress"] = msg
+
+    async def _run():
+        try:
+            result = await ingest_quote_blocks_smart(
+                message_link=req.message_link,
+                year=req.year,
+                category=req.category,
+                teacher_id=req.teacher_id,
+                fallback_lesson_id=req.fallback_lesson_id,
+                progress_cb=_on_prog,
+            )
+            INGEST_JOBS[job_id]["progress"] = "Saving routed lessons & tutes to Firebase..."
+            await asyncio.to_thread(_save_smart_quote_blocks_rtdb, req, result.get("routed", []))
+            INGEST_JOBS[job_id].update({"status": "done", "result": result, "progress": "Completed!"})
+        except Exception as exc:
+            INGEST_JOBS[job_id].update({"status": "error", "error": str(exc)})
+
+    asyncio.create_task(_run())
+    return {"job_id": job_id, "status": "running"}

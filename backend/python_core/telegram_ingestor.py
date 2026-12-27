@@ -737,8 +737,7 @@ async def ingest_2026_lesson_pack(
       - Detects TUTE PDF / Telegram channel links and fetches + sanitizes + uploads all PDFs
         to Lumina R2 CDN as Whole Lesson Tutes.
     """
-    if str(year).strip() != "2026":
-        raise ValueError("Auto Lesson Pack import is strictly enabled for 2026 Theory / Revision only.")
+    # Unlocked for ALL years (2026/2027/2028/2029) & ALL teachers
 
     t0 = time.perf_counter()
     link = (message_link or "").strip()
@@ -865,7 +864,33 @@ SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
         ("phy_11", ["යාන්ත්‍රික ගුණ", "පෘෂ්ඨික ආතති", "දුස්ස්‍රාවිතා", "ප්‍රත්‍යාස්ථතා", "elastic", "viscosity", "surface tension", "hooke"]),
         ("phy_12", ["පදාර්ථය හා විකිරණ", "විකිරණ", "ක්වොන්ටම්", "න්‍යෂ්ටික", "ප්‍රකාශ විද්‍යුත්", "radiation", "quantum", "nuclear", "photoelectric"]),
     ],
+    "chem_amila": [
+        ("chem_01", ["පරමාණුක", "atomic structure"]),
+        ("chem_02", ["ව්‍යුහය හා බන්ධන", "බන්ධන", "bonding"]),
+        ("chem_03", ["රසායනික ගණන", "ගණනය", "stoichiometry", "calculation", "redox", "අනුමාපන"]),
+        ("chem_04", ["වායු", "gaseous", "gas"]),
+        ("chem_05", ["ශක්ති විද්‍යා", "තාප රසායන", "energetic", "enthalpy"]),
+        ("chem_06", ["අකාබනික", "inorganic", "s, p", "d block", "s ගොනු", "p ගොනු", "d ගොනු"]),
+        ("chem_07", ["කාබනික", "organic"]),
+        ("chem_08", ["චාලක රසායන", "kinetics"]),
+        ("chem_09", ["සමතුලිතතා", "equilibrium", "අම්ල", "භෂ්ම", "acid", "base"]),
+        ("chem_10", ["විද්‍යුත් රසායන", "electrochem"]),
+        ("chem_11", ["කාර්මික රසායන", "පරිසර දූෂණ", "industrial", "environment"]),
+    ],
+    "bio_sashanka": [
+        ("bio_01", ["හැඳින්වීම", "introduction to biology"]),
+        ("bio_02", ["රසායනික හා සෛල", "සෛල", "cellular", "cell"]),
+        ("bio_03", ["පරිණාම", "විවිධත්ව", "evolution", "diversity"]),
+        ("bio_04", ["ශාක ආකාර", "ශාක", "plant"]),
+        ("bio_05", ["සත්ත්ව ආකාර", "සත්ත්ව", "animal", "human"]),
+        ("bio_06", ["ප්‍රවේණි", "genetics"]),
+        ("bio_07", ["අණුක ජීව", "dna", "molecular"]),
+        ("bio_08", ["පාරිසරික ජීව", "environment", "ecology"]),
+        ("bio_09", ["ක්ෂුද්‍ර ජීව", "microbiology"]),
+        ("bio_10", ["ව්‍යවහාරික ජීව", "applied biology"]),
+    ],
 }
+SYLLABUS_KEYWORD_MAP["phy_anuradha"] = SYLLABUS_KEYWORD_MAP["phy_darshana"]
 
 
 def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: str = "") -> List[str]:
@@ -980,19 +1005,14 @@ async def ingest_quote_blocks_smart(
     category: str,
     teacher_id: str,
     fallback_lesson_id: str = "",
+    progress_cb=None,
 ) -> Dict:
     """
     Smart Quote-Block Auto-Router:
-      Strictly enabled for 2026 & 2027 Theory/Revision of:
-        - Ruwan Darshana (maths_ruwan)
-        - Darshana Ukuwela (phy_darshana)
+      Unlocked for ALL Years (2026-2029), Theory/Revision, and ALL Teachers.
     """
-    if str(year).strip() not in ("2026", "2027"):
-        raise ValueError("Smart Quote-Block Auto-Router is strictly for 2026 & 2027 batches only.")
     if str(category).strip() not in ("theory", "revision"):
-        raise ValueError("Smart Quote-Block Auto-Router is strictly for Theory & Revision only.")
-    if str(teacher_id).strip() not in ("maths_ruwan", "phy_darshana"):
-        raise ValueError("Smart Quote-Block Auto-Router is strictly for Ruwan Darshana & Darshana Ukuwela.")
+        raise ValueError("Smart Quote-Block Auto-Router is for Theory & Revision only.")
 
     t0 = time.perf_counter()
     link = (message_link or "").strip()
@@ -1036,6 +1056,16 @@ async def ingest_quote_blocks_smart(
         "phy_darshana": [
             "රසායන", "බන්ධන", "කාබනික", "අකාබනික", "chemistry", "organic", "inorganic", "twb",
             "biology", "ජීව විද්‍යා", "ප්‍රවේණි", "සෛල", "බහුපද", "න්‍යාස", "අනුකලන", "ත්‍රිකෝණමිත"
+        ],
+        "phy_anuradha": [
+            "රසායන", "බන්ධන", "කාබනික", "අකාබනික", "chemistry", "organic", "inorganic", "twb",
+            "biology", "ජීව විද්‍යා", "ප්‍රවේණි", "සෛල", "බහුපද", "න්‍යාස", "අනුකලන", "ත්‍රිකෝණමිත"
+        ],
+        "chem_amila": [
+            "biology", "ජීව විද්‍යා", "ප්‍රවේණි", "බහුපද", "න්‍යාස", "අනුකලන", "ත්‍රිකෝණමිත", "රාමු සැකිලි", "සන්ධි කල"
+        ],
+        "bio_sashanka": [
+            "බහුපද", "න්‍යාස", "අනුකලන", "ත්‍රිකෝණමිත", "රාමු සැකිලි", "සන්ධි කල", "physics", "chemistry"
         ],
     }
 
@@ -1131,8 +1161,18 @@ async def ingest_quote_blocks_smart(
                 print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
                 pdf_cache[p_url] = []
 
+    if progress_cb:
+        progress_cb(f"Found {len(blocks)} lesson block(s) & {len(unique_pdf_urls)} PDF link(s). Uploading to R2...")
+    done_pdfs = 0
+    total_pdfs = len(unique_pdf_urls)
+    async def _tracked_fetch(u: str, l_id: str):
+        nonlocal done_pdfs
+        await _fetch_exact_block_pdfs(u, l_id)
+        done_pdfs += 1
+        if progress_cb:
+            progress_cb(f"Processed PDF links: {done_pdfs}/{total_pdfs} ({len(blocks)} lesson blocks)...")
     if unique_pdf_urls:
-        await asyncio.gather(*(_fetch_exact_block_pdfs(u, l_id) for u, l_id in unique_pdf_urls.items()))
+        await asyncio.gather(*(_tracked_fetch(u, l_id) for u, l_id in unique_pdf_urls.items()))
 
     routed_items: List[Dict] = []
     for idx, (blk, target_lessons) in enumerate(zip(blocks, block_targets)):

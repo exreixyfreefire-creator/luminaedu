@@ -160,14 +160,8 @@ window.LuminaAdmin = (() => {
 
     const recYearSel = document.getElementById("rec-year");
     const sync2026Panel = () => {
-      const yVal = recYearSel?.value || "";
-      const tVal = recTeacher?.value || "";
-      const p26 = document.getElementById("auto-2026-lesson-panel");
-      if (p26) p26.classList.toggle("hidden", yVal !== "2026");
-      const psq = document.getElementById("smart-quote-panel");
-      const isSmartTeacher = tVal === "maths_ruwan" || tVal === "phy_darshana";
-      const isSmartYear = yVal === "2026" || yVal === "2027";
-      if (psq) psq.classList.toggle("hidden", !(isSmartTeacher && isSmartYear));
+      document.getElementById("auto-2026-lesson-panel")?.classList.remove("hidden");
+      document.getElementById("smart-quote-panel")?.classList.remove("hidden");
     };
     recYearSel?.addEventListener("change", sync2026Panel);
     recTeacher?.addEventListener("change", sync2026Panel);
@@ -347,7 +341,14 @@ window.LuminaAdmin = (() => {
     if (!visibleEntries.length) {
       listEl.innerHTML = `<div class="muted" style="font-size:0.85rem;padding:12px 0;">No uploaded ${cat} found for this selection.</div>`;
     } else {
-      listEl.innerHTML = visibleEntries.map(({ item, origIdx: idx }) => `
+      const clearItemsBtnHtml = `
+        <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+          <button type="button" class="btn-glass sm" id="mgr-clear-all-items-btn" style="color:#ff453a;border-color:rgba(255,69,58,0.45);">
+            <i class="fa-solid fa-trash-can"></i> Delete ALL ${cat === "papers" ? "Papers" : "Recordings"} in This Selection (${visibleEntries.length})
+          </button>
+        </div>
+      `;
+      listEl.innerHTML = clearItemsBtnHtml + visibleEntries.map(({ item, origIdx: idx }) => `
         <div class="tute-list-row" data-mgr-row="${idx}" style="flex-direction:column;align-items:stretch;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
             <div style="min-width:0;flex:1;">
@@ -424,6 +425,14 @@ window.LuminaAdmin = (() => {
           window.LuminaToast?.("Attached PDF removed!");
           renderManageList();
         });
+      });
+      document.getElementById("mgr-clear-all-items-btn")?.addEventListener("click", async () => {
+        if (!confirm(`Delete ALL ${visibleEntries.length} ${cat === "papers" ? "paper(s)" : "recording(s)"} in this selection? This cannot be undone.`)) return;
+        const removeSet = new Set(visibleEntries.map((v) => v.origIdx));
+        const remaining = items.filter((_, i) => !removeSet.has(i));
+        await window.LuminaFirebase.db.ref(`resources/${key}`).set(remaining);
+        window.LuminaToast?.(`Deleted all ${visibleEntries.length} item(s) cleanly!`);
+        renderManageList();
       });
       listEl.querySelectorAll("[data-mgr-del]").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -797,10 +806,33 @@ window.LuminaAdmin = (() => {
 
 
 
+  async function pollIngestJob(backendUrl, jobId, onProgress) {
+    let networkRetries = 0;
+    while (true) {
+      await new Promise((r) => setTimeout(r, 1800));
+      try {
+        const res = await fetch(`${backendUrl}/api/v1/ingest/job/${encodeURIComponent(jobId)}`);
+        if (!res.ok) {
+          if (res.status === 404) throw new Error("Server restarted while running. Check Manage/Delete or retry.");
+          throw new Error(`Status check failed (${res.status})`);
+        }
+        const j = await res.json();
+        networkRetries = 0;
+        if (j.progress && onProgress) onProgress(j.progress);
+        if (j.status === "done") return j.result || {};
+        if (j.status === "error") throw new Error(j.error || "Import failed on server");
+      } catch (err) {
+        if (err.message && !err.message.toLowerCase().includes("failed to fetch")) throw err;
+        networkRetries += 1;
+        if (networkRetries >= 6) throw new Error("Lost connection to backend while polling. Please check Render status.");
+      }
+    }
+  }
+
   let isSmartQuoteRunning = false;
   async function runSmartQuoteRouter() {
     if (isSmartQuoteRunning) return;
-    const year = document.getElementById("rec-year")?.value || "";
+    const year = document.getElementById("rec-year")?.value || "2026";
     const category = document.getElementById("rec-category")?.value || "revision";
     const teacherId = document.getElementById("rec-teacher")?.value || "";
     const fallbackLessonId = document.getElementById("rec-lesson")?.value || "";
@@ -811,10 +843,6 @@ window.LuminaAdmin = (() => {
     const statusBox = document.getElementById("smart-quote-upload-status");
     const statusText = document.getElementById("smart-quote-upload-status-text");
 
-    if (!["2026", "2027"].includes(year) || !["maths_ruwan", "phy_darshana"].includes(teacherId)) {
-      window.LuminaToast?.("Smart Quote-Block Auto-Router is only for 2026 & 2027 Ruwan Darshana / Darshana Ukuwela.");
-      return;
-    }
     if (!link) {
       window.LuminaToast?.("Paste the Telegram message link first.");
       return;
@@ -831,13 +859,14 @@ window.LuminaAdmin = (() => {
     if (statusBox) { statusBox.classList.remove("hidden"); statusBox.style.display = "flex"; }
     if (logEl) logEl.classList.remove("hidden");
     const t0 = performance.now();
+    let liveMsg = "Connecting to Telegram & parsing quoted lessons...";
     const tick = () => {
       const sec = ((performance.now() - t0) / 1000).toFixed(1);
       if (statusText) statusText.textContent = `Uploading please wait... (${sec}s)`;
-      if (logEl) logEl.textContent = `Uploading please wait... Parsing quoted lessons & routing each recording + tute (${sec}s)`;
+      if (logEl) logEl.textContent = `${liveMsg} (${sec}s)`;
     };
     tick();
-    const timer = setInterval(tick, 100);
+    const timer = setInterval(tick, 250);
 
     try {
       const res = await fetch(`${backendUrl}/api/v1/ingest/smart-quote-blocks`, {
@@ -852,12 +881,16 @@ window.LuminaAdmin = (() => {
           cross_theory: crossTheory
         })
       });
-      const data = await res.json();
-      clearInterval(timer);
-      if (!res.ok) throw new Error(data.detail || "Smart Quote-Block routing failed");
+      const initData = await res.json();
+      if (!res.ok) throw new Error(initData.detail || "Smart Quote-Block routing failed");
 
+      const data = initData.job_id
+        ? await pollIngestJob(backendUrl, initData.job_id, (m) => { liveMsg = m; })
+        : initData;
+
+      clearInterval(timer);
       const routed = data.routed || [];
-      // Mirror client-side to Firebase RTDB for instant live sync
+
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         for (const entry of routed) {
           const lId = entry.lessonId;
@@ -899,8 +932,8 @@ window.LuminaAdmin = (() => {
       }
 
       const sec = ((performance.now() - t0) / 1000).toFixed(2);
-      const summary = routed.map((r, i) => `  ${i + 1}. [${r.lessonId}] ${r.recording?.title || ""} ${r.tutes?.length ? "(+PDF)" : ""}`).join("\n");
-      logEl.textContent = `Done in ${sec}s! Routed ${routed.length} recording entry(ies) from ${data.blocks_count || 0} quote block(s):\n${summary}`;
+      const summary = routed.map((r, i) => `  ${i + 1}. [${r.lessonId}] ${r.recording?.title || ""} ${r.tutes?.length ? `(+${r.tutes.length} PDF)` : ""}`).join("\n");
+      logEl.textContent = `Done in ${sec}s! Verified ${routed.length} recording(s) from ${data.blocks_count || 0} quote block(s):\n${summary}`;
       document.getElementById("smart-quote-link-input").value = "";
       window.LuminaToast?.(`Smart-routed ${data.blocks_count || 0} lesson block(s) cleanly!`);
     } catch (err) {
@@ -920,7 +953,7 @@ window.LuminaAdmin = (() => {
   let isImporting2026Pack = false;
   async function runAuto2026LessonPack() {
     if (isImporting2026Pack) return;
-    const year = document.getElementById("rec-year")?.value || "";
+    const year = document.getElementById("rec-year")?.value || "2026";
     const category = document.getElementById("rec-category")?.value || "revision";
     const teacherId = document.getElementById("rec-teacher")?.value || "";
     const lessonId = document.getElementById("rec-lesson")?.value || "";
@@ -928,13 +961,11 @@ window.LuminaAdmin = (() => {
     const link = (document.getElementById("auto-2026-link-input")?.value || "").trim();
     const logEl = document.getElementById("auto-2026-pack-log");
     const btn = document.getElementById("run-auto-2026-pack-btn");
+    const statusBox = document.getElementById("auto-2026-upload-status");
+    const statusText = document.getElementById("auto-2026-upload-status-text");
 
-    if (year !== "2026") {
-      window.LuminaToast?.("Auto Lesson Pack import is strictly for 2026 Theory / Revision only.");
-      return;
-    }
     if (!link) {
-      window.LuminaToast?.("Paste the 2026 Telegram lesson pack message link first.");
+      window.LuminaToast?.("Paste the Telegram lesson pack message link first.");
       return;
     }
 
@@ -946,21 +977,17 @@ window.LuminaAdmin = (() => {
       btn.disabled = true;
       btn.innerHTML = `<i class="fa-solid fa-circle-notch fa-spin"></i> Uploading please wait...`;
     }
-    const statusBox = document.getElementById("auto-2026-upload-status");
-    const statusText = document.getElementById("auto-2026-upload-status-text");
-    if (statusBox) {
-      statusBox.classList.remove("hidden");
-      statusBox.style.display = "flex";
-    }
+    if (statusBox) { statusBox.classList.remove("hidden"); statusBox.style.display = "flex"; }
     if (logEl) logEl.classList.remove("hidden");
     const t0 = performance.now();
+    let liveMsg = "Extracting YouTube recordings (top→bottom) & uploading Tute PDFs...";
     const updateProgress = () => {
       const sec = ((performance.now() - t0) / 1000).toFixed(1);
       if (statusText) statusText.textContent = `Uploading please wait... (${sec}s)`;
-      if (logEl) logEl.textContent = `Uploading please wait... Extracting 2026 YouTube recordings (top→bottom) & Tute PDFs (${sec}s)`;
+      if (logEl) logEl.textContent = `${liveMsg} (${sec}s)`;
     };
     updateProgress();
-    const timer = setInterval(updateProgress, 100);
+    const timer = setInterval(updateProgress, 250);
 
     try {
       const res = await fetch(`${backendUrl}/api/v1/ingest/lesson-pack-2026`, {
@@ -968,26 +995,27 @@ window.LuminaAdmin = (() => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message_link: link,
-          year: "2026",
+          year,
           category,
           teacher_id: teacherId,
           lesson_id: lessonId,
           cross_theory: crossTheory
         })
       });
-      const data = await res.json();
-      clearInterval(timer);
-      if (!res.ok) throw new Error(data.detail || "2026 Lesson Pack import failed");
+      const initData = await res.json();
+      if (!res.ok) throw new Error(initData.detail || "Lesson Pack import failed");
 
+      const data = initData.job_id
+        ? await pollIngestJob(backendUrl, initData.job_id, (m) => { liveMsg = m; })
+        : initData;
+
+      clearInterval(timer);
       const recs = data.recordings || [];
       const tutes = data.tutes || [];
 
-      // Mirror client-side to Firebase RTDB for instant guaranteed live sync
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        const keys = [`2026_${category}_${teacherId}_${lessonId}`];
-        if (crossTheory && category === "revision") {
-          keys.push(`2026_theory_${teacherId}_${lessonId}`);
-        }
+        const keys = [`${year}_${category}_${teacherId}_${lessonId}`];
+        if (crossTheory && category === "revision") keys.push(`${year}_theory_${teacherId}_${lessonId}`);
         for (const key of keys) {
           if (recs.length) {
             const rRef = window.LuminaFirebase.db.ref(`resources/${key}`);
@@ -1020,24 +1048,21 @@ window.LuminaAdmin = (() => {
 
       const sec = ((performance.now() - t0) / 1000).toFixed(2);
       logEl.textContent =
-        `⚡ Done in ${sec}s! Imported ${recs.length} recording(s) & ${tutes.length} tute PDF(s):\n` +
+        `Done in ${sec}s! Verified ${recs.length} recording(s) & ${tutes.length} tute PDF(s):\n` +
         recs.map((r, i) => `  ${i + 1}. ${r.title}`).join("\n") +
-        (tutes.length ? `\n\nAttached Whole Tutes (${tutes.length}):\n` + tutes.map((t, i) => `  • ${t.name}`).join("\n") : "");
+        (tutes.length ? `\n\nAttached Whole Tutes (${tutes.length}):\n` + tutes.map((t) => `  • ${t.name}`).join("\n") : "");
       document.getElementById("auto-2026-link-input").value = "";
       window.LuminaToast?.(`Imported ${recs.length} recordings & ${tutes.length} tutes cleanly!`);
     } catch (err) {
       clearInterval(timer);
-      logEl.textContent = `Error: ${err.message}`;
-      window.LuminaToast?.(`2026 Auto-Import failed: ${err.message}`);
+      if (logEl) logEl.textContent = `Error: ${err.message}`;
+      window.LuminaToast?.(`Auto-Import failed: ${err.message}`);
     } finally {
       isImporting2026Pack = false;
-      if (statusBox) {
-        statusBox.classList.add("hidden");
-        statusBox.style.display = "none";
-      }
+      if (statusBox) { statusBox.classList.add("hidden"); statusBox.style.display = "none"; }
       if (btn) {
         btn.disabled = false;
-        btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Auto-Import 2026 Recordings & Whole Tutes`;
+        btn.innerHTML = `<i class="fa-solid fa-bolt"></i> Auto-Import Lesson Recordings & Whole Tutes`;
       }
     }
   }
