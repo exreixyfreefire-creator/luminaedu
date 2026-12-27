@@ -251,6 +251,35 @@ async def fetch_album_documents(client: TelegramClient, peer, msg_id: int) -> Li
     return docs
 
 
+def r2_object_exists(object_key: str) -> Optional[str]:
+    """Fast HEAD check (~40ms): skips re-downloading & re-uploading PDFs already on R2!"""
+    s3 = get_r2_client()
+    if s3 is None:
+        return None
+    try:
+        s3.head_object(Bucket=R2_BUCKET, Key=object_key)
+        return f"{R2_PUBLIC_BASE.rstrip('/')}/{object_key}"
+    except Exception:
+        return None
+
+
+async def _fast_download_telegram_file(client: TelegramClient, doc_msg, target_path: Path) -> Path:
+    """Streams Telegram document in max 512KB chunks with cryptg C-decryption."""
+    if getattr(doc_msg, "media", None) is not None:
+        try:
+            with open(target_path, "wb") as f:
+                async for chunk in client.iter_download(doc_msg.media, request_size=524288):
+                    f.write(chunk)
+            if target_path.exists() and target_path.stat().st_size > 0:
+                return target_path
+        except Exception:
+            pass
+    downloaded = await client.download_media(doc_msg, file=str(target_path))
+    if not downloaded:
+        raise FileNotFoundError(f"Telegram media download returned empty for message {doc_msg.id}")
+    return Path(downloaded)
+
+
 async def process_single_pdf(
     client: TelegramClient,
     sem: asyncio.Semaphore,
@@ -261,7 +290,7 @@ async def process_single_pdf(
     object_key_prefix: str,
     med: str,
 ) -> Tuple[str, str]:
-    """Downloads (512KB chunks), sanitizes via C++ in thread, and uploads to R2 concurrently."""
+    """TURBO: Instant R2 cache check -> 512KB chunk download -> C++ sanitize -> R2 upload."""
     clean_name = clean_filename(fname, fallback_title)
     uid = uuid.uuid4().hex[:8]
     raw_path = tmp / f"raw_{doc_msg.id}_{med}_{uid}.pdf"
@@ -269,12 +298,14 @@ async def process_single_pdf(
     key = f"{object_key_prefix}/{clean_name}"
     actual_raw = raw_path
 
+    # Instant skip if this exact PDF is already cached in R2 (~40ms!)
+    cached_url = await asyncio.to_thread(r2_object_exists, key)
+    if cached_url:
+        return med, cached_url
+
     try:
         async with sem:
-            downloaded = await client.download_media(doc_msg, file=str(raw_path))
-            if not downloaded:
-                raise FileNotFoundError(f"Telegram media download returned empty for message {doc_msg.id}")
-            actual_raw = Path(downloaded)
+            actual_raw = await _fast_download_telegram_file(client, doc_msg, raw_path)
             # Run C++ sanitizer + R2 upload off the event loop and immediately delete temp files
             await asyncio.to_thread(sanitize_pdf_with_cpp, actual_raw, san_path)
             actual_raw.unlink(missing_ok=True)
@@ -648,7 +679,7 @@ async def ingest_whole_tutes_from_telegram(
             unique_docs.append((fname, m))
 
     base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
-    sem = asyncio.Semaphore(4)
+    sem = asyncio.Semaphore(8)
     prefix = f"{year}/{category}/{teacher_id}/{lesson_id}/whole_tutes"
 
     with tempfile.TemporaryDirectory(prefix="lumina_tutes_", dir=base_tmp) as tmpdir:
@@ -1087,9 +1118,14 @@ async def ingest_quote_blocks_smart(
     # Pre-match target lessons for all blocks and fetch all unique PDF links IN PARALLEL (no Render timeout!)
     block_targets = [_match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id) for blk in blocks]
     unique_pdf_urls: Dict[str, str] = {}
+    pdf_url_target_lessons: Dict[str, set] = {}
     for blk, targets in zip(blocks, block_targets):
-        if blk["pdf_url"] and blk["pdf_url"] not in unique_pdf_urls:
-            unique_pdf_urls[blk["pdf_url"]] = targets[0]
+        p_u = blk["pdf_url"]
+        if p_u:
+            if p_u not in unique_pdf_urls:
+                unique_pdf_urls[p_u] = targets[0]
+                pdf_url_target_lessons[p_u] = set()
+            pdf_url_target_lessons[p_u].update(targets)
 
     CROSS_SUBJECT_BLOCKLIST = {
         "maths_ruwan": [
@@ -1118,12 +1154,13 @@ async def ingest_quote_blocks_smart(
         return any(bad in low for bad in CROSS_SUBJECT_BLOCKLIST.get(teacher_id, []))
 
     pdf_cache: Dict[str, List[Dict]] = {}
-    pdf_sem = asyncio.Semaphore(3)
+    pdf_sem = asyncio.Semaphore(6)
+    all_teacher_rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
 
     async def _fetch_exact_block_pdfs(p_url: str, primary_lesson: str):
         """
-        Fetches ONLY the exact PDF message/album referenced by this block's PDF:ACCESS link.
-        NEVER scans an entire mixed-subject channel.
+        TURBO: Fetches ONLY matching PDFs referenced by this block's PDF:ACCESS link.
+        Pre-filters unrelated lessons BEFORE downloading a single byte from Telegram!
         """
         async with pdf_sem:
             try:
@@ -1144,10 +1181,12 @@ async def ingest_quote_blocks_smart(
                     docs_found.extend(await fetch_album_documents(client, p_peer, p_mid))
                     if not docs_found:
                         m_obj = await client.get_messages(p_peer, ids=p_mid)
-                        for sub_u in extract_all_sub_tme_urls(m_obj):
-                            sp = parse_telegram_link(sub_u)
-                            if sp:
-                                docs_found.extend(await fetch_album_documents(client, sp[0], sp[1]))
+                        sub_urls = extract_all_sub_tme_urls(m_obj)
+                        sub_tasks = [fetch_album_documents(client, sp[0], sp[1]) for su in sub_urls for sp in [parse_telegram_link(su)] if sp]
+                        if sub_tasks:
+                            for res_list in await asyncio.gather(*sub_tasks, return_exceptions=True):
+                                if isinstance(res_list, list):
+                                    docs_found.extend(res_list)
                     if not docs_found:
                         # Only scans if p_peer is genuinely a Forum supergroup
                         docs_found.extend(await scan_topic_or_group_pdfs(client, p_peer, p_topic, 25))
@@ -1158,18 +1197,25 @@ async def ingest_quote_blocks_smart(
                         docs_found.extend(await fetch_album_documents(client, p_peer, p_mid))
                         if not docs_found:
                             m_obj = await client.get_messages(p_peer, ids=p_mid)
-                            for sub_u in extract_all_sub_tme_urls(m_obj):
-                                st = parse_topic_link(sub_u)
+                            sub_urls = extract_all_sub_tme_urls(m_obj)
+                            sub_tasks = []
+                            for su in sub_urls:
+                                st = parse_topic_link(su)
                                 if st:
-                                    docs_found.extend(await fetch_album_documents(client, st[0], st[2]))
+                                    sub_tasks.append(fetch_album_documents(client, st[0], st[2]))
                                 else:
-                                    sp = parse_telegram_link(sub_u)
+                                    sp = parse_telegram_link(su)
                                     if sp:
-                                        docs_found.extend(await fetch_album_documents(client, sp[0], sp[1]))
+                                        sub_tasks.append(fetch_album_documents(client, sp[0], sp[1]))
+                            if sub_tasks:
+                                for res_list in await asyncio.gather(*sub_tasks, return_exceptions=True):
+                                    if isinstance(res_list, list):
+                                        docs_found.extend(res_list)
 
-                # Deduplicate & filter out cross-subject PDFs BEFORE uploading
+                # Deduplicate, block cross-subject PDFs, AND pre-filter by target lessons BEFORE downloading!
+                allowed_lessons = pdf_url_target_lessons.get(p_url, {primary_lesson})
                 seen_mid = set()
-                clean_docs = []
+                pre_docs = []
                 for fn, m_doc in docs_found:
                     if m_doc.id in seen_mid:
                         continue
@@ -1177,13 +1223,27 @@ async def ingest_quote_blocks_smart(
                     disp = clean_display_tute_name(fn, f"Tute_{m_doc.id}")
                     if _is_blocked_subject(disp):
                         continue
+                    pre_docs.append((fn, disp, m_doc))
+
+                clean_docs = []
+                for fn, disp, m_doc in pre_docs:
+                    has_explicit_kw = any(
+                        any(kw.lower() in disp.lower() for kw in kws)
+                        for _, kws in all_teacher_rules
+                    )
+                    if has_explicit_kw:
+                        matched_by_name = set(_match_lessons_for_title(disp, teacher_id, fallback_lesson_id=""))
+                        if not (matched_by_name & allowed_lessons):
+                            continue  # Skip downloading PDFs that belong to other units!
+                    elif len(pre_docs) > 3:
+                        continue  # Skip generic/untagged dump PDFs before downloading!
                     clean_docs.append((fn, disp, m_doc))
 
                 if not clean_docs:
                     pdf_cache[p_url] = []
                     return
 
-                up_sem = asyncio.Semaphore(3)
+                up_sem = asyncio.Semaphore(8)
                 prefix = f"{year}/{category}/{teacher_id}/{primary_lesson}/whole_tutes"
                 with tempfile.TemporaryDirectory(prefix="lumina_sq_") as tmpdir:
                     tmp = Path(tmpdir)

@@ -809,7 +809,7 @@ window.LuminaAdmin = (() => {
   async function pollIngestJob(backendUrl, jobId, onProgress) {
     let networkRetries = 0;
     while (true) {
-      await new Promise((r) => setTimeout(r, 1800));
+      await new Promise((r) => setTimeout(r, 800));
       try {
         const res = await fetch(`${backendUrl}/api/v1/ingest/job/${encodeURIComponent(jobId)}`);
         if (!res.ok) {
@@ -891,43 +891,60 @@ window.LuminaAdmin = (() => {
       clearInterval(timer);
       const routed = data.routed || [];
 
-      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && routed.length) {
+        // TURBO: Group by key, read all unique keys IN PARALLEL, and write in ONE atomic Firebase update!
+        const recByKey = {};
+        const tuteByKey = {};
         for (const entry of routed) {
           const lId = entry.lessonId;
+          if (!lId) continue;
           const rec = entry.recording || {};
           const tutes = entry.tutes || [];
-          if (!lId) continue;
-
           const keys = [`${year}_${category}_${teacherId}_${lId}`];
           if (crossTheory && category === "revision") keys.push(`${year}_theory_${teacherId}_${lId}`);
-
           for (const key of keys) {
             if (rec.videoUrl || rec.pdfUrl) {
-              const rRef = window.LuminaFirebase.db.ref(`resources/${key}`);
-              const rSnap = await rRef.once("value");
-              const existing = Array.isArray(rSnap.val()) ? rSnap.val() : Object.values(rSnap.val() || {});
-              const seenV = new Set(existing.map((x) => x && x.videoUrl));
-              if (!rec.videoUrl || !seenV.has(rec.videoUrl)) {
-                existing.push(rec);
-                await rRef.set(existing);
-              }
+              (recByKey[key] = recByKey[key] || []).push(rec);
             }
             if (tutes.length) {
-              const tRef = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
-              const tSnap = await tRef.once("value");
-              const existingT = Array.isArray(tSnap.val()) ? tSnap.val() : Object.values(tSnap.val() || {});
-              const seenU = new Set(existingT.map((x) => x && x.url));
-              let changed = false;
-              tutes.forEach((t) => {
-                if (t && t.url && !seenU.has(t.url)) {
-                  existingT.push(t);
-                  seenU.add(t.url);
-                  changed = true;
-                }
-              });
-              if (changed) await tRef.set(existingT);
+              (tuteByKey[key] = tuteByKey[key] || []).push(...tutes);
             }
           }
+        }
+        const db = window.LuminaFirebase.db;
+        const updates = {};
+        await Promise.all([
+          ...Object.entries(recByKey).map(async ([key, newRecs]) => {
+            const snap = await db.ref(`resources/${key}`).once("value");
+            const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+            const seenV = new Set(existing.map((x) => x && x.videoUrl));
+            let changed = false;
+            for (const rec of newRecs) {
+              if (!rec.videoUrl || !seenV.has(rec.videoUrl)) {
+                existing.push(rec);
+                if (rec.videoUrl) seenV.add(rec.videoUrl);
+                changed = true;
+              }
+            }
+            if (changed) updates[`resources/${key}`] = existing;
+          }),
+          ...Object.entries(tuteByKey).map(async ([key, newTutes]) => {
+            const snap = await db.ref(`lessonTutes/${key}`).once("value");
+            const existingT = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+            const seenU = new Set(existingT.map((x) => x && x.url));
+            let changed = false;
+            for (const t of newTutes) {
+              if (t && t.url && !seenU.has(t.url)) {
+                existingT.push(t);
+                seenU.add(t.url);
+                changed = true;
+              }
+            }
+            if (changed) updates[`lessonTutes/${key}`] = existingT;
+          })
+        ]);
+        if (Object.keys(updates).length) {
+          await db.ref().update(updates);
         }
       }
 
