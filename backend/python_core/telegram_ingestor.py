@@ -266,13 +266,17 @@ async def process_single_pdf(
     san_path = tmp / f"{doc_msg.id}_{clean_name}"
     key = f"{object_key_prefix}/{clean_name}"
 
-    async with sem:
-        await client.download_media(doc_msg, file=str(raw_path))
-
-    # Run C++ sanitizer + R2 upload off the event loop in parallel threads
-    await asyncio.to_thread(sanitize_pdf_with_cpp, raw_path, san_path)
-    cdn_url = await asyncio.to_thread(upload_to_r2, san_path, key, "application/pdf")
-    return med, cdn_url
+    try:
+        async with sem:
+            await client.download_media(doc_msg, file=str(raw_path))
+            # Run C++ sanitizer + R2 upload off the event loop and immediately delete temp files
+            await asyncio.to_thread(sanitize_pdf_with_cpp, raw_path, san_path)
+            raw_path.unlink(missing_ok=True)
+            cdn_url = await asyncio.to_thread(upload_to_r2, san_path, key, "application/pdf")
+        return med, cdn_url
+    finally:
+        raw_path.unlink(missing_ok=True)
+        san_path.unlink(missing_ok=True)
 
 
 async def ingest_telegram_message(
@@ -304,7 +308,7 @@ async def ingest_telegram_message(
     embedded = extract_embedded_links(root_msg)
 
     # Prefer RAM-backed /dev/shm for zero disk latency
-    base_tmp = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
     sem = asyncio.Semaphore(8)
 
     with tempfile.TemporaryDirectory(prefix="lumina_ingest_", dir=base_tmp) as tmpdir:
@@ -628,8 +632,8 @@ async def ingest_whole_tutes_from_telegram(
             seen_ids.add(m.id)
             unique_docs.append((fname, m))
 
-    base_tmp = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
-    sem = asyncio.Semaphore(8)
+    base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
+    sem = asyncio.Semaphore(4)
     prefix = f"{year}/{category}/{teacher_id}/{lesson_id}/whole_tutes"
 
     with tempfile.TemporaryDirectory(prefix="lumina_tutes_", dir=base_tmp) as tmpdir:
