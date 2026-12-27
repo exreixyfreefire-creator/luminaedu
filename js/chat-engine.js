@@ -187,6 +187,7 @@ window.LuminaChat = (() => {
     try { db.ref("statuses").off(); } catch {}
     if (currentAccountUid) {
       try { db.ref(`blocks/${currentAccountUid}`).off(); } catch {}
+      try { db.ref(`userReadState/${currentAccountUid}`).off(); } catch {}
     }
     Object.values(roomMsgRefs).forEach((ref) => {
       try { ref.off(); } catch {}
@@ -365,6 +366,23 @@ window.LuminaChat = (() => {
     db.ref(`blocks/${myUid}`).on("value", (snap) => {
       blockedUsers = snap.val() || {};
       updateBlockedUI();
+    });
+
+    db.ref(`userReadState/${myUid}`).on("value", (snap) => {
+      const remoteReads = snap.val() || {};
+      let changed = false;
+      Object.entries(remoteReads).forEach(([rId, ts]) => {
+        const num = Number(ts) || 0;
+        if (num > (lastReadByRoom[rId] || 0)) {
+          lastReadByRoom[rId] = num;
+          changed = true;
+        }
+      });
+      if (changed) {
+        localStorage.setItem(lsKey("lumina_last_read"), JSON.stringify(lastReadByRoom));
+        renderChatList();
+        updateGlobalUnreadBadge();
+      }
     });
 
     db.ref("rooms").on("value", (snap) => {
@@ -1147,10 +1165,11 @@ window.LuminaChat = (() => {
   }
 
   function getUnreadCount(roomId) {
+    if (activeRoomId === roomId) return 0;
     const msgs = getVisibleMessages(roomId);
     const lastRead = lastReadByRoom[roomId] || 0;
     const myUid = window.LuminaFirebase.profile?.uid;
-    const realUnread = msgs.filter((m) => (m.ts || 0) > lastRead && m.senderId !== myUid).length;
+    const realUnread = msgs.filter((m) => !m.seenAt && (m.ts || 0) > lastRead && m.senderId !== myUid).length;
     return manualUnreadRooms[roomId] ? Math.max(1, realUnread) : realUnread;
   }
 
@@ -1163,6 +1182,9 @@ window.LuminaChat = (() => {
     localStorage.setItem(lsKey("lumina_manual_unread"), JSON.stringify(manualUnreadRooms));
 
     const myUid = window.LuminaFirebase.profile?.uid;
+    if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`userReadState/${myUid}/${roomId}`).set(lastReadByRoom[roomId]).catch(() => {});
+    }
     if (myUid && shouldSendReadReceipts() && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       const db = window.LuminaFirebase.db;
       msgs.forEach((m) => {
@@ -1225,6 +1247,8 @@ window.LuminaChat = (() => {
       const last = msgs[msgs.length - 1];
       const unread = getUnreadCount(r.id);
       const timeStr = last ? new Date(last.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+      const myUid = window.LuminaFirebase.profile?.uid;
+      const sentTickHtml = (last && myUid && last.senderId === myUid) ? `<span class="chat-list-tick">${renderTickIcon(last)}</span>` : "";
       const preview = last ? (last.text || (last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media")) : "Tap to start chatting";
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
@@ -1235,7 +1259,7 @@ window.LuminaChat = (() => {
               <span class="chat-item-time">${timeStr}</span>
             </div>
             <div class="chat-item-bottom">
-              <span class="chat-item-preview">${escapeHtml(preview)}</span>
+              <span class="chat-item-preview">${sentTickHtml}${escapeHtml(preview)}</span>
               ${unread > 0 ? `<span class="unread-pill">${unread}</span>` : ""}
             </div>
           </div>

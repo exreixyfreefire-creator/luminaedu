@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=3.9" />
+  <link rel="stylesheet" href="./css/style.css?v=4.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -43,7 +43,7 @@
       <div class="brand-hero compact">
         <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
         <h1>Lumina Edu LK</h1>
-        <p class="subtitle">Log in with your registered Google account, or create a new student account.</p>
+        <p class="subtitle">Sign in with your Google account to access Lumina Edu LK.</p>
       </div>
       <div class="auth-tabs">
         <button type="button" class="auth-tab active" data-auth-mode="login">Log In</button>
@@ -56,16 +56,16 @@
         <div id="signup-fields" class="hidden">
           <div class="input-group">
             <label for="auth-name">Full Name</label>
-            <input type="text" id="auth-name" placeholder="e.g. Kasun Perera" />
+            <input type="text" id="auth-name" placeholder="Enter your full name" />
           </div>
           <div class="input-group">
             <label for="auth-username">Username (@handle)</label>
-            <input type="text" id="auth-username" placeholder="e.g. kasun_27" />
+            <input type="text" id="auth-username" placeholder="Enter a username" />
           </div>
           <div class="form-grid-2">
             <div class="input-group">
               <label for="auth-phone">Phone Number</label>
-              <input type="tel" id="auth-phone" placeholder="+94 7X XXX XXXX" />
+              <input type="tel" id="auth-phone" placeholder="Enter phone number" />
             </div>
             <div class="input-group">
               <label for="auth-batch-year">A/L Study Year</label>
@@ -101,12 +101,12 @@
         </div>
         <div class="input-group">
           <label for="ob-username">Unique Username (@handle)</label>
-          <input type="text" id="ob-username" required placeholder="e.g. kasun_27" />
+          <input type="text" id="ob-username" required placeholder="Enter a username" />
         </div>
         <div class="form-grid-2">
           <div class="input-group">
             <label for="ob-phone">Phone Number</label>
-            <input type="tel" id="ob-phone" required placeholder="+94 7X XXX XXXX" />
+            <input type="tel" id="ob-phone" required placeholder="Enter phone number" />
           </div>
           <div class="input-group">
             <label for="ob-batch-year">A/L Study Year</label>
@@ -216,6 +216,12 @@
       <!-- 1. HOME / CLASSES VIEW -->
       <section id="view-home" class="app-view active">
         <div class="home-hero">
+          <div class="home-theme-picker" id="home-theme-picker">
+            <button type="button" class="home-theme-circle-btn" id="home-theme-circle-btn" title="Choose Theme Color" aria-label="Choose Theme Color">
+              <span class="home-theme-circle-fill" id="home-theme-circle-fill"></span>
+            </button>
+            <div class="home-theme-popover hidden" id="home-theme-popover" role="menu"></div>
+          </div>
           <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" class="lumina-logo-img hero" />
           <h1>Lumina Edu LK</h1>
           <p>Select your A/L batch to access Theory, Revision, and Paper Classes.</p>
@@ -385,7 +391,7 @@
                 <div class="input-group"><label>Display Name</label><input type="text" id="settings-display-name" /></div>
                 <div class="input-group"><label>Username (@handle)</label><input type="text" id="settings-username" /></div>
                 <div class="form-grid-2">
-                  <div class="input-group"><label>Phone Number</label><input type="tel" id="settings-phone" placeholder="+94 7X XXX XXXX" /></div>
+                  <div class="input-group"><label>Phone Number</label><input type="tel" id="settings-phone" placeholder="Enter phone number" /></div>
                   <div class="input-group">
                     <label>A/L Study Year</label>
                     <select id="settings-batch-year">
@@ -1126,12 +1132,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=3.9"></script>
-  <script src="./js/syllabus-data.js?v=3.9"></script>
-  <script src="./js/pdf-viewer.js?v=3.9"></script>
-  <script src="./js/video-player.js?v=3.9"></script>
-  <script src="./js/chat-engine.js?v=3.9"></script>
-  <script src="./js/admin-panel.js?v=3.9"></script>
-  <script src="./js/app.js?v=3.9"></script>
+  <script src="./js/firebase-config.js?v=4.0"></script>
+  <script src="./js/syllabus-data.js?v=4.0"></script>
+  <script src="./js/pdf-viewer.js?v=4.0"></script>
+  <script src="./js/video-player.js?v=4.0"></script>
+  <script src="./js/chat-engine.js?v=4.0"></script>
+  <script src="./js/admin-panel.js?v=4.0"></script>
+  <script src="./js/app.js?v=4.0"></script>
 </body>
 </html>

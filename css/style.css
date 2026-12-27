@@ -148,12 +148,20 @@ button:active, .year-card:active, .class-action-card:active, .lesson-row:active,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  padding: calc(env(safe-area-inset-top, 0px) + 10px) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
   border-left: none;
   border-right: none;
   border-top: none;
   z-index: 20;
   gap: 8px;
+}
+@media (display-mode: standalone) {
+  .top-bar {
+    padding-top: max(calc(env(safe-area-inset-top, 0px) + 14px), 52px);
+  }
+}
+html.ios-standalone .top-bar {
+  padding-top: max(calc(env(safe-area-inset-top, 0px) + 14px), 54px);
 }
 .top-bar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .brand-click-wrap { display: flex; align-items: center; gap: 10px; cursor: pointer; min-width: 0; }
@@ -208,7 +216,7 @@ button:active, .year-card:active, .class-action-card:active, .lesson-row:active,
 .view-container { max-width: 980px; margin: 0 auto; padding: 18px 14px; display: flex; flex-direction: column; gap: 16px; }
 
 /* Home & Classes */
-.home-hero { text-align: center; padding: 22px 14px 12px; }
+.home-hero { position: relative; text-align: center; padding: 22px 14px 12px; }
 .home-hero h1 { font-size: 1.65rem; font-weight: 800; }
 .home-hero p { color: var(--text-secondary); margin-top: 5px; font-size: 0.9rem; }
 
@@ -288,7 +296,13 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   gap: 2px; font-size: 0.68rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
 }
 .nav-item i { font-size: 1.08rem; }
-.nav-item.active { color: #fff; background: linear-gradient(135deg, rgba(56, 189, 248, 0.55), rgba(99, 102, 241, 0.65)); }
+.nav-item.active {
+  color: #fff;
+  background: var(--nav-active-bg, linear-gradient(135deg, rgba(56, 189, 248, 0.62), rgba(99, 102, 241, 0.72)));
+  box-shadow: 0 6px 18px var(--nav-active-glow, rgba(56, 189, 248, 0.4)), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+}
 .nav-badge {
   position: absolute; top: 4px; right: 18%; min-width: 17px; height: 17px; padding: 0 4px;
   border-radius: 999px; background: var(--danger); color: #fff; font-size: 0.64rem; font-weight: 700; display: grid; place-items: center;
@@ -301,7 +315,7 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 .chat-layout {
   display: grid;
   grid-template-columns: 340px 1fr;
-  height: calc(100dvh - 58px);
+  height: 100%;
   width: 100%;
   max-width: 100vw;
   overflow: hidden;
@@ -1346,4 +1360,113 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   color: var(--text-secondary);
   margin-top: 4px;
   line-height: 1.4;
+}
+
+/* ============================================================
+   LUMINA EDU LK v4.0 — MANDATORY LOGIN GATE, THEME COLOR CIRCLE,
+   LIQUID GLASS MATCHING NAV PILL & CHAT TICKS
+   ============================================================ */
+:root,
+[data-ui-design="liquid-glass"] {
+  --nav-active-bg: linear-gradient(135deg, rgba(56, 189, 248, 0.62), rgba(99, 102, 241, 0.74));
+  --nav-active-glow: rgba(56, 189, 248, 0.42);
+}
+[data-ui-design="obsidian-gold"] {
+  --nav-active-bg: linear-gradient(135deg, rgba(245, 208, 118, 0.76), rgba(201, 138, 43, 0.84));
+  --nav-active-glow: rgba(245, 200, 91, 0.42);
+}
+[data-ui-design="emerald-cyber"] {
+  --nav-active-bg: linear-gradient(135deg, rgba(16, 185, 129, 0.72), rgba(6, 182, 212, 0.78));
+  --nav-active-glow: rgba(52, 211, 153, 0.42);
+}
+[data-ui-design="sunset-velvet"] {
+  --nav-active-bg: linear-gradient(135deg, rgba(236, 72, 153, 0.72), rgba(249, 115, 22, 0.78));
+  --nav-active-glow: rgba(244, 114, 182, 0.42);
+}
+[data-ui-design="arctic-frost"] {
+  --nav-active-bg: linear-gradient(135deg, rgba(37, 99, 235, 0.82), rgba(14, 165, 233, 0.82));
+  --nav-active-glow: rgba(37, 99, 235, 0.34);
+}
+
+/* Mandatory Login Gate — solid blurred glass backdrop so user must sign in first */
+#auth-overlay {
+  z-index: 160;
+  background: radial-gradient(circle at top, rgba(14, 165, 233, 0.16), rgba(7, 11, 20, 0.94) 68%);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+}
+
+/* Home Top-Left Theme Color Circle Picker */
+.home-theme-picker {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.home-theme-circle-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  padding: 3px;
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.18s ease, box-shadow 0.2s ease;
+}
+.home-theme-circle-btn:hover {
+  transform: scale(1.08);
+}
+.home-theme-circle-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+  background: linear-gradient(135deg, #070b14 0%, #0a84ff 55%, #5e5ce6 100%);
+}
+.home-theme-popover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(26px) saturate(200%);
+  -webkit-backdrop-filter: blur(26px) saturate(200%);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  animation: viewFadeIn 0.18s ease;
+}
+.theme-dot-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.32);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.theme-dot-btn:hover {
+  transform: scale(1.16);
+}
+.theme-dot-btn.active {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: scale(1.12);
+}
+
+/* Chat list sent message tick */
+.chat-list-tick {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+  font-size: 0.72rem;
+  vertical-align: middle;
 }

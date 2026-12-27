@@ -110,8 +110,10 @@ window.LuminaFirebase = (() => {
 
       document.getElementById("auth-overlay")?.classList.add("hidden");
       const hadPendingSwitch = sessionStorage.getItem("lumina_pending_switch") === "1";
+      const hadJustLoggedIn = sessionStorage.getItem("lumina_just_logged_in") === "1";
       const switchedAccount = (lastActiveUid && lastActiveUid !== user.uid) || hadPendingSwitch;
       if (hadPendingSwitch) sessionStorage.removeItem("lumina_pending_switch");
+      if (hadJustLoggedIn) sessionStorage.removeItem("lumina_just_logged_in");
 
       const prevUid = lastActiveUid;
       lastActiveUid = user.uid;
@@ -159,7 +161,7 @@ window.LuminaFirebase = (() => {
         window.LuminaApp?.onAccountSwitched?.(currentProfile);
       } else {
         notifyReady(currentUser, currentProfile);
-        if (hadPendingSwitch) {
+        if (hadPendingSwitch || hadJustLoggedIn) {
           window.LuminaApp?.showSwitchSuccessPopup?.(currentProfile);
         }
       }
@@ -337,16 +339,21 @@ window.LuminaFirebase = (() => {
     }
   }
 
+  let _googlePopupBusy = false;
   async function switchToAccount(acc) {
-    if (!isLive || !auth || !acc) return;
+    if (!isLive || !auth || !acc || _googlePopupBusy) return;
     if (currentProfile && currentProfile.uid === acc.uid) return;
+    _googlePopupBusy = true;
     if (currentProfile) saveAccountToSwitcher(currentProfile, "google");
     if (currentUser) setPresence(currentUser.uid, false);
     sessionStorage.setItem("lumina_pending_switch", "1");
+    sessionStorage.setItem("lumina_just_logged_in", "1");
     setAuthFlowMode("login");
 
     const provider = new firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account", login_hint: acc.email || "" });
+    const params = { prompt: "select_account" };
+    if (acc.email) params.login_hint = acc.email;
+    provider.setCustomParameters(params);
     try {
       await auth.signInWithPopup(provider);
     } catch (err) {
@@ -354,11 +361,14 @@ window.LuminaFirebase = (() => {
         await auth.signInWithRedirect(provider);
       } else {
         sessionStorage.removeItem("lumina_pending_switch");
+        sessionStorage.removeItem("lumina_just_logged_in");
         setAuthFlowMode("");
         if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
           window.LuminaToast?.(err.message || "Could not switch Google account.");
         }
       }
+    } finally {
+      _googlePopupBusy = false;
     }
   }
 

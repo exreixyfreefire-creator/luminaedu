@@ -87,11 +87,24 @@ window.LuminaApp = (() => {
   }
 
   function getUiDesign() {
-    return localStorage.getItem("lumina_ui_design") || "liquid-glass";
+    return localStorage.getItem("lumina_user_ui_design") || localStorage.getItem("lumina_ui_design") || "liquid-glass";
   }
 
-  function applyUiDesign(designId) {
+  function syncHomeThemeCircle(id) {
+    const themes = window.LuminaSyllabus.uiThemes || [];
+    const meta = themes.find((t) => t.id === id) || themes[0];
+    const fill = document.getElementById("home-theme-circle-fill");
+    if (fill && meta) fill.style.background = meta.swatch;
+    document.querySelectorAll("#home-theme-popover .theme-dot-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.themeDot === id);
+    });
+  }
+
+  function applyUiDesign(designId, isUserPick = false) {
     const id = designId || "liquid-glass";
+    if (isUserPick) {
+      localStorage.setItem("lumina_user_ui_design", id);
+    }
     localStorage.setItem("lumina_ui_design", id);
     const html = document.documentElement;
     html.dataset.uiDesign = id;
@@ -99,6 +112,38 @@ window.LuminaApp = (() => {
     if (themeMeta) {
       html.dataset.theme = themeMeta.mode === "light" ? "light" : "dark";
     }
+    syncHomeThemeCircle(id);
+  }
+
+  function initHomeThemePicker() {
+    if (window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches) {
+      document.documentElement.classList.add("ios-standalone");
+    }
+    const btn = document.getElementById("home-theme-circle-btn");
+    const pop = document.getElementById("home-theme-popover");
+    if (!btn || !pop) return;
+    const themes = window.LuminaSyllabus.uiThemes || [];
+    const currentId = getUiDesign();
+    pop.innerHTML = themes.map((t) => `
+      <button type="button" class="theme-dot-btn ${t.id === currentId ? "active" : ""}" data-theme-dot="${t.id}" title="${t.name}" aria-label="${t.name}" style="background:${t.swatch};"></button>
+    `).join("");
+    syncHomeThemeCircle(currentId);
+
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pop.classList.toggle("hidden");
+    });
+    pop.querySelectorAll(".theme-dot-btn").forEach((dot) => {
+      dot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const picked = dot.dataset.themeDot;
+        applyUiDesign(picked, true);
+        pop.classList.add("hidden");
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#home-theme-picker")) pop.classList.add("hidden");
+    });
   }
 
   function saveUiDesign(designId) {
@@ -199,16 +244,16 @@ window.LuminaApp = (() => {
   }
 
   function showSwitchSuccessPopup(profile) {
-    const label = profile?.username ? `@${profile.username}` : (profile?.name || profile?.email || "Account");
+    const label = profile?.username || profile?.name || profile?.email || "User";
     document.getElementById("lumina-switch-popup")?.remove();
     const pop = document.createElement("div");
     pop.id = "lumina-switch-popup";
     pop.className = "switch-success-popup";
-    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Switched successfully (${label})</span>`;
+    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Successfully logged in to "${escapeHtml(label)}"</span>`;
     document.body.appendChild(pop);
     setTimeout(() => {
       pop.classList.add("fade-out");
-      setTimeout(() => pop.remove(), 220);
+      setTimeout(() => pop.remove(), 200);
     }, 1000);
   }
 
@@ -1010,7 +1055,7 @@ window.LuminaApp = (() => {
     if (cfg.links) localStorage.setItem("lumina_links", JSON.stringify(cfg.links));
     if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
     if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
-    if (cfg.uiDesign) applyUiDesign(cfg.uiDesign);
+    if (cfg.uiDesign && !localStorage.getItem("lumina_user_ui_design")) applyUiDesign(cfg.uiDesign);
   }
 
   function initAnimations() {
@@ -1230,9 +1275,13 @@ window.LuminaApp = (() => {
       });
     });
 
+    let googleAuthBusy = false;
     const handleGoogleAuth = async (e) => {
       if (e) e.preventDefault();
-      if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) return;
+      if (googleAuthBusy || !window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) return;
+      googleAuthBusy = true;
+      const gBtn = document.getElementById("google-signin-btn");
+      if (gBtn) gBtn.disabled = true;
       const errBox = document.getElementById("auth-error");
       errBox?.classList.add("hidden");
 
@@ -1255,6 +1304,7 @@ window.LuminaApp = (() => {
         window.LuminaFirebase.setAuthFlowMode("login");
       }
 
+      sessionStorage.setItem("lumina_just_logged_in", "1");
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       try {
@@ -1263,14 +1313,19 @@ window.LuminaApp = (() => {
         if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
           await window.LuminaFirebase.auth.signInWithRedirect(provider);
         } else if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+          sessionStorage.removeItem("lumina_just_logged_in");
           window.LuminaFirebase.setAuthFlowMode("");
           if (errBox) {
             errBox.textContent = err.message || "Google sign-in failed.";
             errBox.classList.remove("hidden");
           }
         } else {
+          sessionStorage.removeItem("lumina_just_logged_in");
           window.LuminaFirebase.setAuthFlowMode("");
         }
+      } finally {
+        googleAuthBusy = false;
+        if (gBtn) gBtn.disabled = false;
       }
     };
 
@@ -1295,7 +1350,8 @@ window.LuminaApp = (() => {
   }
 
   function boot() {
-    try { applyUiDesign(getUiDesign()); } catch (e) { console.error(e); }
+    try { applyUiDesign(getUiDesign());
+    initHomeThemePicker(); } catch (e) { console.error(e); }
     try { window.LuminaPDFViewer?.init(); } catch (e) { console.error(e); }
     try { window.LuminaVideoPlayer?.init(); } catch (e) { console.error(e); }
     try { bindGlobalUI(); } catch (e) { console.error(e); }
