@@ -1740,7 +1740,38 @@ window.LuminaApp = (() => {
 
   document.addEventListener("DOMContentLoaded", boot);
 
+  function navigateToLesson({ subject, teacherId, lessonId, lessonName, year, category } = {}) {
+    const teachers = window.LuminaSyllabus?.teachers || [];
+    let resolvedTeacher = teachers.find((t) => t.id === teacherId);
+    if (!resolvedTeacher && subject) {
+      const subLower = String(subject).toLowerCase();
+      resolvedTeacher = teachers.find((t) =>
+        t.subjectId === subLower || t.subjectName.toLowerCase().includes(subLower)
+      );
+    }
+    const resolvedTeacherId = resolvedTeacher?.id || teachers[0]?.id || "phy_anuradha";
+    const resolvedSubject = resolvedTeacher?.subjectId || subject || "physics";
+    let resolvedLessonId = lessonId || null;
+    if (!resolvedLessonId && lessonName) {
+      const syl = getSyllabusForSubject(resolvedSubject) || [];
+      const q = String(lessonName).toLowerCase();
+      const hit = syl.find((l) => l.title.toLowerCase().includes(q) || l.id.toLowerCase() === q);
+      if (hit) resolvedLessonId = hit.id;
+    }
+    navState = {
+      year: year || "2026",
+      category: category || "theory",
+      teacherId: resolvedTeacherId,
+      paperSubtype: null,
+      lessonId: resolvedLessonId
+    };
+    switchView("home");
+    renderClassesStage();
+    updateBackButton();
+  }
+
   return {
+    navigateToLesson,
     getVisibilityConfig,
     saveVisibilityConfig,
     getSyllabusForSubject,

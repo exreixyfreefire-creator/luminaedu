@@ -3898,7 +3898,30 @@ window.LuminaChat = (() => {
       .replace(/"/g, "&quot;");
   }
 
+  function getRoomsSummary() {
+    return Object.values(rooms || {}).map((r) => ({
+      id: r.id,
+      name: getRoomDisplayInfo(r).name,
+      type: r.type || "dm"
+    }));
+  }
+
+  function sendMessageByRecipient(recipientName, messageText) {
+    const q = String(recipientName || "").trim().toLowerCase();
+    const txt = String(messageText || "").trim();
+    if (!q || !txt) return false;
+    const all = Object.values(rooms || {});
+    const match = all.find((r) => getRoomDisplayInfo(r).name.toLowerCase() === q)
+      || all.find((r) => getRoomDisplayInfo(r).name.toLowerCase().includes(q));
+    if (!match) return false;
+    sendMessage({ _targetRoomId: match.id, text: txt });
+    window.LuminaToast?.(`Message sent to ${getRoomDisplayInfo(match).name}!`);
+    return true;
+  }
+
   return {
+    getRoomsSummary,
+    sendMessageByRecipient,
     init,
     stopAllChatMedia,
     resetForAccount,

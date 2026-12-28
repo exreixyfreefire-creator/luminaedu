@@ -57,6 +57,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from lumina_ai_router import router as lumina_ai_router
+app.include_router(lumina_ai_router)
+
 ADMIN_RECOVERY_EMAIL = os.getenv("ADMIN_RECOVERY_EMAIL", "rajithathejan21@gmail.com")
 
 
