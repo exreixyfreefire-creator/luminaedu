@@ -1,0 +1,136 @@
+name: 1. Build Windows Setup Installer (.exe)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows-installer:
+    name: Build Lumina Edu LK Windows Setup (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build NSIS Setup Wizard (.exe)
+        run: |
+          mkdir win_app
+          Copy-Item index.html, manifest.json, firebase-messaging-sw.js -Destination win_app\
+          Copy-Item assets, css, js -Destination win_app\ -Recurse
+          @'
+          const { app, BrowserWindow, shell, ipcMain } = require('electron');
+          const path = require('path');
+
+          const LIVE_URL = 'https://exreixyfreefire-creator.github.io/luminaedu/';
+          const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          app.userAgentFallback = CHROME_UA;
+
+          function createMainWindow() {
+            const win = new BrowserWindow({
+              width: 1220,
+              height: 830,
+              minWidth: 420,
+              minHeight: 640,
+              title: 'Lumina Edu LK',
+              backgroundColor: '#040814',
+              icon: path.join(__dirname, 'assets/icon-512.png'),
+              autoHideMenuBar: true,
+              webPreferences: {
+                preload: path.join(__dirname, 'preload.js'),
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: false
+              }
+            });
+
+            win.setMenuBarVisibility(false);
+            win.on('page-title-updated', (e) => {
+              e.preventDefault();
+              win.setTitle('Lumina Edu LK');
+            });
+
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+              return { action: 'deny' };
+            });
+
+            win.webContents.on('did-fail-load', (_ev, code) => {
+              if (code === -3) return;
+              const offlineHtml = `
+                <html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#040814;color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
+                  <h2 style="margin:0 0 10px;color:#38bdf8;">Lumina Edu LK</h2>
+                  <p style="margin:0 0 18px;opacity:.82;max-width:360px;">Internet connection එක check කරලා නැවත try කරන්න. Auto reconnect වෙමින් පවතී...</p>
+                  <button onclick="location.href='${LIVE_URL}'" style="padding:10px 22px;border-radius:999px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;">Retry Now</button>
+                  <script>setInterval(()=>{ if(navigator.onLine) location.href='${LIVE_URL}'; }, 4000);</script>
+                </body></html>`;
+              win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offlineHtml));
+            });
+
+            ipcMain.removeAllListeners('lumina-open-external');
+            ipcMain.on('lumina-open-external', (_ev, url) => {
+              if (/^https?:\/\//i.test(url || '')) shell.openExternal(url);
+            });
+            ipcMain.removeAllListeners('lumina-focus-app');
+            ipcMain.on('lumina-focus-app', () => {
+              if (!win.isDestroyed()) {
+                if (win.isMinimized()) win.restore();
+                win.show();
+                win.focus();
+              }
+            });
+
+            win.loadURL(LIVE_URL, { userAgent: CHROME_UA });
+          }
+
+          app.whenReady().then(createMainWindow);
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Set-Content win_app\electron-main.js
+          @'
+          const { contextBridge, ipcRenderer } = require('electron');
+          contextBridge.exposeInMainWorld('LuminaNative', {
+            isElectron: true,
+            openExternal: (url) => ipcRenderer.send('lumina-open-external', url),
+            focusApp: () => ipcRenderer.send('lumina-focus-app')
+          });
+          '@ | Set-Content win_app\preload.js
+          @'
+          {
+            "name": "lumina-edu-lk",
+            "version": "7.2.0",
+            "description": "Lumina Edu LK Official Desktop Application",
+            "author": "Januzz",
+            "main": "electron-main.js",
+            "scripts": { "dist": "electron-builder --win nsis" },
+            "build": {
+              "appId": "ProjectsByJanuzz.LUMINAEduLK",
+              "productName": "Lumina Edu LK",
+              "win": {
+                "target": [{ "target": "nsis", "arch": ["x64"] }],
+                "icon": "assets/icon-512.png"
+              },
+              "nsis": {
+                "oneClick": false,
+                "perMachine": false,
+                "allowToChangeInstallationDirectory": true,
+                "createDesktopShortcut": true,
+                "createStartMenuShortcut": true,
+                "shortcutName": "Lumina Edu LK",
+                "deleteAppDataOnUninstall": false,
+                "artifactName": "Lumina-Edu-LK-Setup-v7.2.exe"
+              }
+            }
+          }
+          '@ | Set-Content win_app\package.json
+          cd win_app
+          npm install --save-dev electron electron-builder
+          npm run dist
+
+      - name: Upload Windows Setup Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumina-Edu-LK-Windows-Setup-EXE
+          path: win_app/dist/*.exe
