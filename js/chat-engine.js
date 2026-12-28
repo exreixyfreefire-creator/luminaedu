@@ -29,6 +29,14 @@ window.LuminaChat = (() => {
   let favoriteStickers = [];
   let activeStickerTab = "favorites";
   let pendingMediaFiles = [];
+  let pendingMediaMode = "media"; // "media" | "sticker"
+  let pendingMediaQuality = "high"; // "standard" | "high"
+  let pendingTrimStart = 0;
+  let pendingTrimEnd = 0;
+  let pendingTrimDuration = 0;
+  let pendingTrimObjectUrl = null;
+  let failedUploadsByRoom = {};
+  let contextFavStickerUrl = null;
   let liveNotifTimer = null;
   let editingRoomId = null;
   let contextMsg = null;
@@ -923,6 +931,17 @@ window.LuminaChat = (() => {
     msgOverlay?.addEventListener("click", (e) => {
       if (e.target === msgOverlay) closeMsgContextMenu();
     });
+    document.getElementById("msg-ctx-fav-sticker")?.addEventListener("click", () => {
+      const m = contextMsg;
+      closeMsgContextMenu();
+      if (m && m.stickerUrl) {
+        if (favoriteStickers.some((s) => s.url === m.stickerUrl)) {
+          removeFavoriteSticker(m.stickerUrl);
+        } else {
+          saveFavoriteSticker(m.stickerUrl, m.stickerType || "image");
+        }
+      }
+    });
     document.getElementById("msg-ctx-reply")?.addEventListener("click", () => {
       if (contextMsg) startReplyTo(contextMsg);
       closeMsgContextMenu();
@@ -1020,21 +1039,42 @@ window.LuminaChat = (() => {
     document.getElementById("sv-reply-send")?.addEventListener("click", sendStatusReply);
   }
 
+  function persistFavoriteStickers() {
+    localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref(`userFavoriteStickers/${myUid}`).set(favoriteStickers).catch(() => {});
+    }
+    renderStickerGrid();
+  }
+
   function saveFavoriteSticker(url, type = "image") {
     if (!url) return;
     if (!favoriteStickers.some((s) => s.url === url)) {
       favoriteStickers.unshift({ id: "stk_" + Date.now(), url, type });
       favoriteStickers = favoriteStickers.slice(0, 40);
-      localStorage.setItem(lsKey("lumina_fav_stickers"), JSON.stringify(favoriteStickers));
-      const myUid = window.LuminaFirebase.profile?.uid;
-      if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        window.LuminaFirebase.db.ref(`userFavoriteStickers/${myUid}`).set(favoriteStickers).catch(() => {});
-      }
-      renderStickerGrid();
+      persistFavoriteStickers();
       window.LuminaToast?.("Added to Favorite Stickers!");
     } else {
       window.LuminaToast?.("Already in your Favorite Stickers.");
     }
+  }
+
+  function removeFavoriteSticker(url) {
+    if (!url) return;
+    favoriteStickers = favoriteStickers.filter((s) => s.url !== url);
+    persistFavoriteStickers();
+    window.LuminaToast?.("Removed from Favorite Stickers.");
+  }
+
+  function openFavStickerRemoveMenu(url) {
+    contextFavStickerUrl = url;
+    document.getElementById("fav-sticker-ctx-overlay")?.classList.remove("hidden");
+  }
+
+  function closeFavStickerRemoveMenu() {
+    contextFavStickerUrl = null;
+    document.getElementById("fav-sticker-ctx-overlay")?.classList.add("hidden");
   }
 
   function bindStickerDrawerControls() {
@@ -1047,6 +1087,15 @@ window.LuminaChat = (() => {
         renderStickerGrid();
       });
     });
+    document.getElementById("fav-stk-remove-btn")?.addEventListener("click", () => {
+      const u = contextFavStickerUrl;
+      closeFavStickerRemoveMenu();
+      if (u) removeFavoriteSticker(u);
+    });
+    document.getElementById("fav-stk-cancel-btn")?.addEventListener("click", closeFavStickerRemoveMenu);
+    document.getElementById("fav-sticker-ctx-overlay")?.addEventListener("click", (e) => {
+      if (e.target.id === "fav-sticker-ctx-overlay") closeFavStickerRemoveMenu();
+    });
     document.getElementById("create-media-sticker-btn")?.addEventListener("click", () => {
       document.getElementById("sticker-media-input")?.click();
     });
@@ -1054,18 +1103,59 @@ window.LuminaChat = (() => {
       const file = e.target.files?.[0];
       e.target.value = "";
       if (!file || !activeRoomId) return;
-      const isVid = file.type.startsWith("video/");
+      const isVid = file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name || "");
       document.getElementById("sticker-popover")?.classList.add("hidden");
-      window.LuminaToast?.(isVid ? "Creating video sticker..." : "Creating photo sticker...");
-      try {
-        const url = await uploadFileToR2(file, "stickers");
-        const sType = isVid ? "video" : "image";
-        saveFavoriteSticker(url, sType);
-        sendMessage({ text: "", isSticker: true, stickerUrl: url, stickerType: sType });
-      } catch {
-        window.LuminaToast?.("Could not create sticker.");
+      if (isVid) {
+        openMediaCaptionModal([file], "sticker");
+      } else {
+        await createAndSendSticker(file, false, null, null, activeRoomId);
       }
     });
+  }
+
+  async function createAndSendSticker(file, isVid, startSec, endSec, lockedRoomId) {
+    if (!file || !lockedRoomId) return;
+    const progressEl = document.getElementById("chat-upload-progress");
+    const labelEl = document.getElementById("chat-upload-label");
+    const prefix = isVid ? "Creating your video sticker" : "Creating your photo sticker";
+    if (labelEl) labelEl.textContent = `${prefix}... 0%`;
+    progressEl?.classList.remove("hidden");
+
+    try {
+      const uploadFile = isVid ? file : await compressPhotoToStandard(file, 512, 0.85);
+      const url = await uploadFileToR2WithProgress(
+        uploadFile,
+        "stickers",
+        {
+          mode: isVid ? "sticker" : "raw",
+          startSec: isVid ? startSec : null,
+          endSec: isVid ? endSec : null
+        },
+        (pct) => {
+          const disp = isVid ? Math.min(95, Math.round(pct * 0.85)) : pct;
+          if (labelEl) labelEl.textContent = `${prefix}... ${disp}%`;
+        },
+        () => {
+          if (isVid && labelEl) labelEl.textContent = `${prefix}... 92%`;
+        }
+      );
+      if (labelEl) labelEl.textContent = `${prefix}... 100%`;
+      const sType = isVid ? "video" : "image";
+      saveFavoriteSticker(url, sType);
+      sendMessage({ _targetRoomId: lockedRoomId, text: "", isSticker: true, stickerUrl: url, stickerType: sType });
+    } catch {
+      addFailedUploadBubble(lockedRoomId, {
+        kind: isVid ? "video_sticker" : "photo_sticker",
+        files: [file],
+        caption: "",
+        quality: "standard",
+        startSec,
+        endSec,
+        previewName: isVid ? "Video Sticker" : "Photo Sticker"
+      });
+    } finally {
+      progressEl?.classList.add("hidden");
+    }
   }
 
   function renderStickerGrid() {
@@ -1074,20 +1164,41 @@ window.LuminaChat = (() => {
     if (!grid) return;
     if (activeStickerTab === "favorites") {
       if (!favoriteStickers.length) {
-        grid.innerHTML = `<div class="muted" style="grid-column:1/-1;text-align:center;padding:14px 6px;font-size:0.78rem;">No favorite stickers yet. Tap <strong>+ Photo / Video</strong> or tap ⭐ on any received sticker!</div>`;
+        grid.innerHTML = `<div class="muted" style="grid-column:1/-1;text-align:center;padding:14px 6px;font-size:0.78rem;">No favorite stickers yet. Tap <strong>+ Photo / Video</strong> or press &amp; hold any sticker in chat to add!</div>`;
         return;
       }
       grid.innerHTML = favoriteStickers.map((s, idx) => `
-        <button type="button" class="sticker-fav-item" data-fav-idx="${idx}" title="Send Sticker">
+        <button type="button" class="sticker-fav-item" data-fav-idx="${idx}" title="Tap to send • Hold to remove">
           ${s.type === "video"
-            ? `<video src="${s.url}" muted loop autoplay playsinline></video>`
+            ? `<video src="${s.url}#t=0.001" muted loop autoplay playsinline webkit-playsinline preload="metadata"></video>`
             : `<img src="${s.url}" alt="Sticker" />`}
         </button>
       `).join("");
       grid.querySelectorAll("[data-fav-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const st = favoriteStickers[Number(btn.dataset.favIdx)];
-          if (!st) return;
+        let holdTimer = null;
+        let longPressed = false;
+        const st = favoriteStickers[Number(btn.dataset.favIdx)];
+        if (!st) return;
+
+        btn.addEventListener("touchstart", () => {
+          longPressed = false;
+          holdTimer = setTimeout(() => {
+            longPressed = true;
+            openFavStickerRemoveMenu(st.url);
+          }, 420);
+        }, { passive: true });
+        btn.addEventListener("touchmove", () => { clearTimeout(holdTimer); }, { passive: true });
+        btn.addEventListener("touchend", () => { clearTimeout(holdTimer); });
+        btn.addEventListener("contextmenu", (e) => {
+          e.preventDefault();
+          openFavStickerRemoveMenu(st.url);
+        });
+        btn.addEventListener("click", (e) => {
+          if (longPressed) {
+            e.preventDefault();
+            longPressed = false;
+            return;
+          }
           document.getElementById("sticker-popover")?.classList.add("hidden");
           sendMessage({ text: "", isSticker: true, stickerUrl: st.url, stickerType: st.type || "image" });
         });
@@ -1131,8 +1242,22 @@ window.LuminaChat = (() => {
 
   function openMsgContextMenu(msg) {
     contextMsg = msg;
-    const preview = msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media");
+    const preview = msg.stickerUrl
+      ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
+      : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media"));
     document.getElementById("msg-ctx-preview").textContent = preview;
+    const favBtn = document.getElementById("msg-ctx-fav-sticker");
+    if (favBtn) {
+      if (msg.stickerUrl) {
+        const alreadyFav = favoriteStickers.some((s) => s.url === msg.stickerUrl);
+        favBtn.innerHTML = alreadyFav
+          ? '<span>Remove from Favorites</span><i class="fa-solid fa-star-half-stroke"></i>'
+          : '<span>Add to Favorites</span><i class="fa-solid fa-star"></i>';
+        favBtn.classList.remove("hidden");
+      } else {
+        favBtn.classList.add("hidden");
+      }
+    }
     document.getElementById("msg-context-overlay").classList.remove("hidden");
   }
 
@@ -1664,15 +1789,13 @@ window.LuminaChat = (() => {
         if (m.stickerType === "video") {
           mediaHtml = `
             <div class="media-sticker-wrap">
-              <video src="${m.stickerUrl}" autoplay loop muted playsinline></video>
+              <video src="${m.stickerUrl}#t=0.001" autoplay loop muted playsinline webkit-playsinline preload="auto"></video>
               <button type="button" class="sticker-mute-btn" data-toggle-stk-mute="1" title="Unmute / Mute"><i class="fa-solid fa-volume-xmark"></i></button>
-              <button type="button" class="sticker-fav-btn" data-fav-stk-url="${m.stickerUrl}" data-fav-stk-type="video" title="Save to Favorites"><i class="fa-solid fa-star"></i></button>
             </div>`;
         } else {
           mediaHtml = `
             <div class="media-sticker-wrap">
               <img src="${m.stickerUrl}" alt="Sticker" />
-              <button type="button" class="sticker-fav-btn" data-fav-stk-url="${m.stickerUrl}" data-fav-stk-type="image" title="Save to Favorites"><i class="fa-solid fa-star"></i></button>
             </div>`;
         }
       } else if (Array.isArray(m.album) && m.album.length > 0) {
@@ -1744,7 +1867,34 @@ window.LuminaChat = (() => {
       `);
     });
 
+    const failedList = failedUploadsByRoom[roomId] || [];
+    failedList.forEach((fu) => {
+      const fTime = new Date(fu.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const thumbHtml = fu.thumbUrl
+        ? `<img src="${fu.thumbUrl}" style="max-width:190px;max-height:160px;object-fit:cover;border-radius:10px;display:block;margin-top:6px;opacity:0.75;" />`
+        : `<div class="muted" style="font-size:0.82rem;margin-top:4px;"><i class="fa-solid fa-file-circle-exclamation" style="color:#ff453a;"></i> ${escapeHtml(fu.previewName || "Media")}</div>`;
+      htmlParts.push(`
+        <div class="msg-row mine">
+          <div class="msg-bubble msg-failed-bubble">
+            <div class="msg-sender">${escapeHtml(window.LuminaFirebase.profile?.name || "You")}</div>
+            ${fu.caption ? `<div class="msg-text">${escapeHtml(fu.caption)}</div>` : ""}
+            ${thumbHtml}
+            <button type="button" class="msg-retry-btn" data-retry-upload="${fu.id}">
+              <i class="fa-solid fa-rotate-right"></i> Unable to upload, Retry
+            </button>
+            <div class="msg-meta"><span>${fTime}</span> <i class="fa-solid fa-circle-exclamation" style="color:#ff453a;"></i></div>
+          </div>
+        </div>
+      `);
+    });
+
     listEl.innerHTML = htmlParts.join("");
+    listEl.querySelectorAll("[data-retry-upload]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        retryFailedUpload(roomId, btn.dataset.retryUpload);
+      });
+    });
 
     listEl.querySelectorAll("[data-play-voice]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
@@ -1764,7 +1914,10 @@ window.LuminaChat = (() => {
         const vid = btn.parentElement?.querySelector("video");
         if (!vid) return;
         vid.muted = !vid.muted;
-        if (!vid.muted) vid.play().catch(() => {});
+        if (!vid.muted) {
+          vid.volume = 1.0;
+          vid.play().catch(() => {});
+        }
         btn.innerHTML = vid.muted
           ? '<i class="fa-solid fa-volume-xmark"></i>'
           : '<i class="fa-solid fa-volume-high"></i>';
@@ -2026,91 +2179,376 @@ window.LuminaChat = (() => {
     }
   }
 
-  async function uploadFileToR2(file, folder = "chat_media") {
-    const cfg = window.LuminaApp.getIntegrations();
-    if (cfg.backendUrl) {
+  function fmtSecTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, "0")}`;
+  }
+
+  function compressPhotoToStandard(file, maxDim = 1600, quality = 0.80) {
+    return new Promise((resolve) => {
       try {
-        const fd = new FormData();
-        fd.append("file", file);
-        fd.append("folder", folder);
-        const res = await fetch(`${cfg.backendUrl.replace(/\/$/, "")}/api/v1/upload/media`, {
-          method: "POST",
-          body: fd
-        });
-        const data = await res.json();
-        if (res.ok && data.url) return data.url;
-      } catch {}
-    }
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.readAsDataURL(file);
+        const img = new Image();
+        const objUrl = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob((blob) => {
+            if (!blob) return resolve(file);
+            const baseName = (file.name || "photo.jpg").replace(/\.[^.]+$/, "");
+            resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+          }, "image/jpeg", quality);
+        };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(file); };
+        img.src = objUrl;
+      } catch {
+        resolve(file);
+      }
     });
+  }
+
+  function uploadFileToR2WithProgress(file, folder = "chat_media", opts = {}, onProgress = null, onProcessing = null) {
+    const cfg = window.LuminaApp.getIntegrations();
+    if (!cfg.backendUrl) {
+      return Promise.reject(new Error("Backend URL not configured"));
+    }
+    return new Promise((resolve, reject) => {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", folder);
+      if (opts.mode) fd.append("mode", opts.mode);
+      if (typeof opts.startSec === "number" && !Number.isNaN(opts.startSec)) {
+        fd.append("start_sec", String(opts.startSec));
+      }
+      if (typeof opts.endSec === "number" && !Number.isNaN(opts.endSec) && opts.endSec > (opts.startSec || 0)) {
+        fd.append("end_sec", String(opts.endSec));
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${cfg.backendUrl.replace(/\/$/, "")}/api/v1/upload/media`, true);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && typeof onProgress === "function") {
+          const pct = Math.min(99, Math.max(0, Math.round((ev.loaded / ev.total) * 100)));
+          onProgress(pct);
+        }
+      };
+      xhr.upload.onload = () => {
+        if (typeof onProcessing === "function") onProcessing();
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const data = JSON.parse(xhr.responseText || "{}");
+            if (data.url) {
+              if (typeof onProgress === "function") onProgress(100);
+              return resolve(data.url);
+            }
+          } catch {}
+        }
+        reject(new Error(`Upload failed (${xhr.status})`));
+      };
+      xhr.onerror = () => reject(new Error("Network connection error"));
+      xhr.ontimeout = () => reject(new Error("Upload timed out"));
+      xhr.send(fd);
+    });
+  }
+
+  async function uploadFileToR2(file, folder = "chat_media") {
+    try {
+      return await uploadFileToR2WithProgress(file, folder);
+    } catch {
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.readAsDataURL(file);
+      });
+    }
+  }
+
+  function addFailedUploadBubble(roomId, item) {
+    if (!roomId) return;
+    failedUploadsByRoom[roomId] = failedUploadsByRoom[roomId] || [];
+    let thumbUrl = null;
+    try {
+      const f0 = item.files?.[0];
+      if (f0 && f0.type?.startsWith("image/")) thumbUrl = URL.createObjectURL(f0);
+    } catch {}
+    failedUploadsByRoom[roomId].push({
+      id: "fail_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      ts: Date.now(),
+      thumbUrl,
+      ...item
+    });
+    if (activeRoomId === roomId) {
+      renderMessages(roomId, false);
+      scrollToBottom(true);
+    }
+  }
+
+  async function retryFailedUpload(roomId, failId) {
+    const list = failedUploadsByRoom[roomId] || [];
+    const idx = list.findIndex((x) => x.id === failId);
+    if (idx < 0) return;
+    const item = list[idx];
+    list.splice(idx, 1);
+    renderMessages(roomId, false);
+    if (item.kind === "video_sticker" || item.kind === "photo_sticker") {
+      await createAndSendSticker(item.files[0], item.kind === "video_sticker", item.startSec, item.endSec, roomId);
+    } else {
+      await uploadAndSendMediaFiles(item.files, item.caption || "", {
+        quality: item.quality || "high",
+        startSec: item.startSec,
+        endSec: item.endSec,
+        targetRoomId: roomId
+      });
+    }
+  }
+
+  function cleanupTrimPreview() {
+    const vid = document.getElementById("mc-trim-video");
+    if (vid) {
+      vid.pause();
+      vid.removeAttribute("src");
+      vid.load();
+    }
+    if (pendingTrimObjectUrl) {
+      try { URL.revokeObjectURL(pendingTrimObjectUrl); } catch {}
+      pendingTrimObjectUrl = null;
+    }
+  }
+
+  function updateTrimLabels() {
+    const sVal = document.getElementById("mc-trim-start-val");
+    const eVal = document.getElementById("mc-trim-end-val");
+    const tLab = document.getElementById("mc-trim-time-label");
+    if (sVal) sVal.textContent = fmtSecTime(pendingTrimStart);
+    if (eVal) eVal.textContent = fmtSecTime(pendingTrimEnd);
+    const dur = Math.max(0, pendingTrimEnd - pendingTrimStart);
+    if (tLab) tLab.textContent = `${fmtSecTime(pendingTrimStart)} — ${fmtSecTime(pendingTrimEnd)} (${dur.toFixed(1)}s)`;
   }
 
   function bindMediaCaptionModal() {
     if (window._luminaMediaCapBound) return;
     window._luminaMediaCapBound = true;
+
+    document.querySelectorAll("[data-mc-quality]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pendingMediaQuality = btn.dataset.mcQuality || "high";
+        document.querySelectorAll("[data-mc-quality]").forEach((b) => b.classList.toggle("active", b === btn));
+        const sendBtn = document.getElementById("mc-send-btn");
+        if (sendBtn && pendingMediaMode !== "sticker") {
+          sendBtn.innerHTML = pendingMediaQuality === "high"
+            ? '<i class="fa-solid fa-paper-plane"></i> Send High Quality (Original)'
+            : '<i class="fa-solid fa-paper-plane"></i> Send Standard Quality';
+        }
+      });
+    });
+
+    const startSlider = document.getElementById("mc-trim-start");
+    const endSlider = document.getElementById("mc-trim-end");
+    const trimVid = document.getElementById("mc-trim-video");
+
+    startSlider?.addEventListener("input", () => {
+      let s = parseFloat(startSlider.value) || 0;
+      if (s >= pendingTrimEnd - 0.5) {
+        s = Math.max(0, pendingTrimEnd - 0.5);
+        startSlider.value = String(s);
+      }
+      pendingTrimStart = s;
+      updateTrimLabels();
+      if (trimVid) trimVid.currentTime = s;
+    });
+
+    endSlider?.addEventListener("input", () => {
+      let en = parseFloat(endSlider.value) || pendingTrimDuration;
+      if (en <= pendingTrimStart + 0.5) {
+        en = Math.min(pendingTrimDuration, pendingTrimStart + 0.5);
+        endSlider.value = String(en);
+      }
+      pendingTrimEnd = en;
+      updateTrimLabels();
+      if (trimVid) trimVid.currentTime = en;
+    });
+
     document.getElementById("close-media-caption-modal")?.addEventListener("click", () => {
+      cleanupTrimPreview();
       pendingMediaFiles = [];
       document.getElementById("media-caption-modal")?.classList.add("hidden");
     });
+
     document.getElementById("mc-send-btn")?.addEventListener("click", () => {
       const caption = (document.getElementById("mc-caption-input")?.value || "").trim();
       const files = [...pendingMediaFiles];
+      const mode = pendingMediaMode;
+      const quality = pendingMediaQuality;
+      const isTrimmed = pendingTrimDuration > 0 && (pendingTrimStart > 0.2 || pendingTrimEnd < pendingTrimDuration - 0.2);
+      const startSec = (mode === "sticker" || isTrimmed) ? pendingTrimStart : null;
+      const endSec = (mode === "sticker" || isTrimmed) ? pendingTrimEnd : null;
+      const lockedRoomId = activeRoomId;
+
+      cleanupTrimPreview();
       pendingMediaFiles = [];
       document.getElementById("media-caption-modal")?.classList.add("hidden");
-      if (files.length) uploadAndSendMediaFiles(files, caption);
+
+      if (!files.length || !lockedRoomId) return;
+      if (mode === "sticker") {
+        createAndSendSticker(files[0], true, startSec, endSec, lockedRoomId);
+      } else {
+        uploadAndSendMediaFiles(files, caption, { quality, startSec, endSec, targetRoomId: lockedRoomId });
+      }
     });
   }
 
-  async function handleFileAttachment(e) {
+  function openMediaCaptionModal(files, mode = "media") {
     bindMediaCaptionModal();
+    cleanupTrimPreview();
+    pendingMediaFiles = files;
+    pendingMediaMode = mode;
+    pendingMediaQuality = "high";
+    pendingTrimStart = 0;
+    pendingTrimEnd = 0;
+    pendingTrimDuration = 0;
+
+    const grid = document.getElementById("mc-preview-grid");
+    const capWrap = document.getElementById("mc-caption-wrap");
+    const capInput = document.getElementById("mc-caption-input");
+    const titleEl = document.getElementById("mc-title");
+    const trimWrap = document.getElementById("mc-trim-wrap");
+    const trimVid = document.getElementById("mc-trim-video");
+    const startSlider = document.getElementById("mc-trim-start");
+    const endSlider = document.getElementById("mc-trim-end");
+    const qualityWrap = document.getElementById("mc-quality-wrap");
+    const qualityHint = document.getElementById("mc-quality-hint");
+    const sendBtn = document.getElementById("mc-send-btn");
+
+    if (capInput) capInput.value = "";
+    document.querySelectorAll("[data-mc-quality]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.mcQuality === "high");
+    });
+
+    const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name || "");
+    const isImageFile = (f) => f.type.startsWith("image/");
+    const singleVideo = files.length === 1 && isVideoFile(files[0]);
+    const hasPhotoOrVideo = files.some((f) => isImageFile(f) || isVideoFile(f));
+    const allImages = files.every(isImageFile);
+
+    if (mode === "sticker" && singleVideo) {
+      if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-scissors"></i> Trim &amp; Create Video Sticker`;
+      capWrap?.classList.add("hidden");
+      qualityWrap?.classList.add("hidden");
+      if (grid) grid.innerHTML = "";
+      trimWrap?.classList.remove("hidden");
+      if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> Create &amp; Send Video Sticker`;
+    } else {
+      capWrap?.classList.remove("hidden");
+      if (titleEl) {
+        if (allImages && files.length > 1) {
+          titleEl.innerHTML = `<i class="fa-solid fa-images"></i> Send Album (${files.length} items)`;
+        } else if (singleVideo) {
+          titleEl.innerHTML = `<i class="fa-solid fa-film"></i> Trim &amp; Send Video`;
+        } else {
+          titleEl.innerHTML = `<i class="fa-solid fa-paperclip"></i> Send Media (${files.length})`;
+        }
+      }
+      if (hasPhotoOrVideo) {
+        qualityWrap?.classList.remove("hidden");
+        if (qualityHint) {
+          qualityHint.textContent = files.length > 1
+            ? "Album Quality (applies to ALL items in this album)"
+            : "Upload Quality";
+        }
+        if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Send High Quality (Original)`;
+      } else {
+        qualityWrap?.classList.add("hidden");
+        if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Send Original File`;
+      }
+
+      if (singleVideo) {
+        if (grid) grid.innerHTML = "";
+        trimWrap?.classList.remove("hidden");
+      } else {
+        trimWrap?.classList.add("hidden");
+        if (grid) {
+          grid.innerHTML = files.slice(0, 8).map((f) => {
+            const u = URL.createObjectURL(f);
+            if (isImageFile(f)) return `<img src="${u}" alt="" />`;
+            if (isVideoFile(f)) return `<video src="${u}#t=0.001" muted playsinline webkit-playsinline></video>`;
+            const icon = f.type.startsWith("audio/") ? "fa-music" : "fa-file";
+            return `<div class="glass-card" style="padding:10px;text-align:center;font-size:0.74rem;"><i class="fa-solid ${icon}" style="font-size:1.3rem;color:var(--accent);display:block;margin-bottom:4px;"></i>${escapeHtml(f.name)}</div>`;
+          }).join("");
+        }
+      }
+    }
+
+    if (singleVideo && trimVid) {
+      pendingTrimObjectUrl = URL.createObjectURL(files[0]);
+      trimVid.src = pendingTrimObjectUrl;
+      trimVid.onloadedmetadata = () => {
+        const dur = Number.isFinite(trimVid.duration) && trimVid.duration > 0 ? trimVid.duration : 10;
+        pendingTrimDuration = dur;
+        pendingTrimStart = 0;
+        pendingTrimEnd = dur;
+        if (startSlider) { startSlider.min = "0"; startSlider.max = String(dur); startSlider.step = "0.1"; startSlider.value = "0"; }
+        if (endSlider) { endSlider.min = "0"; endSlider.max = String(dur); endSlider.step = "0.1"; endSlider.value = String(dur); }
+        updateTrimLabels();
+      };
+    }
+
+    document.getElementById("media-caption-modal")?.classList.remove("hidden");
+  }
+
+  async function handleFileAttachment(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
     if (!files.length || !activeRoomId) return;
     const me = window.LuminaFirebase.profile;
     if (!isUserAllowedInRoom(rooms[activeRoomId], me?.uid)) return;
-
-    pendingMediaFiles = files;
-    const grid = document.getElementById("mc-preview-grid");
-    const capInput = document.getElementById("mc-caption-input");
-    const titleEl = document.getElementById("mc-title");
-    if (capInput) capInput.value = "";
-    const allImages = files.every((f) => f.type.startsWith("image/"));
-    if (titleEl) {
-      titleEl.innerHTML = allImages && files.length > 1
-        ? `<i class="fa-solid fa-images"></i> Send Photo Album (${files.length})`
-        : `<i class="fa-solid fa-paperclip"></i> Send Original Quality (${files.length})`;
-    }
-    if (grid) {
-      grid.innerHTML = files.slice(0, 8).map((f) => {
-        const u = URL.createObjectURL(f);
-        if (f.type.startsWith("image/")) return `<img src="${u}" alt="" />`;
-        if (f.type.startsWith("video/")) return `<video src="${u}" muted playsinline></video>`;
-        const icon = f.type.startsWith("audio/") ? "fa-music" : "fa-file";
-        return `<div class="glass-card" style="padding:10px;text-align:center;font-size:0.74rem;"><i class="fa-solid ${icon}" style="font-size:1.3rem;color:var(--accent);display:block;margin-bottom:4px;"></i>${escapeHtml(f.name)}</div>`;
-      }).join("");
-    }
-    document.getElementById("media-caption-modal")?.classList.remove("hidden");
+    openMediaCaptionModal(files, "media");
   }
 
-  async function uploadAndSendMediaFiles(files, caption = "") {
-    const lockedRoomId = activeRoomId;
+  async function uploadAndSendMediaFiles(files, caption = "", options = {}) {
+    const lockedRoomId = options.targetRoomId || activeRoomId;
     if (!files.length || !lockedRoomId) return;
+    const quality = options.quality || "high";
+    const startSec = options.startSec ?? null;
+    const endSec = options.endSec ?? null;
     const progressEl = document.getElementById("chat-upload-progress");
     const labelEl = document.getElementById("chat-upload-label");
-    if (labelEl) labelEl.textContent = `Uploading ${files.length} original file(s)...`;
     progressEl?.classList.remove("hidden");
 
+    const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name || "");
+    const isImageFile = (f) => f.type.startsWith("image/");
+
     try {
-      const allImages = files.every((f) => f.type.startsWith("image/"));
+      const allImages = files.every(isImageFile);
       if (allImages && files.length > 1) {
-        const uploaded = await Promise.all(files.map(async (f) => ({
-          url: await uploadFileToR2(f, "chat_albums"),
-          name: f.name,
-          type: f.type
-        })));
+        const uploaded = [];
+        const pcts = new Array(files.length).fill(0);
+        const updateAlbumPct = () => {
+          const avg = Math.round(pcts.reduce((a, b) => a + b, 0) / files.length);
+          if (labelEl) labelEl.textContent = `Uploading Album (${files.length} photos • ${quality === "high" ? "High" : "Standard"})... ${avg}%`;
+        };
+        updateAlbumPct();
+        for (let i = 0; i < files.length; i++) {
+          const orig = files[i];
+          const toSend = quality === "standard" ? await compressPhotoToStandard(orig) : orig;
+          const url = await uploadFileToR2WithProgress(toSend, "chat_albums", { mode: "raw" }, (p) => {
+            pcts[i] = p;
+            updateAlbumPct();
+          });
+          uploaded.push({ url, name: orig.name, type: toSend.type || orig.type });
+        }
         sendMessage({
           _targetRoomId: lockedRoomId,
           album: uploaded,
@@ -2121,20 +2559,47 @@ window.LuminaChat = (() => {
         });
       } else {
         for (let i = 0; i < files.length; i++) {
-          const f = files[i];
-          if (labelEl) labelEl.textContent = `Uploading ${f.name} (${i + 1}/${files.length})...`;
-          const url = await uploadFileToR2(f, "chat_media");
+          const orig = files[i];
+          const isImg = isImageFile(orig);
+          const isVid = isVideoFile(orig);
+          const toSend = (isImg && quality === "standard") ? await compressPhotoToStandard(orig) : orig;
+          const vidMode = isVid ? (quality === "standard" ? "video_standard" : "video_high") : "raw";
+          const useTrim = isVid && files.length === 1;
+          if (labelEl) labelEl.textContent = `Uploading ${orig.name} (${i + 1}/${files.length})... 0%`;
+          const url = await uploadFileToR2WithProgress(
+            toSend,
+            "chat_media",
+            {
+              mode: vidMode,
+              startSec: useTrim ? startSec : null,
+              endSec: useTrim ? endSec : null
+            },
+            (pct) => {
+              if (labelEl) labelEl.textContent = `Uploading ${orig.name} (${i + 1}/${files.length})... ${pct}%`;
+            },
+            () => {
+              if (isVid && labelEl) labelEl.textContent = `Processing ${orig.name}... 95%`;
+            }
+          );
           sendMessage({
             _targetRoomId: lockedRoomId,
             attachmentUrl: url,
-            attachmentName: f.name,
-            attachmentType: f.type || "application/octet-stream",
+            attachmentName: orig.name,
+            attachmentType: isVid ? "video/mp4" : (toSend.type || orig.type || "application/octet-stream"),
             text: i === 0 ? caption : ""
           });
         }
       }
     } catch {
-      window.LuminaToast?.("Upload failed. Please try again.");
+      addFailedUploadBubble(lockedRoomId, {
+        kind: "media",
+        files,
+        caption,
+        quality,
+        startSec,
+        endSec,
+        previewName: files.length > 1 ? `Album (${files.length} files)` : (files[0]?.name || "Media")
+      });
     } finally {
       progressEl?.classList.add("hidden");
     }

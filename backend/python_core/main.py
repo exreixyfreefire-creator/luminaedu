@@ -147,14 +147,66 @@ async def ingest_endpoint(req: IngestRequest, background_tasks: BackgroundTasks)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[float], end_sec: Optional[float]) -> bool:
+    """Fast FFmpeg processor for iOS-compatible H.264/AAC video stickers & trimmed/standard videos."""
+    import subprocess
+    trim_args = []
+    if start_sec is not None and start_sec >= 0:
+        trim_args += ["-ss", f"{start_sec:.3f}"]
+    if end_sec is not None and end_sec > (start_sec or 0):
+        trim_args += ["-to", f"{end_sec:.3f}"]
+
+    if mode == "sticker":
+        cmd = [
+            "ffmpeg", "-y", *trim_args, "-i", str(src),
+            "-vf", "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+            "-movflags", "+faststart", str(out_path)
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+        return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
+
+    if mode == "video_high":
+        if trim_args:
+            cmd_copy = ["ffmpeg", "-y", *trim_args, "-i", str(src), "-c", "copy", "-movflags", "+faststart", str(out_path)]
+            res = subprocess.run(cmd_copy, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
+            if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
+                return True
+            cmd_hq = [
+                "ffmpeg", "-y", *trim_args, "-i", str(src),
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_path)
+            ]
+            res2 = subprocess.run(cmd_hq, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
+            return res2.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
+        return False
+
+    if mode == "video_standard":
+        cmd_std = [
+            "ffmpeg", "-y", *trim_args, "-i", str(src),
+            "-vf", "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out_path)
+        ]
+        res = subprocess.run(cmd_std, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
+        return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
+
+    return False
+
+
 @app.post("/api/v1/upload/media")
 async def upload_media(
     file: UploadFile = File(...),
     folder: str = Form("uploads"),
+    mode: str = Form("raw"),
+    start_sec: Optional[float] = Form(None),
+    end_sec: Optional[float] = Form(None),
 ):
-    """Uploads images, videos, WAV voice notes, or PDFs directly to Lumina Cloudflare R2 CDN."""
+    """Uploads images, videos, stickers, WAV voice notes, or PDFs directly to Lumina Cloudflare R2 CDN."""
     try:
-        safe_name = f"{int(time.time())}_{Path(file.filename or 'file.bin').name.replace(' ', '_')}"
+        orig_name = Path(file.filename or "file.bin").name.replace(" ", "_")
+        safe_name = f"{int(time.time())}_{orig_name}"
         base_tmp = None  # Use /tmp disk to avoid 64MB /dev/shm limit
         with tempfile.TemporaryDirectory(prefix="lumina_up_", dir=base_tmp) as tmpdir:
             dest = Path(tmpdir) / safe_name
@@ -164,11 +216,26 @@ async def upload_media(
                     if not chunk:
                         break
                     out_f.write(chunk)
-            key = f"{folder.strip('/')}/{safe_name}"
-            url = await asyncio.to_thread(
-                upload_to_r2, dest, key, file.content_type or "application/octet-stream"
-            )
-        return {"status": "ok", "url": url, "name": safe_name}
+
+            upload_path = dest
+            upload_name = safe_name
+            content_type = file.content_type or "application/octet-stream"
+
+            if mode in ("sticker", "video_high", "video_standard"):
+                mp4_name = f"{Path(safe_name).stem}.mp4"
+                mp4_path = Path(tmpdir) / f"proc_{mp4_name}"
+                try:
+                    ok = await asyncio.to_thread(_run_ffmpeg_media, dest, mp4_path, mode, start_sec, end_sec)
+                    if ok:
+                        upload_path = mp4_path
+                        upload_name = mp4_name
+                        content_type = "video/mp4"
+                except Exception as ff_exc:
+                    print(f"[media] FFmpeg skipped ({mode}): {ff_exc}")
+
+            key = f"{folder.strip('/')}/{upload_name}"
+            url = await asyncio.to_thread(upload_to_r2, upload_path, key, content_type)
+        return {"status": "ok", "url": url, "name": upload_name}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

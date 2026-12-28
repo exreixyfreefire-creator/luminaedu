@@ -1741,3 +1741,77 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 .live-notif-body { flex: 1; min-width: 0; }
 .live-notif-title { font-weight: 800; font-size: 0.9rem; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-notif-text { font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+
+/* v5.2 MEDIA TRIM, QUALITY SELECTOR & FAILED RETRY BUBBLE */
+.mc-quality-wrap { margin-top: 12px; }
+.mc-quality-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mc-q-btn {
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: rgba(255,255,255,0.06);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.2s ease;
+}
+.mc-q-btn.active {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.35);
+}
+.mc-trim-box {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid var(--glass-border);
+}
+.mc-trim-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+}
+.mc-trim-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 42px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.76rem;
+}
+.mc-trim-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.msg-failed-bubble {
+  border: 1px solid rgba(255, 59, 48, 0.55) !important;
+  opacity: 0.94;
+}
+.msg-retry-btn {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 59, 48, 0.65);
+  background: rgba(255, 59, 48, 0.18);
+  color: #ff453a;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.msg-retry-btn:active { transform: scale(0.96); }

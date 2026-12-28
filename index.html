@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.1" />
+  <link rel="stylesheet" href="./css/style.css?v=5.2" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -947,6 +947,7 @@
     <div class="ios-reaction-bar" id="msg-ctx-reactions"></div>
     <div class="ios-context-preview-bubble" id="msg-ctx-preview"></div>
     <div class="ios-action-menu">
+      <button type="button" class="ios-action-item hidden" id="msg-ctx-fav-sticker"><span>Add to Favorites</span><i class="fa-solid fa-star"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-forward"><span>Forward</span><i class="fa-solid fa-share"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-copy"><span>Copy</span><i class="fa-regular fa-copy"></i></button>
@@ -1165,18 +1166,55 @@
     </div>
   </div>
 
-  <!-- PRE-SEND MEDIA / ALBUM CAPTION MODAL -->
+  <!-- FAVORITE STICKER LONG-PRESS REMOVE OVERLAY -->
+  <div id="fav-sticker-ctx-overlay" class="ios-context-overlay hidden" style="z-index:185;">
+    <div class="ios-action-menu" style="min-width:230px;">
+      <button type="button" class="ios-action-item danger" id="fav-stk-remove-btn"><span>Remove from Favorites</span><i class="fa-solid fa-star-half-stroke"></i></button>
+      <button type="button" class="ios-action-item" id="fav-stk-cancel-btn"><span>Cancel</span><i class="fa-solid fa-xmark"></i></button>
+    </div>
+  </div>
+
+  <!-- PRE-SEND MEDIA / ALBUM / VIDEO TRIM / STICKER MODAL -->
   <div id="media-caption-modal" class="modal-backdrop hidden" style="z-index:130;">
-    <div class="glass-card modal-card" style="max-width:460px;">
+    <div class="glass-card modal-card" style="max-width:470px;max-height:88vh;overflow-y:auto;">
       <div class="modal-header">
         <h3 id="mc-title"><i class="fa-solid fa-photo-film"></i> Send Media</h3>
         <button class="icon-btn" id="close-media-caption-modal"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div id="mc-preview-grid" class="mc-preview-grid"></div>
-      <div class="input-group" style="margin-top:12px;margin-bottom:12px;">
+
+      <!-- Video / Video Sticker Trimmer -->
+      <div id="mc-trim-wrap" class="mc-trim-box hidden">
+        <video id="mc-trim-video" controls playsinline webkit-playsinline muted style="width:100%;max-height:220px;border-radius:12px;background:#000;display:block;margin-bottom:10px;"></video>
+        <div class="mc-trim-header">
+          <span><i class="fa-solid fa-scissors"></i> Trim Video</span>
+          <span id="mc-trim-time-label" style="font-weight:700;color:var(--accent);">0:00 — 0:00</span>
+        </div>
+        <div class="mc-trim-row">
+          <label>Start</label>
+          <input type="range" id="mc-trim-start" min="0" max="100" step="0.1" value="0" />
+          <span id="mc-trim-start-val">0:00</span>
+        </div>
+        <div class="mc-trim-row">
+          <label>End</label>
+          <input type="range" id="mc-trim-end" min="0" max="100" step="0.1" value="100" />
+          <span id="mc-trim-end-val">0:00</span>
+        </div>
+      </div>
+
+      <!-- Quality Selector (Standard vs High / Original — applies to whole Album too) -->
+      <div id="mc-quality-wrap" class="mc-quality-wrap hidden">
+        <div class="muted" style="font-size:0.76rem;margin-bottom:6px;font-weight:600;" id="mc-quality-hint">Upload Quality</div>
+        <div class="mc-quality-toggle">
+          <button type="button" class="mc-q-btn" data-mc-quality="standard"><i class="fa-solid fa-bolt"></i> Standard Quality</button>
+          <button type="button" class="mc-q-btn active" data-mc-quality="high"><i class="fa-solid fa-gem"></i> High Quality (Original)</button>
+        </div>
+      </div>
+
+      <div id="mc-caption-wrap" class="input-group" style="margin-top:12px;margin-bottom:12px;">
         <input type="text" id="mc-caption-input" placeholder="Add a caption..." autocomplete="off" />
       </div>
-      <button type="button" class="btn-primary full-width" id="mc-send-btn"><i class="fa-solid fa-paper-plane"></i> Send Original Quality</button>
+      <button type="button" class="btn-primary full-width" id="mc-send-btn"><i class="fa-solid fa-paper-plane"></i> Send</button>
     </div>
   </div>
 
@@ -1208,12 +1246,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.1"></script>
-  <script src="./js/syllabus-data.js?v=5.1"></script>
-  <script src="./js/pdf-viewer.js?v=5.1"></script>
-  <script src="./js/video-player.js?v=5.1"></script>
-  <script src="./js/chat-engine.js?v=5.1"></script>
-  <script src="./js/admin-panel.js?v=5.1"></script>
-  <script src="./js/app.js?v=5.1"></script>
+  <script src="./js/firebase-config.js?v=5.2"></script>
+  <script src="./js/syllabus-data.js?v=5.2"></script>
+  <script src="./js/pdf-viewer.js?v=5.2"></script>
+  <script src="./js/video-player.js?v=5.2"></script>
+  <script src="./js/chat-engine.js?v=5.2"></script>
+  <script src="./js/admin-panel.js?v=5.2"></script>
+  <script src="./js/app.js?v=5.2"></script>
 </body>
 </html>

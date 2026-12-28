@@ -7,7 +7,7 @@ RUN cmake -S cpp_pdf_engine -B cpp_pdf_engine/build && cmake --build cpp_pdf_eng
 RUN make -C c_watchdog
 
 FROM python:3.11-slim
-RUN apt-get update && apt-get install -y --no-install-recommends libssl3 curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends libssl3 curl ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/python_core/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
