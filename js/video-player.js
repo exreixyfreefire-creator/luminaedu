@@ -1,9 +1,11 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — PREMIUM RECORDING VIDEO PLAYER
-   - YouTube IFrame API with automatic VPN Error Popup:
-     "Switch to YouTube App to Continue Watching Discussion"
-   - Dismissible VPN Info Banner + "Watch Recording via YouTube" button
-   - MP4 / HLS (.m3u8), Speed 0.75x-2.0x, ±10s Skip, Resume & PiP
+   LUMINA EDU LK — BUILT-IN RECORDING VIDEO PLAYER
+   - Instant in-site YouTube iframe playback (no waiting on iframe_api!)
+   - Fixes Error 153 / embed blocks via referrerpolicy="strict-origin-when-cross-origin"
+     + conditional origin param + automatic youtube.com <-> youtube-nocookie.com fallback
+   - Removes false-positive 6s VPN timeout popup (only shows popup on real embed errors)
+   - Full YouTube URL parsing (watch?si=...&v=, m.youtube.com, live/, shorts/, youtu.be/)
+   - Google Drive video preview iframe + MP4 / HLS (.m3u8), Speed 0.75x-2.0x, Resume & PiP
    ============================================================ */
 
 window.LuminaVideoPlayer = (() => {
@@ -11,9 +13,14 @@ window.LuminaVideoPlayer = (() => {
   let hlsInstance = null;
   let ytPlayer = null;
   let ytApiLoaded = false;
-  let vpnCheckTimer = null;
+  let ytApiLoading = false;
+  let ytApiFailed = false;
+  let ytCallbacks = [];
   let currentId = "";
   let currentYtUrl = "";
+  let currentYtId = "";
+  let currentYtHostTried = "";
+  let activeOpenToken = 0;
 
   const modal = () => document.getElementById("video-player-modal");
   const stage = () => document.getElementById("video-stage");
@@ -34,7 +41,7 @@ window.LuminaVideoPlayer = (() => {
     document.getElementById("video-speed-select")?.addEventListener("change", (e) => {
       const rate = parseFloat(e.target.value);
       if (activeVideoEl) activeVideoEl.playbackRate = rate;
-      if (ytPlayer && ytPlayer.setPlaybackRate) {
+      if (ytPlayer && typeof ytPlayer.setPlaybackRate === "function") {
         try { ytPlayer.setPlaybackRate(rate); } catch {}
       }
     });
@@ -62,17 +69,38 @@ window.LuminaVideoPlayer = (() => {
   }
 
   function ensureYouTubeAPI(cb) {
-    if (window.YT && window.YT.Player) { cb(); return; }
+    if (window.YT && window.YT.Player) {
+      cb();
+      return;
+    }
+    if (ytApiFailed) return;
+    ytCallbacks.push(cb);
+    if (ytApiLoading) return;
+    ytApiLoading = true;
+
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       ytApiLoaded = true;
-      if (prev) prev();
-      cb();
+      ytApiLoading = false;
+      if (typeof prev === "function") {
+        try { prev(); } catch {}
+      }
+      const pending = ytCallbacks.splice(0, ytCallbacks.length);
+      pending.forEach((fn) => {
+        try { fn(); } catch {}
+      });
     };
+
     if (!ytApiLoaded && !document.getElementById("yt-iframe-api-script")) {
       const s = document.createElement("script");
       s.id = "yt-iframe-api-script";
       s.src = "https://www.youtube.com/iframe_api";
+      s.async = true;
+      s.onerror = () => {
+        ytApiLoading = false;
+        ytApiFailed = true;
+        ytCallbacks = [];
+      };
       document.head.appendChild(s);
     }
   }
@@ -84,65 +112,130 @@ window.LuminaVideoPlayer = (() => {
   }
 
   function extractYouTubeId(url) {
-    const m = String(url || "").match(/(?:youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    const raw = String(url || "").trim();
+    const m = raw.match(
+      /(?:youtu\.be\/|(?:m\.|www\.|music\.)?youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|live\/|shorts\/|watch\?(?:[^#&]*&)?v=))([A-Za-z0-9_-]{11})/i
+    );
     return m ? m[1] : null;
+  }
+
+  function extractDriveId(url) {
+    const raw = String(url || "").trim();
+    const m = raw.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([A-Za-z0-9_-]+)/i);
+    return m ? m[1] : null;
+  }
+
+  function buildYouTubeEmbedUrl(ytId, hostBase) {
+    const params = new URLSearchParams({
+      autoplay: "1",
+      rel: "0",
+      modestbranding: "1",
+      playsinline: "1",
+      enablejsapi: "1",
+      iv_load_policy: "3"
+    });
+    if (window.location && /^https?:\/\//i.test(window.location.origin || "")) {
+      params.set("origin", window.location.origin);
+    }
+    return `${hostBase}/embed/${encodeURIComponent(ytId)}?${params.toString()}`;
+  }
+
+  function mountYouTubeIframe(ytId, hostBase, token) {
+    if (token !== activeOpenToken || modal()?.classList.contains("hidden")) return;
+    if (ytPlayer && ytPlayer.destroy) {
+      try { ytPlayer.destroy(); } catch {}
+      ytPlayer = null;
+    }
+
+    currentYtHostTried = hostBase;
+    const iframeId = "yt-embed-iframe";
+    const embedSrc = buildYouTubeEmbedUrl(ytId, hostBase);
+    stage().innerHTML = `
+      <iframe
+        id="${iframeId}"
+        src="${embedSrc}"
+        title="Lumina Video Player"
+        referrerpolicy="strict-origin-when-cross-origin"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+        allowfullscreen
+        style="width:min(1080px,100%);height:min(600px,100%);aspect-ratio:16/9;border:0;border-radius:14px;background:#000;">
+      </iframe>`;
+
+    // Attach YT API softly for playback speed & genuine error fallback (video already plays immediately!)
+    ensureYouTubeAPI(() => {
+      if (token !== activeOpenToken || modal()?.classList.contains("hidden")) return;
+      const el = document.getElementById(iframeId);
+      if (!el) return;
+      try {
+        ytPlayer = new window.YT.Player(iframeId, {
+          events: {
+            onReady: (ev) => {
+              const selRate = parseFloat(document.getElementById("video-speed-select")?.value || "1");
+              if (selRate && selRate !== 1 && ev?.target?.setPlaybackRate) {
+                try { ev.target.setPlaybackRate(selRate); } catch {}
+              }
+            },
+            onError: (ev) => {
+              if (token !== activeOpenToken || modal()?.classList.contains("hidden")) return;
+              const code = Number(ev?.data || 0);
+              // Retry once with youtube-nocookie.com if www.youtube.com hits an embed/referrer restriction
+              if (
+                currentYtHostTried === "https://www.youtube.com" &&
+                (code === 101 || code === 150 || code === 153)
+              ) {
+                mountYouTubeIframe(ytId, "https://www.youtube-nocookie.com", token);
+                return;
+              }
+              showVpnErrorPopup();
+            }
+          }
+        });
+      } catch {}
+    });
   }
 
   function open(url, title = "Class Recording", subtitle = "") {
     if (!url) return;
     cleanup();
+    const token = ++activeOpenToken;
     currentId = `lumina_vid_${btoa(unescape(encodeURIComponent(url))).slice(0, 24)}`;
-    document.getElementById("video-title").textContent = title;
-    document.getElementById("video-subtitle").textContent = subtitle;
+    const titleEl = document.getElementById("video-title");
+    const subEl = document.getElementById("video-subtitle");
+    if (titleEl) titleEl.textContent = title || "Class Recording";
+    if (subEl) subEl.textContent = subtitle || "";
     modal().classList.remove("hidden");
     window.LuminaApp?.pushModalHistory?.("video");
 
     const ytId = extractYouTubeId(url);
     if (ytId) {
+      currentYtId = ytId;
       currentYtUrl = `https://www.youtube.com/watch?v=${ytId}`;
       controlsBar().classList.add("hidden");
       if (ytBtn()) ytBtn().href = currentYtUrl;
       if (ytPopupBtn()) ytPopupBtn().href = currentYtUrl;
       vpnBanner()?.classList.remove("hidden");
-      stage().innerHTML = `<div id="yt-player-host" style="width:min(1080px,100%);height:min(600px,100%);border-radius:14px;overflow:hidden;"></div>`;
-
-      let readyFired = false;
-      vpnCheckTimer = setTimeout(() => {
-        if (!readyFired && !modal().classList.contains("hidden")) {
-          showVpnErrorPopup();
-        }
-      }, 6000);
-
-      ensureYouTubeAPI(() => {
-        if (modal().classList.contains("hidden")) return;
-        try {
-          ytPlayer = new window.YT.Player("yt-player-host", {
-            videoId: ytId,
-            host: "https://www.youtube-nocookie.com",
-            playerVars: { autoplay: 1, rel: 0, modestbranding: 1, playsinline: 1 },
-            events: {
-              onReady: () => {
-                readyFired = true;
-                clearTimeout(vpnCheckTimer);
-              },
-              onError: () => {
-                clearTimeout(vpnCheckTimer);
-                showVpnErrorPopup();
-              }
-            }
-          });
-        } catch {
-          stage().innerHTML = `
-            <iframe
-              src="https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-              allowfullscreen>
-            </iframe>`;
-        }
-      });
+      mountYouTubeIframe(ytId, "https://www.youtube.com", token);
       return;
     }
 
+    const driveId = extractDriveId(url);
+    if (driveId) {
+      currentYtId = "";
+      currentYtUrl = "";
+      vpnBanner()?.classList.add("hidden");
+      controlsBar().classList.add("hidden");
+      stage().innerHTML = `
+        <iframe
+          src="https://drive.google.com/file/d/${encodeURIComponent(driveId)}/preview"
+          title="Lumina Video Player"
+          allow="autoplay; fullscreen"
+          allowfullscreen
+          style="width:min(1080px,100%);height:min(600px,100%);aspect-ratio:16/9;border:0;border-radius:14px;background:#000;">
+        </iframe>`;
+      return;
+    }
+
+    currentYtId = "";
     currentYtUrl = "";
     vpnBanner()?.classList.add("hidden");
     controlsBar().classList.remove("hidden");
@@ -198,7 +291,7 @@ window.LuminaVideoPlayer = (() => {
   }
 
   function cleanup() {
-    clearTimeout(vpnCheckTimer);
+    activeOpenToken += 1;
     vpnPopup()?.classList.add("hidden");
     if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch {} ytPlayer = null; }
     if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
@@ -212,5 +305,5 @@ window.LuminaVideoPlayer = (() => {
     modal().classList.add("hidden");
   }
 
-  return { init, open, close };
+  return { init, open, close, extractYouTubeId };
 })();

@@ -1980,12 +1980,14 @@ window.LuminaAdmin = (() => {
           ...Object.entries(recByKey).map(async ([key, newRecs]) => {
             const snap = await db.ref(`resources/${key}`).once("value");
             const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
-            const seenV = new Set(existing.map((x) => x && x.videoUrl));
             let changed = false;
             for (const rec of newRecs) {
-              if (!rec.videoUrl || !seenV.has(rec.videoUrl)) {
+              const matchIdx = existing.findIndex((x) => x && rec.videoUrl && x.videoUrl === rec.videoUrl);
+              if (matchIdx === -1) {
                 existing.push(rec);
-                if (rec.videoUrl) seenV.add(rec.videoUrl);
+                changed = true;
+              } else if (rec.pdfUrl && !existing[matchIdx].pdfUrl) {
+                existing[matchIdx].pdfUrl = rec.pdfUrl;
                 changed = true;
               }
             }
@@ -2012,10 +2014,13 @@ window.LuminaAdmin = (() => {
       }
 
       const sec = ((performance.now() - t0) / 1000).toFixed(2);
-      const summary = routed.map((r, i) => `  ${i + 1}. [${r.lessonId}] ${r.recording?.title || ""} ${r.tutes?.length ? `(+${r.tutes.length} PDF)` : ""}`).join("\n");
-      logEl.textContent = `Done in ${sec}s! Verified ${routed.length} recording(s) from ${data.blocks_count || 0} quote block(s):\n${summary}`;
+      const summary = routed.map((r, i) => `  ${i + 1}. [${r.lessonId}] ${r.recording?.title || ""} ${r.tutes?.length ? `(+${r.tutes.length} PDF)` : "(0 PDF)"}`).join("\n");
+      const pdfErrs = Array.isArray(data.pdf_errors) ? data.pdf_errors : [];
+      const errBlock = pdfErrs.length ? `\n\nPDF warnings (${pdfErrs.length}):\n` + pdfErrs.map((e) => `  • ${e}`).join("\n") : "";
+      const tutesStat = typeof data.tutes_uploaded_count === "number" ? ` | ${data.tutes_uploaded_count} PDF(s) uploaded to R2` : "";
+      logEl.textContent = `Done in ${sec}s! Verified ${routed.length} recording(s) from ${data.blocks_count || 0} quote block(s)${tutesStat}:\n${summary}${errBlock}`;
       document.getElementById("smart-quote-link-input").value = "";
-      window.LuminaToast?.(`Smart-routed ${data.blocks_count || 0} lesson block(s) cleanly!`);
+      window.LuminaToast?.(`Smart-routed ${data.blocks_count || 0} lesson block(s)${tutesStat}!`);
     } catch (err) {
       clearInterval(timer);
       if (logEl) logEl.textContent = `Error: ${err.message}`;

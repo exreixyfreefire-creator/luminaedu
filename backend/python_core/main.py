@@ -487,9 +487,15 @@ def _save_smart_quote_blocks_rtdb(req: SmartQuoteBlocksRequest, routed: list):
                 existing = r_ref.get() or []
                 if isinstance(existing, dict):
                     existing = list(existing.values())
-                seen_v = {x.get("videoUrl") for x in existing if isinstance(x, dict) and x.get("videoUrl")}
-                if not rec.get("videoUrl") or rec.get("videoUrl") not in seen_v:
+                match_idx = next(
+                    (i for i, x in enumerate(existing) if isinstance(x, dict) and rec.get("videoUrl") and x.get("videoUrl") == rec.get("videoUrl")),
+                    None,
+                )
+                if match_idx is None:
                     existing.append(rec)
+                    r_ref.set(existing)
+                elif rec.get("pdfUrl") and not existing[match_idx].get("pdfUrl"):
+                    existing[match_idx]["pdfUrl"] = rec["pdfUrl"]
                     r_ref.set(existing)
 
             if tutes:

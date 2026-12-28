@@ -18,6 +18,7 @@ import json
 import subprocess
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
@@ -26,7 +27,7 @@ from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
 from telethon import TelegramClient
 from telethon.sessions import StringSession
-from telethon.tl.types import MessageEntityTextUrl, DocumentAttributeFilename, InputMessagesFilterDocument
+from telethon.tl.types import MessageEntityTextUrl, MessageEntityUrl, DocumentAttributeFilename, InputMessagesFilterDocument
 from telethon.tl.functions.messages import ImportChatInviteRequest, CheckChatInviteRequest
 
 TELEGRAM_API_ID = int(os.getenv("TELEGRAM_API_ID", "0"))
@@ -165,12 +166,23 @@ def normalize_paper_section_label(raw_label: str, is_video: bool) -> str:
     return up or "PAPER PDF"
 
 
-def clean_filename(raw_name: str, fallback_title: str) -> str:
+def clean_filename(raw_name: str, fallback_title: str, unique_id: Optional[object] = None) -> str:
     name = raw_name or f"{fallback_title}.pdf"
     name = re.sub(r"@\w[\w\-]*", "", name)
     name = re.sub(r"©\s*[\w\-]+", "", name)
-    name = re.sub(r"[^\w\s\.\-\(\)]", "", name)
+    stem_raw = re.sub(r"\.pdf$", "", name, flags=re.IGNORECASE)
+    name = re.sub(r"[^\w\s\.\-\(\)]", "", stem_raw)
     name = re.sub(r"\s{2,}", " ", name).strip(" -_.")
+    # Prevent R2 cache key collisions when Sinhala combining marks or symbols get stripped
+    ascii_alnum = re.sub(r"[^A-Za-z0-9]", "", name)
+    if not name or len(ascii_alnum) < 4:
+        base = name or re.sub(r"[^\w\-]", "_", fallback_title).strip("_") or "Tute"
+        if unique_id is not None:
+            name = f"{base}_{unique_id}"
+        else:
+            name = base
+    elif unique_id is not None and any(ord(ch) > 127 for ch in stem_raw):
+        name = f"{name}_{unique_id}"
     if not name.lower().endswith(".pdf"):
         name += ".pdf"
     return f"Lumina_{name.replace(' ', '_')}"
@@ -227,6 +239,12 @@ def extract_embedded_links(message) -> List[Tuple[str, str]]:
             end = (ent.offset + ent.length) * 2
             label = utf16_bytes[start:end].decode("utf-16-le", errors="ignore").strip()
             results.append((label, ent.url))
+        elif isinstance(ent, MessageEntityUrl):
+            start = ent.offset * 2
+            end = (ent.offset + ent.length) * 2
+            url_txt = utf16_bytes[start:end].decode("utf-16-le", errors="ignore").strip()
+            if url_txt:
+                results.append((url_txt, url_txt))
     return results
 
 
@@ -236,7 +254,7 @@ async def fetch_album_documents(client: TelegramClient, peer, msg_id: int) -> Li
         return []
     docs = []
     if msg.grouped_id:
-        nearby = await client.get_messages(peer, min_id=msg_id - 6, max_id=msg_id + 8)
+        nearby = await client.get_messages(peer, min_id=max(0, msg_id - 12), max_id=msg_id + 12)
         group_msgs = [m for m in nearby if m and m.grouped_id == msg.grouped_id and m.document]
         group_msgs.sort(key=lambda m: m.id)
     else:
@@ -247,7 +265,7 @@ async def fetch_album_documents(client: TelegramClient, peer, msg_id: int) -> Li
         for attr in gm.document.attributes:
             if isinstance(attr, DocumentAttributeFilename):
                 fname = attr.file_name
-        docs.append((fname, gm))
+        docs.append((fname or f"Tute_{gm.id}.pdf", gm))
     return docs
 
 
@@ -264,14 +282,17 @@ def r2_object_exists(object_key: str) -> Optional[str]:
 
 
 async def _fast_download_telegram_file(client: TelegramClient, doc_msg, target_path: Path) -> Path:
-    """Streams Telegram document in max 512KB chunks with cryptg C-decryption."""
+    """Streams Telegram document in max 512KB chunks with size check and download_media fallback."""
+    expected_size = int(getattr(getattr(doc_msg, "document", None), "size", 0) or 0)
     if getattr(doc_msg, "media", None) is not None:
         try:
             with open(target_path, "wb") as f:
                 async for chunk in client.iter_download(doc_msg.media, request_size=524288):
                     f.write(chunk)
-            if target_path.exists() and target_path.stat().st_size > 0:
-                return target_path
+            if target_path.exists():
+                actual_size = target_path.stat().st_size
+                if actual_size > 0 and (expected_size <= 0 or actual_size >= expected_size):
+                    return target_path
         except Exception:
             pass
     downloaded = await client.download_media(doc_msg, file=str(target_path))
@@ -291,7 +312,7 @@ async def process_single_pdf(
     med: str,
 ) -> Tuple[str, str]:
     """TURBO: Instant R2 cache check -> 512KB chunk download -> C++ sanitize -> R2 upload."""
-    clean_name = clean_filename(fname, fallback_title)
+    clean_name = clean_filename(fname, fallback_title, unique_id=getattr(doc_msg, "id", None))
     uid = uuid.uuid4().hex[:8]
     raw_path = tmp / f"raw_{doc_msg.id}_{med}_{uid}.pdf"
     san_path = tmp / f"{doc_msg.id}_{uid}_{clean_name}"
@@ -960,7 +981,8 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
     Unified Mixed-Format Parser (UTF-16 exact offset order):
       1. Handles Quoted Title Blocks (Blockquote / DAY XX header -> VIDEO: WATCH NOW -> PDF/TUTE: ACCESS/PDF)
       2. Handles Hyperlinked Title Lines (entire Sinhala/English title is a YouTube link, optional PDF link right after)
-      3. Handles messages containing BOTH formats together, preserving exact top-to-bottom order!
+      3. Handles messages containing BOTH formats together, plain MessageEntityUrl links,
+         Unicode-styled labels (e.g. 𝐏𝐃𝐅 : 𝐀𝐂𝐂𝐄𝐒𝐒), and blockquote-wrapped PDF/VIDEO lines!
     """
     text = msg.message or ""
     utf16 = text.encode("utf-16-le")
@@ -973,33 +995,73 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
         s = s.rstrip("“”\"'✨🔥⬇️📥 \t\r\n").strip()
         return s
 
-    # Collect all URL entities sorted by UTF-16 offset
+    def _norm_label(s: str) -> str:
+        # Normalize bold/sans-serif Unicode mathematical letters (e.g. 𝐀𝐂𝐂𝐄𝐒𝐒 -> ACCESS)
+        return unicodedata.normalize("NFKC", s or "").upper().strip()
+
+    def _is_meta_action_line(s: str) -> bool:
+        norm = _norm_label(s)
+        if not norm:
+            return True
+        if re.match(r"^(VIDEO|PDF|TUTE|NOTES?|WATCH|ACCESS|DOWNLOAD|RECORDING|LINK)\s*[:.\-–—]", norm):
+            return True
+        return norm in {"WATCH NOW", "WATCH", "VIDEO", "PDF", "ACCESS", "TUTE", "TUTE PDF", "DOWNLOAD", "LINK", "CLICK HERE"}
+
+    # Collect all URL entities (both rich hyperlinks and plain URLs) sorted by UTF-16 offset
     url_entities = []
     for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
         if isinstance(ent, MessageEntityTextUrl) and getattr(ent, "url", None):
             s = ent.offset * 2
             e = (ent.offset + ent.length) * 2
             label = utf16[s:e].decode("utf-16-le", errors="ignore").strip()
+            clean_url = ent.url.strip().rstrip(").,;>")
             url_entities.append({
                 "offset": ent.offset,
                 "end": ent.offset + ent.length,
                 "label": label,
-                "url": ent.url.strip(),
+                "url": clean_url,
             })
+        elif isinstance(ent, MessageEntityUrl):
+            s = ent.offset * 2
+            e = (ent.offset + ent.length) * 2
+            raw_url = utf16[s:e].decode("utf-16-le", errors="ignore").strip().rstrip(").,;>")
+            if raw_url:
+                if raw_url.lower().startswith("t.me/"):
+                    raw_url = "https://" + raw_url
+                if raw_url.lower().startswith(("http://", "https://")):
+                    # Look at short context right before the plain URL for clues like "PDF :" or "VIDEO :"
+                    ctx_start = max(0, (ent.offset - 20) * 2)
+                    prefix_ctx = utf16[ctx_start:s].decode("utf-16-le", errors="ignore").strip()
+                    url_entities.append({
+                        "offset": ent.offset,
+                        "end": ent.offset + ent.length,
+                        "label": f"{prefix_ctx} {raw_url}".strip(),
+                        "url": raw_url,
+                    })
 
-    # 1. Detect Quote-Block headers (Blockquote entities)
+    # 1. Detect Quote-Block headers (Blockquote entities), ignoring standalone PDF:/VIDEO: meta blockquotes
     quote_headers = []
     for ent in sorted(list(msg.entities or []), key=lambda e: getattr(e, "offset", 0)):
         if "Blockquote" in type(ent).__name__:
             s = ent.offset * 2
             e = (ent.offset + ent.length) * 2
-            raw_title = _clean_t(utf16[s:e].decode("utf-16-le", errors="ignore"))
-            if raw_title and len(raw_title) >= 4:
+            raw_text_block = utf16[s:e].decode("utf-16-le", errors="ignore")
+            raw_title = _clean_t(raw_text_block)
+            if not raw_title or len(raw_title) < 4:
+                continue
+            # If the entire blockquote is ONLY a PDF:/VIDEO: action line, skip so it stays attached to the lesson above
+            lines_in_q = [_clean_t(ln) for ln in raw_text_block.splitlines() if _clean_t(ln)]
+            if lines_in_q and all(_is_meta_action_line(ln) for ln in lines_in_q):
+                continue
+            # If the blockquote wraps Title + VIDEO:/PDF: lines together, keep only the title line(s)
+            title_lines = [ln for ln in lines_in_q if not _is_meta_action_line(ln)]
+            clean_title = title_lines[0] if title_lines else raw_title
+            if clean_title and len(clean_title) >= 4:
                 quote_headers.append({
                     "kind": "quote",
                     "offset": ent.offset,
                     "end": ent.offset + ent.length,
-                    "title": raw_title,
+                    "title": clean_title,
                 })
 
     # 2. Detect Hyperlinked-Title video items (outside of quote headers, label is a real title, not "WATCH NOW"/"VIDEO")
@@ -1008,10 +1070,10 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
     for u in url_entities:
         u_low = u["url"].lower()
         lbl_clean = _clean_t(u["label"])
-        lbl_low = lbl_clean.lower()
+        lbl_low = unicodedata.normalize("NFKC", lbl_clean).lower()
         is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
         inside_quote = any(qh["offset"] <= u["offset"] < qh["end"] for qh in quote_headers)
-        if is_yt and not inside_quote and lbl_clean and lbl_low not in generic_btn_labels:
+        if is_yt and not inside_quote and lbl_clean and lbl_low not in generic_btn_labels and not _is_meta_action_line(lbl_clean):
             # Merge split hyperlink fragments pointing to the SAME video URL (e.g. title + "| 2025-12-18")
             if inline_items and inline_items[-1]["video_url"] == u["url"] and (u["offset"] - inline_items[-1]["end"]) <= 6:
                 inline_items[-1]["title"] = f"{inline_items[-1]['title']} {lbl_clean}".strip()
@@ -1037,9 +1099,8 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
         for line in text.splitlines(keepends=True):
             line_units = len(line.encode("utf-16-le")) // 2
             clean = _clean_t(line)
-            upper = clean.upper()
-            is_vid_pdf = upper.startswith("VIDEO") or upper.startswith("PDF") or upper.startswith("TUTE") or "WATCH NOW" in upper
-            if clean and not is_vid_pdf and (re.search(r"DAY\s*\d+", upper) or "|" in clean):
+            upper = _norm_label(clean)
+            if clean and not _is_meta_action_line(clean) and (re.search(r"DAY\s*\d+", upper) or "|" in clean):
                 anchors.append({"kind": "quote", "offset": cur_u16, "end": cur_u16 + line_units, "title": clean})
             cur_u16 += line_units
 
@@ -1053,17 +1114,33 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
         for bl in block_links:
             if bl["url"] == video_url:
                 continue
-            lbl_up = bl["label"].upper()
+            lbl_up = _norm_label(bl["label"])
             u_low = bl["url"].lower()
+            # Also check short text immediately preceding the link on the same line (handles "PDF :. Access" where only "Access" or "." is linked)
+            pre_start = max(a["offset"], bl["offset"] - 28) * 2
+            pre_ctx = _norm_label(utf16[pre_start:bl["offset"] * 2].decode("utf-16-le", errors="ignore"))
+            last_pre_line = pre_ctx.splitlines()[-1] if pre_ctx else ""
+
             is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
-            if is_yt or "WATCH" in lbl_up or "VIDEO" in lbl_up:
+            is_video_label = (
+                ("WATCH" in lbl_up or "VIDEO" in lbl_up)
+                and not any(k in lbl_up for k in ("PDF", "TUTE", "ACCESS", "NOTE"))
+            )
+            is_pdf_hint = (
+                any(k in lbl_up for k in ("ACCESS", "PDF", "TUTE", "NOTE", "DOWNLOAD", "SHEET", "BOOK"))
+                or any(k in last_pre_line for k in ("PDF", "TUTE", "NOTE", "ACCESS", "DOWNLOAD"))
+                or "t.me/" in u_low
+                or "drive.google.com/" in u_low
+                or u_low.split("?")[0].endswith(".pdf")
+            )
+            if is_yt or is_video_label:
                 if not video_url:
                     video_url = bl["url"]
-            elif "ACCESS" in lbl_up or "PDF" in lbl_up or "TUTE" in lbl_up or "t.me/" in u_low:
+            elif is_pdf_hint:
                 if not pdf_url:
                     pdf_url = bl["url"]
 
-        # Require a real video_url for lesson entries (prevents month/channel banner headers like "DU THEORY/REVISION - DECEMBER" from becoming fake recordings!)
+        # Require a real video_url for lesson entries (prevents month/channel banner headers from becoming fake recordings)
         if a["title"] and video_url:
             blocks.append({
                 "title": a["title"],
@@ -1119,9 +1196,11 @@ async def ingest_quote_blocks_smart(
     block_targets = [_match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id) for blk in blocks]
     unique_pdf_urls: Dict[str, str] = {}
     pdf_url_target_lessons: Dict[str, set] = {}
+    pdf_url_block_count: Dict[str, int] = {}
     for blk, targets in zip(blocks, block_targets):
         p_u = blk["pdf_url"]
         if p_u:
+            pdf_url_block_count[p_u] = pdf_url_block_count.get(p_u, 0) + 1
             if p_u not in unique_pdf_urls:
                 unique_pdf_urls[p_u] = targets[0]
                 pdf_url_target_lessons[p_u] = set()
@@ -1154,13 +1233,50 @@ async def ingest_quote_blocks_smart(
         return any(bad in low for bad in CROSS_SUBJECT_BLOCKLIST.get(teacher_id, []))
 
     pdf_cache: Dict[str, List[Dict]] = {}
+    pdf_from_topic_scan: Dict[str, bool] = {}
+    pdf_errors: List[str] = []
     pdf_sem = asyncio.Semaphore(6)
     all_teacher_rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
 
+    async def _resolve_sub_url_docs(su: str, max_topic_files: int = 30) -> Tuple[List[Tuple[str, object]], bool]:
+        found_sub: List[Tuple[str, object]] = []
+        used_topic = False
+        st = parse_topic_link(su)
+        if st:
+            sp_peer, sp_topic, sp_mid = st
+            found_sub.extend(await fetch_album_documents(client, sp_peer, sp_mid))
+            if not found_sub:
+                scanned = await scan_topic_or_group_pdfs(client, sp_peer, sp_topic, max_topic_files)
+                if scanned:
+                    found_sub.extend(scanned)
+                    used_topic = True
+            return found_sub, used_topic
+        sp = parse_telegram_link(su)
+        if sp:
+            sp_peer, sp_mid = sp
+            found_sub.extend(await fetch_album_documents(client, sp_peer, sp_mid))
+            if not found_sub:
+                scanned = await scan_topic_or_group_pdfs(client, sp_peer, sp_mid, max_topic_files)
+                if scanned:
+                    found_sub.extend(scanned)
+                    used_topic = True
+            return found_sub, used_topic
+        if TG_GROUP_RE.search(su):
+            try:
+                ent = await resolve_group_entity(client, su)
+                if ent:
+                    scanned = await scan_topic_or_group_pdfs(client, ent, None, max_topic_files)
+                    if scanned:
+                        found_sub.extend(scanned)
+                        used_topic = True
+            except Exception:
+                pass
+        return found_sub, used_topic
+
     async def _fetch_exact_block_pdfs(p_url: str, primary_lesson: str):
         """
-        TURBO: Fetches ONLY matching PDFs referenced by this block's PDF:ACCESS link.
-        Pre-filters unrelated lessons BEFORE downloading a single byte from Telegram!
+        Fetches PDFs referenced by this block's PDF:ACCESS link, sanitizes via C++,
+        and uploads every matching PDF to Cloudflare R2.
         """
         async with pdf_sem:
             try:
@@ -1172,9 +1288,11 @@ async def ingest_quote_blocks_smart(
                         "url": p_url,
                         "date": today_str,
                     }]
+                    pdf_from_topic_scan[p_url] = False
                     return
 
                 docs_found: List[Tuple[str, object]] = []
+                used_topic_scan = False
                 t_parsed = parse_topic_link(p_url)
                 if t_parsed:
                     p_peer, p_topic, p_mid = t_parsed
@@ -1182,14 +1300,17 @@ async def ingest_quote_blocks_smart(
                     if not docs_found:
                         m_obj = await client.get_messages(p_peer, ids=p_mid)
                         sub_urls = extract_all_sub_tme_urls(m_obj)
-                        sub_tasks = [fetch_album_documents(client, sp[0], sp[1]) for su in sub_urls for sp in [parse_telegram_link(su)] if sp]
-                        if sub_tasks:
-                            for res_list in await asyncio.gather(*sub_tasks, return_exceptions=True):
-                                if isinstance(res_list, list):
-                                    docs_found.extend(res_list)
+                        if sub_urls:
+                            sub_results = await asyncio.gather(*(_resolve_sub_url_docs(su, 30) for su in sub_urls), return_exceptions=True)
+                            for res in sub_results:
+                                if isinstance(res, tuple):
+                                    docs_found.extend(res[0])
+                                    used_topic_scan = used_topic_scan or res[1]
                     if not docs_found:
-                        # Only scans if p_peer is genuinely a Forum supergroup
-                        docs_found.extend(await scan_topic_or_group_pdfs(client, p_peer, p_topic, 25))
+                        scanned = await scan_topic_or_group_pdfs(client, p_peer, p_topic, 40)
+                        if scanned:
+                            docs_found.extend(scanned)
+                            used_topic_scan = True
                 else:
                     m_parsed = parse_telegram_link(p_url)
                     if m_parsed:
@@ -1198,21 +1319,28 @@ async def ingest_quote_blocks_smart(
                         if not docs_found:
                             m_obj = await client.get_messages(p_peer, ids=p_mid)
                             sub_urls = extract_all_sub_tme_urls(m_obj)
-                            sub_tasks = []
-                            for su in sub_urls:
-                                st = parse_topic_link(su)
-                                if st:
-                                    sub_tasks.append(fetch_album_documents(client, st[0], st[2]))
-                                else:
-                                    sp = parse_telegram_link(su)
-                                    if sp:
-                                        sub_tasks.append(fetch_album_documents(client, sp[0], sp[1]))
-                            if sub_tasks:
-                                for res_list in await asyncio.gather(*sub_tasks, return_exceptions=True):
-                                    if isinstance(res_list, list):
-                                        docs_found.extend(res_list)
+                            if sub_urls:
+                                sub_results = await asyncio.gather(*(_resolve_sub_url_docs(su, 30) for su in sub_urls), return_exceptions=True)
+                                for res in sub_results:
+                                    if isinstance(res, tuple):
+                                        docs_found.extend(res[0])
+                                        used_topic_scan = used_topic_scan or res[1]
+                        if not docs_found:
+                            # If no PDF on the message itself, it may be a Forum Topic root ID -> scan topic!
+                            scanned = await scan_topic_or_group_pdfs(client, p_peer, p_mid, 40)
+                            if scanned:
+                                docs_found.extend(scanned)
+                                used_topic_scan = True
+                    else:
+                        # Group / channel / invite link fallback
+                        ent = await resolve_group_entity(client, p_url)
+                        if ent:
+                            scanned = await scan_topic_or_group_pdfs(client, ent, None, 40)
+                            if scanned:
+                                docs_found.extend(scanned)
+                                used_topic_scan = True
 
-                # Deduplicate, block cross-subject PDFs, AND pre-filter by target lessons BEFORE downloading!
+                # Deduplicate & drop clearly wrong-subject files
                 allowed_lessons = pdf_url_target_lessons.get(p_url, {primary_lesson})
                 seen_mid = set()
                 pre_docs = []
@@ -1225,28 +1353,38 @@ async def ingest_quote_blocks_smart(
                         continue
                     pre_docs.append((fn, disp, m_doc))
 
-                clean_docs = []
-                for fn, disp, m_doc in pre_docs:
-                    has_explicit_kw = any(
-                        any(kw.lower() in disp.lower() for kw in kws)
-                        for _, kws in all_teacher_rules
-                    )
-                    if has_explicit_kw:
-                        matched_by_name = set(_match_lessons_for_title(disp, teacher_id, fallback_lesson_id=""))
-                        if not (matched_by_name & allowed_lessons):
-                            continue  # Skip downloading PDFs that belong to other units!
-                    elif len(pre_docs) > 3:
-                        continue  # Skip generic/untagged dump PDFs before downloading!
-                    clean_docs.append((fn, disp, m_doc))
-
-                if not clean_docs:
+                if not pre_docs:
                     pdf_cache[p_url] = []
+                    pdf_from_topic_scan[p_url] = used_topic_scan
+                    pdf_errors.append(f"No PDF found at {p_url}")
                     return
+
+                # Only pre-filter by syllabus keywords for broad topic/group scans (or shared multi-lesson links).
+                # For an explicit PDF: ACCESS message/album belonging to a block, ALWAYS download & upload every PDF!
+                is_shared_dump = used_topic_scan or (pdf_url_block_count.get(p_url, 1) > 1 and len(pre_docs) > 6)
+                if is_shared_dump:
+                    filtered_docs = []
+                    for fn, disp, m_doc in pre_docs:
+                        has_explicit_kw = any(
+                            any(kw.lower() in disp.lower() for kw in kws)
+                            for _, kws in all_teacher_rules
+                        )
+                        if has_explicit_kw:
+                            matched_by_name = set(_match_lessons_for_title(disp, teacher_id, fallback_lesson_id=""))
+                            if not (matched_by_name & allowed_lessons):
+                                continue
+                        elif len(pre_docs) > 10:
+                            continue
+                        filtered_docs.append((fn, disp, m_doc))
+                    clean_docs = filtered_docs if filtered_docs else pre_docs
+                else:
+                    clean_docs = pre_docs
 
                 up_sem = asyncio.Semaphore(8)
                 prefix = f"{year}/{category}/{teacher_id}/{primary_lesson}/whole_tutes"
                 with tempfile.TemporaryDirectory(prefix="lumina_sq_") as tmpdir:
                     tmp = Path(tmpdir)
+
                     async def _up_one(i: int, fn: str, disp: str, dm):
                         _, cdn_url = await process_single_pdf(
                             client=client,
@@ -1260,50 +1398,79 @@ async def ingest_quote_blocks_smart(
                         )
                         return {"id": f"tute_{dm.id}_{i}", "name": disp, "url": cdn_url, "date": today_str}
 
-                    pdf_cache[p_url] = list(await asyncio.gather(*(_up_one(i, fn, d, m) for i, (fn, d, m) in enumerate(clean_docs))))
+                    results_up = await asyncio.gather(
+                        *(_up_one(i, fn, d, m) for i, (fn, d, m) in enumerate(clean_docs)),
+                        return_exceptions=True,
+                    )
+                    uploaded_list = []
+                    for (fn, disp, _), res_item in zip(clean_docs, results_up):
+                        if isinstance(res_item, dict):
+                            uploaded_list.append(res_item)
+                        else:
+                            pdf_errors.append(f"Upload failed for {disp}: {res_item}")
+                    pdf_cache[p_url] = uploaded_list
+                    pdf_from_topic_scan[p_url] = used_topic_scan
             except Exception as exc:
                 print(f"[SmartQuoteRouter] PDF skip ({p_url}): {exc}")
+                pdf_errors.append(f"{p_url}: {exc}")
                 pdf_cache[p_url] = []
+                pdf_from_topic_scan[p_url] = False
 
     if progress_cb:
-        progress_cb(f"Found {len(blocks)} lesson block(s) & {len(unique_pdf_urls)} PDF link(s). Uploading to R2...")
+        progress_cb(f"Found {len(blocks)} lesson block(s) & {len(unique_pdf_urls)} PDF link(s). Downloading & uploading to R2...")
     done_pdfs = 0
     total_pdfs = len(unique_pdf_urls)
+
     async def _tracked_fetch(u: str, l_id: str):
         nonlocal done_pdfs
         await _fetch_exact_block_pdfs(u, l_id)
         done_pdfs += 1
         if progress_cb:
-            progress_cb(f"Processed PDF links: {done_pdfs}/{total_pdfs} ({len(blocks)} lesson blocks)...")
+            progress_cb(f"Uploaded PDF links: {done_pdfs}/{total_pdfs} ({len(blocks)} lesson blocks)...")
+
     if unique_pdf_urls:
         await asyncio.gather(*(_tracked_fetch(u, l_id) for u, l_id in unique_pdf_urls.items()))
 
     routed_items: List[Dict] = []
+    seen_uploaded_urls = set()
     for idx, (blk, target_lessons) in enumerate(zip(blocks, block_targets)):
         item_date = _extract_date_from_title(blk["title"], today_str)
-        raw_block_tutes = pdf_cache.get(blk["pdf_url"], []) if blk["pdf_url"] else []
+        p_u = blk["pdf_url"]
+        raw_block_tutes = pdf_cache.get(p_u, []) if p_u else []
+        is_shared_dump = bool(p_u) and (pdf_from_topic_scan.get(p_u, False) or (pdf_url_block_count.get(p_u, 1) > 1 and len(raw_block_tutes) > 6))
 
         for l_id in target_lessons:
-            lesson_matched_tutes: List[Dict] = []
-            for t in raw_block_tutes:
-                t_name = t.get("name", "")
-                if _is_blocked_subject(t_name):
-                    continue
-                has_explicit_kw = any(
-                    any(kw.lower() in t_name.lower() for kw in kws)
-                    for _, kws in SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
-                )
-                matched_by_name = _match_lessons_for_title(t_name, teacher_id, fallback_lesson_id="")
-                if (has_explicit_kw and l_id in matched_by_name) or (not has_explicit_kw and len(raw_block_tutes) <= 3):
-                    lesson_matched_tutes.append(t)
+            if not is_shared_dump:
+                # Explicit PDF: ACCESS link attached to this block -> keep ALL its uploaded tutes!
+                lesson_matched_tutes = [t for t in raw_block_tutes if not _is_blocked_subject(t.get("name", ""))]
+            else:
+                lesson_matched_tutes = []
+                for t in raw_block_tutes:
+                    t_name = t.get("name", "")
+                    if _is_blocked_subject(t_name):
+                        continue
+                    has_explicit_kw = any(
+                        any(kw.lower() in t_name.lower() for kw in kws)
+                        for _, kws in all_teacher_rules
+                    )
+                    matched_by_name = _match_lessons_for_title(t_name, teacher_id, fallback_lesson_id="")
+                    if (has_explicit_kw and l_id in matched_by_name) or not has_explicit_kw:
+                        lesson_matched_tutes.append(t)
+                if not lesson_matched_tutes and raw_block_tutes:
+                    lesson_matched_tutes = [t for t in raw_block_tutes if not _is_blocked_subject(t.get("name", ""))]
 
+            for t in lesson_matched_tutes:
+                if t.get("url"):
+                    seen_uploaded_urls.add(t["url"])
+
+            primary_pdf_url = lesson_matched_tutes[0]["url"] if lesson_matched_tutes else ""
             routed_items.append({
                 "lessonId": l_id,
                 "recording": {
                     "id": f"sq_{base_ts + idx}_{idx}_{l_id}",
                     "title": blk["title"],
                     "videoUrl": blk["video_url"],
-                    "pdfUrl": "",
+                    "pdfUrl": primary_pdf_url,
                     "date": item_date,
                     "createdAt": base_ts + (idx * 1000),
                 },
@@ -1312,6 +1479,9 @@ async def ingest_quote_blocks_smart(
 
     return {
         "blocks_count": len(blocks),
+        "pdf_links_count": total_pdfs,
+        "tutes_uploaded_count": len(seen_uploaded_urls),
+        "pdf_errors": pdf_errors,
         "routed": routed_items,
         "elapsed_sec": round(time.perf_counter() - t0, 2),
     }

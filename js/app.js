@@ -16,6 +16,15 @@ window.LuminaToast = (message) => {
   setTimeout(() => el.remove(), 3400);
 };
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 window.LuminaConfirmReplaceMedia = () => {
   return new Promise((resolve) => {
     const modal = document.getElementById("save-confirm-modal");
@@ -791,7 +800,10 @@ window.LuminaApp = (() => {
 
     const extractYouTubeId = (url) => {
       if (!url) return null;
-      const m = String(url).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|live\/|shorts\/|v\/))([a-zA-Z0-9_-]{11})/);
+      if (window.LuminaVideoPlayer?.extractYouTubeId) {
+        return window.LuminaVideoPlayer.extractYouTubeId(url);
+      }
+      const m = String(url).match(/(?:youtu\.be\/|(?:m\.|www\.|music\.)?youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|live\/|shorts\/|watch\?(?:[^#&]*&)?v=))([A-Za-z0-9_-]{11})/i);
       return m ? m[1] : null;
     };
 
@@ -997,24 +1009,27 @@ window.LuminaApp = (() => {
           const tuteBtnLabel = tutesForCard.length > 1
             ? `View / Download Tutes (${tutesForCard.length})`
             : "View / Download Tute";
+          const safeTitle = escapeHtml(item.title || "");
+          const safeVideoUrl = escapeHtml(item.videoUrl || "");
+          const safeDate = escapeHtml(item.date || "");
 
           return `
             <div class="paper-card rec-card-layout">
               ${thumbUrl ? `
-                <div class="yt-thumb-preview" data-open-video="${item.videoUrl}" data-res-title="${item.title}" title="Watch ${item.title}">
-                  <img src="${thumbUrl}" alt="${item.title}" loading="lazy" />
+                <div class="yt-thumb-preview" data-open-video="${safeVideoUrl}" data-res-title="${safeTitle}" title="Watch ${safeTitle}">
+                  <img src="${thumbUrl}" alt="${safeTitle}" loading="lazy" />
                   <div class="yt-thumb-play"><i class="fa-solid fa-play"></i></div>
                 </div>
               ` : ""}
               <div class="rec-card-body">
                 <div class="paper-card-header" style="margin-bottom:8px;">
                   <div>
-                    <h3>${item.title}</h3>
-                    <span class="muted">${item.date || ""}</span>
+                    <h3>${safeTitle}</h3>
+                    <span class="muted">${safeDate}</span>
                   </div>
                 </div>
                 <div class="medium-btn-group">
-                  ${item.videoUrl ? `<button class="resource-btn video" data-open-video="${item.videoUrl}" data-res-title="${item.title}"><i class="fa-solid fa-play"></i> Watch Recording</button>` : ""}
+                  ${item.videoUrl ? `<button class="resource-btn video" data-open-video="${safeVideoUrl}" data-res-title="${safeTitle}"><i class="fa-solid fa-play"></i> Watch Recording</button>` : ""}
                   ${tutesForCard.length ? `<button class="resource-btn" data-open-tutes-idx="${idx}"><i class="fa-solid fa-file-pdf"></i> ${tuteBtnLabel}</button>` : ""}
                 </div>
               </div>
