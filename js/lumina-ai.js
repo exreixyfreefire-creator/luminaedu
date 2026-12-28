@@ -1037,7 +1037,17 @@
   }
 
   function renderMarkdown(raw) {
-    let html = esc(raw || "");
+    let cleaned = String(raw || "");
+    // Safety net: convert any raw <button ...wa.me/94762901453...>...</button> into a clean real clickable WhatsApp link button
+    cleaned = cleaned.replace(
+      /<button[^>]*wa\.me\/94762901453[^>]*>[\s\S]*?<\/button>/gi,
+      "%%LUMINA_WA_JANUZZ_BTN%%"
+    );
+    let html = esc(cleaned);
+    html = html.replace(
+      /%%LUMINA_WA_JANUZZ_BTN%%/g,
+      `<div style="margin-top:10px;"><a href="https://wa.me/94762901453" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,#22c55e,#16a34a);color:#fff;font-weight:700;font-size:13.5px;text-decoration:none;box-shadow:0 6px 18px rgba(34,197,94,0.35);">💬 Chat with Januzz on WhatsApp (076 290 1453)</a></div>`
+    );
     html = html.replace(/```(\w*)\n([\s\S]*?)```/g, "<pre><code>$2</code></pre>");
     html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
