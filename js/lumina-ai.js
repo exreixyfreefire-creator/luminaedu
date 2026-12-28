@@ -1296,10 +1296,12 @@
           return true;
         }
       }
-      const auth = document.getElementById("auth-screen");
-      if (auth && !auth.classList.contains("hidden")) {
-        const cs = window.getComputedStyle(auth);
-        if (cs.display !== "none" && cs.visibility !== "hidden") return true;
+      for (const id of ["auth-overlay", "auth-screen"]) {
+        const auth = document.getElementById(id);
+        if (auth && !auth.classList.contains("hidden")) {
+          const cs = window.getComputedStyle(auth);
+          if (cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0.05) return true;
+        }
       }
       return false;
     }

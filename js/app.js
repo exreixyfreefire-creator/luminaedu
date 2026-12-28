@@ -535,7 +535,7 @@ window.LuminaApp = (() => {
     const pop = document.createElement("div");
     pop.id = "lumina-switch-popup";
     pop.className = "switch-success-popup";
-    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Successfully logged in to "${escapeHtml(label)}"</span>`;
+    pop.innerHTML = `<i class="fa-solid fa-circle-check"></i> <span>Successfully switched "${escapeHtml(label)}"</span>`;
     document.body.appendChild(pop);
     setTimeout(() => {
       pop.classList.add("fade-out");
@@ -1778,7 +1778,7 @@ window.LuminaApp = (() => {
     document.getElementById("signout-btn")?.addEventListener("click", () => {
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
         if (window.LuminaFirebase.user) window.LuminaFirebase.setPresence(window.LuminaFirebase.user.uid, false);
-        window.LuminaFirebase.auth.signOut();
+        (localStorage.removeItem("lumina_active_switch_uid"), window.LuminaFirebase.auth.signOut());
       } else {
         window.LuminaToast?.("Signed out (Local Demo Mode).");
       }

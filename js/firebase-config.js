@@ -161,7 +161,39 @@ window.LuminaFirebase = (() => {
           isAdmin: isSuperAdmin(user.email)
         };
       }
-      currentProfile = profile;
+      saveAccountToSwitcher(profile, "google");
+      let activeProfile = profile;
+      try {
+        const switchedUid = localStorage.getItem("lumina_active_switch_uid");
+        if (switchedUid && switchedUid !== profile.uid) {
+          const savedList = JSON.parse(localStorage.getItem("lumina_saved_accounts") || "[]");
+          const matched = savedList.find((a) => a && a.uid === switchedUid);
+          if (matched) {
+            let merged = {
+              uid: matched.uid,
+              name: matched.name || "Lumina User",
+              username: matched.username || "",
+              email: matched.email || "",
+              dp: matched.dp || "./assets/lumina-logo.png",
+              cover: matched.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+              bio: matched.bio || "Lumina Edu LK Student",
+              isAdmin: isSuperAdmin(matched.email)
+            };
+            if (db) {
+              try {
+                const sSnap = await Promise.race([
+                  db.ref(`users/${switchedUid}`).once("value"),
+                  new Promise((resolve) => setTimeout(() => resolve(null), 2200))
+                ]);
+                const sRemote = sSnap && sSnap.val ? sSnap.val() : null;
+                if (sRemote) merged = { ...merged, ...sRemote, uid: switchedUid, isAdmin: isSuperAdmin(sRemote.email || matched.email) };
+              } catch (_) {}
+            }
+            activeProfile = merged;
+          }
+        }
+      } catch (_) {}
+      currentProfile = activeProfile;
       saveAccountToSwitcher(currentProfile, "google");
       setupRealtimePresence(user.uid);
       ensureDefaultChannelMembership(user.uid).catch(() => {});
@@ -352,32 +384,50 @@ window.LuminaFirebase = (() => {
 
   let _googlePopupBusy = false;
   async function switchToAccount(acc) {
-    if (!isLive || !auth || !acc || _googlePopupBusy) return;
+    if (!acc || _googlePopupBusy) return;
     if (currentProfile && currentProfile.uid === acc.uid) return;
     _googlePopupBusy = true;
-    if (currentProfile) saveAccountToSwitcher(currentProfile, "google");
-    if (currentUser) setPresence(currentUser.uid, false);
-    sessionStorage.setItem("lumina_pending_switch", "1");
-    sessionStorage.setItem("lumina_just_logged_in", "1");
-    setAuthFlowMode("login");
-
-    const provider = new firebase.auth.GoogleAuthProvider();
-    const params = { prompt: "select_account" };
-    if (acc.email) params.login_hint = acc.email;
-    provider.setCustomParameters(params);
     try {
-      await auth.signInWithPopup(provider);
-    } catch (err) {
-      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-        await auth.signInWithRedirect(provider);
-      } else {
-        sessionStorage.removeItem("lumina_pending_switch");
-        sessionStorage.removeItem("lumina_just_logged_in");
-        setAuthFlowMode("");
-        if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
-          window.LuminaToast?.(err.message || "Could not switch Google account.");
-        }
+      if (currentProfile) {
+        saveAccountToSwitcher(currentProfile, "google");
+        setPresence(currentProfile.uid, false);
       }
+      let nextProfile = {
+        uid: acc.uid,
+        name: acc.name || "Lumina User",
+        username: acc.username || "",
+        email: acc.email || "",
+        dp: acc.dp || "./assets/lumina-logo.png",
+        cover: acc.cover || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
+        bio: acc.bio || "Lumina Edu LK Student",
+        batchYear: acc.batchYear || "",
+        phone: acc.phone || "",
+        hidePhone: !!acc.hidePhone,
+        isAdmin: isSuperAdmin(acc.email)
+      };
+      if (isLive && db && acc.uid) {
+        try {
+          const snap = await Promise.race([
+            db.ref(`users/${acc.uid}`).once("value"),
+            new Promise((resolve) => setTimeout(() => resolve(null), 2200))
+          ]);
+          const remote = snap && snap.val ? snap.val() : null;
+          if (remote) {
+            nextProfile = {
+              ...nextProfile,
+              ...remote,
+              uid: acc.uid,
+              isAdmin: isSuperAdmin(remote.email || acc.email)
+            };
+          }
+        } catch (_) {}
+      }
+      currentProfile = nextProfile;
+      try { localStorage.setItem("lumina_active_switch_uid", nextProfile.uid); } catch (_) {}
+      saveAccountToSwitcher(currentProfile, "google");
+      setupRealtimePresence(currentProfile.uid);
+      ensureDefaultChannelMembership(currentProfile.uid).catch(() => {});
+      window.LuminaApp?.onAccountSwitched?.(currentProfile);
     } finally {
       _googlePopupBusy = false;
     }
