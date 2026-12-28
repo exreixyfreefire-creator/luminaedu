@@ -63,7 +63,16 @@ window.LuminaFirebase = (() => {
     try { messaging = firebase.messaging(); } catch {}
 
     auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
-    auth.getRedirectResult().catch(() => {});
+    auth.getRedirectResult().catch((err) => {
+      if (err && err.code && err.code !== "auth/popup-closed-by-user") {
+        const errBox = document.getElementById("auth-error");
+        if (errBox) {
+          errBox.textContent = err.message || "Google sign-in failed. Please try again.";
+          errBox.classList.remove("hidden");
+        }
+        window.LuminaToast?.(err.message || "Google sign-in failed.");
+      }
+    });
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && auth && auth.currentUser) {
@@ -227,6 +236,7 @@ window.LuminaFirebase = (() => {
         if (pendingSignupData.name) updates.name = pendingSignupData.name;
         if (pendingSignupData.username) updates.username = pendingSignupData.username;
         if (pendingSignupData.phone) updates.phone = pendingSignupData.phone;
+        if (typeof pendingSignupData.hidePhone === "boolean") updates.hidePhone = pendingSignupData.hidePhone;
         if (pendingSignupData.batchYear) updates.batchYear = pendingSignupData.batchYear;
         pendingSignupData = null;
       }
@@ -248,6 +258,7 @@ window.LuminaFirebase = (() => {
       name: fallbackName,
       username: cleanUsername,
       phone: p.phone || "",
+      hidePhone: !!p.hidePhone,
       batchYear: p.batchYear || "",
       email: user.email || "",
       dp: user.photoURL || "./assets/lumina-logo.png",
@@ -444,10 +455,14 @@ window.LuminaFirebase = (() => {
     return true;
   }
 
+  function setProfile(p) { currentProfile = p; }
+
   return {
     init,
     onReady,
     enablePushNotifications,
+    requestPushToken: enablePushNotifications,
+    setProfile,
     setPendingSignupData,
     setAuthFlowMode,
     setPresence,

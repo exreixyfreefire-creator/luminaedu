@@ -1195,21 +1195,11 @@ window.LuminaAdmin = (() => {
     });
   }
 
-  async function renderLoggedInUsers() {
+  let _usersAnalyticsBound = false;
+  function paintLoggedInUsers(users) {
     const listEl = document.getElementById("admin-users-list");
     const countEl = document.getElementById("admin-users-count");
     if (!listEl) return;
-
-    let users = [];
-    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      try {
-        const snap = await window.LuminaFirebase.db.ref("users").once("value");
-        const val = snap.val() || {};
-        users = Object.entries(val).map(([uid, u]) => ({ ...u, uid }));
-      } catch {}
-    } else {
-      users = Object.values(window.LuminaChat?.getUsersDirectory?.() || {});
-    }
 
     users.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
     if (countEl) countEl.textContent = String(users.length);
@@ -1221,19 +1211,48 @@ window.LuminaAdmin = (() => {
 
     listEl.innerHTML = users.map((u) => {
       const seenStr = u.lastSeen ? new Date(u.lastSeen).toLocaleString() : "Unknown";
+      const yearBadge = u.batchYear ? `<span class="paper-tag" style="margin-left:6px;font-size:0.7rem;">${u.batchYear} A/L</span>` : "";
+      const phonePart = u.phone
+        ? ` • 📞 ${u.phone}${u.hidePhone ? ' <span style="opacity:0.75;">(Hidden in chat)</span>' : ""}`
+        : "";
       return `
         <div class="admin-lesson-item">
           <div style="display:flex;align-items:center;gap:10px;min-width:0;">
             <img src="${u.dp || "./assets/lumina-logo.png"}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;" />
             <div style="min-width:0;">
-              <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${u.name || "Student"} <span class="muted">(@${u.username || "user"})</span></div>
-              <div class="muted" style="font-size:0.75rem;">${u.email || "Guest"}${u.phone ? ` • ${u.phone}` : ""} • Last seen: ${seenStr}</div>
+              <div style="font-weight:700;font-size:0.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${u.name || "Student"} <span class="muted">(@${u.username || "user"})</span>${yearBadge}
+              </div>
+              <div class="muted" style="font-size:0.75rem;word-break:break-word;">
+                ${u.email || "Guest"}${phonePart} • Last seen: ${seenStr}
+              </div>
             </div>
           </div>
           <span class="paper-tag">${u.online ? "Online" : "Active"}</span>
         </div>
       `;
     }).join("");
+  }
+
+  async function renderLoggedInUsers() {
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      if (!_usersAnalyticsBound) {
+        _usersAnalyticsBound = true;
+        window.LuminaFirebase.db.ref("users").on("value", (snap) => {
+          const val = snap.val() || {};
+          const users = Object.entries(val).map(([uid, u]) => ({ ...u, uid }));
+          paintLoggedInUsers(users);
+        });
+        return;
+      }
+      try {
+        const snap = await window.LuminaFirebase.db.ref("users").once("value");
+        const val = snap.val() || {};
+        paintLoggedInUsers(Object.entries(val).map(([uid, u]) => ({ ...u, uid })));
+      } catch {}
+    } else {
+      paintLoggedInUsers(Object.values(window.LuminaChat?.getUsersDirectory?.() || {}));
+    }
   }
 
   function renderVisibilityMatrix() {

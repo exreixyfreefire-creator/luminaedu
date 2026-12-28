@@ -355,6 +355,7 @@ window.LuminaApp = (() => {
     document.getElementById("ob-name").value = profile.name || "";
     document.getElementById("ob-username").value = profile.username || "";
     document.getElementById("ob-phone").value = profile.phone || "";
+    if (document.getElementById("ob-hide-phone")) document.getElementById("ob-hide-phone").checked = !!profile.hidePhone;
     document.getElementById("ob-batch-year").value = profile.batchYear || "2027";
     document.getElementById("onboarding-modal").classList.remove("hidden");
   }
@@ -366,6 +367,7 @@ window.LuminaApp = (() => {
     document.getElementById("settings-display-name").value = profile.name || "";
     document.getElementById("settings-username").value = profile.username || "";
     if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
+    if (document.getElementById("settings-hide-phone")) document.getElementById("settings-hide-phone").checked = !!profile.hidePhone;
     if (document.getElementById("settings-batch-year") && profile.batchYear) {
       document.getElementById("settings-batch-year").value = profile.batchYear;
     }
@@ -1337,12 +1339,13 @@ window.LuminaApp = (() => {
       p.name = document.getElementById("settings-display-name").value.trim() || p.name;
       p.username = document.getElementById("settings-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_") || p.username;
       p.phone = document.getElementById("settings-phone").value.trim();
+      p.hidePhone = !!document.getElementById("settings-hide-phone")?.checked;
       p.batchYear = document.getElementById("settings-batch-year").value;
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
-          name: p.name, username: p.username, phone: p.phone, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
+          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
         });
       }
       window.LuminaToast?.("Profile updated!");
@@ -1388,6 +1391,7 @@ window.LuminaApp = (() => {
       const name = document.getElementById("ob-name").value.trim();
       const username = document.getElementById("ob-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
       const phone = document.getElementById("ob-phone").value.trim();
+      const hidePhone = !!document.getElementById("ob-hide-phone")?.checked;
       const batchYear = document.getElementById("ob-batch-year").value;
       const errBox = document.getElementById("ob-error");
       errBox.classList.add("hidden");
@@ -1399,7 +1403,7 @@ window.LuminaApp = (() => {
       }
 
       const p = window.LuminaFirebase.profile;
-      const updates = { name, username, phone, batchYear, bio: `A/L ${batchYear} Student` };
+      const updates = { name, username, phone, hidePhone, batchYear, bio: `A/L ${batchYear} Student` };
       window.LuminaFirebase.setProfile({ ...p, ...updates });
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
@@ -1428,17 +1432,23 @@ window.LuminaApp = (() => {
     let googleAuthBusy = false;
     const handleGoogleAuth = async (e) => {
       if (e) e.preventDefault();
-      if (googleAuthBusy || !window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) return;
-      googleAuthBusy = true;
-      const gBtn = document.getElementById("google-signin-btn");
-      if (gBtn) gBtn.disabled = true;
       const errBox = document.getElementById("auth-error");
       errBox?.classList.add("hidden");
+
+      if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) {
+        if (errBox) {
+          errBox.textContent = "Authentication service is still initializing. Please refresh and try again.";
+          errBox.classList.remove("hidden");
+        }
+        return;
+      }
+      if (googleAuthBusy) return;
 
       if (mode === "signup") {
         const name = (document.getElementById("auth-name")?.value || "").trim();
         const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "");
         const phone = (document.getElementById("auth-phone")?.value || "").trim();
+        const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
         const batchYear = document.getElementById("auth-batch-year")?.value || "2027";
         if (!name || !username || !phone) {
           if (errBox) {
@@ -1447,26 +1457,52 @@ window.LuminaApp = (() => {
           }
           return;
         }
-        window.LuminaFirebase.setPendingSignupData({ name, username, phone, batchYear });
+        window.LuminaFirebase.setPendingSignupData({ name, username, phone, hidePhone, batchYear });
         window.LuminaFirebase.setAuthFlowMode("signup");
       } else {
         window.LuminaFirebase.setPendingSignupData(null);
         window.LuminaFirebase.setAuthFlowMode("login");
       }
 
+      googleAuthBusy = true;
+      const gBtn = document.getElementById("google-signin-btn");
+      const gLabel = document.getElementById("google-btn-label");
+      if (gBtn) gBtn.disabled = true;
+      if (gLabel) gLabel.textContent = "Connecting to Google...";
+
       sessionStorage.setItem("lumina_just_logged_in", "1");
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      const startedAt = Date.now();
       try {
         await window.LuminaFirebase.auth.signInWithPopup(provider);
       } catch (err) {
-        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-          await window.LuminaFirebase.auth.signInWithRedirect(provider);
-        } else if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
+        const elapsed = Date.now() - startedAt;
+        const code = err?.code || "";
+        const shouldRedirect =
+          code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment" ||
+          code === "auth/internal-error" ||
+          ((code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") && elapsed < 1200);
+
+        if (shouldRedirect) {
+          if (gLabel) gLabel.textContent = "Redirecting to Google...";
+          try {
+            await window.LuminaFirebase.auth.signInWithRedirect(provider);
+            return;
+          } catch (rErr) {
+            sessionStorage.removeItem("lumina_just_logged_in");
+            window.LuminaFirebase.setAuthFlowMode("");
+            if (errBox) {
+              errBox.textContent = rErr?.message || "Google sign-in redirect failed.";
+              errBox.classList.remove("hidden");
+            }
+          }
+        } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
           sessionStorage.removeItem("lumina_just_logged_in");
           window.LuminaFirebase.setAuthFlowMode("");
           if (errBox) {
-            errBox.textContent = err.message || "Google sign-in failed.";
+            errBox.textContent = err?.message || "Google sign-in failed. Please try again.";
             errBox.classList.remove("hidden");
           }
         } else {
@@ -1476,6 +1512,7 @@ window.LuminaApp = (() => {
       } finally {
         googleAuthBusy = false;
         if (gBtn) gBtn.disabled = false;
+        if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
       }
     };
 

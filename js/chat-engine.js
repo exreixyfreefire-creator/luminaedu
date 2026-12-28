@@ -690,10 +690,13 @@ window.LuminaChat = (() => {
         const resEl = document.getElementById("ri-add-member-results");
         const renderAddCandidates = () => {
           const q = (searchIn?.value || "").trim().toLowerCase();
-          const candidates = Object.values(usersDirectory).filter((u) =>
-            u && u.uid && !memberIds.includes(u.uid) &&
-            (!q || (u.name || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(q))
-          ).slice(0, 12);
+          const cleanQ = q.replace(/^@/, "");
+          const candidates = Object.values(usersDirectory).filter((u) => {
+            if (!u || !u.uid || memberIds.includes(u.uid)) return false;
+            if (!q) return true;
+            if (u.hidePhone) return (u.username || "").toLowerCase().includes(cleanQ);
+            return (u.name || "").toLowerCase().includes(q) || (u.username || "").toLowerCase().includes(cleanQ) || (u.phone || "").toLowerCase().includes(q);
+          }).slice(0, 12);
           resEl.innerHTML = candidates.length
             ? candidates.map((u) => `
                 <div class="new-chat-user-row" style="display:flex;align-items:center;gap:8px;padding:6px;">
@@ -1318,13 +1321,19 @@ window.LuminaChat = (() => {
     const myUid = window.LuminaFirebase.profile?.uid;
     const allUsers = Object.values(usersDirectory)
       .filter((u) => u && u.uid !== myUid && u.uid !== "u_admin")
-      .filter((u) =>
-        !q ||
-        (u.name || "").toLowerCase().includes(q) ||
-        (u.username || "").toLowerCase().includes(q) ||
-        (u.phone || "").toLowerCase().includes(q) ||
-        (u.email || "").toLowerCase().includes(q)
-      )
+      .filter((u) => {
+        if (!q) return true;
+        const cleanQ = q.replace(/^@/, "");
+        if (u.hidePhone) {
+          return (u.username || "").toLowerCase().includes(cleanQ);
+        }
+        return (
+          (u.name || "").toLowerCase().includes(q) ||
+          (u.username || "").toLowerCase().includes(cleanQ) ||
+          (u.phone || "").toLowerCase().includes(q) ||
+          (u.email || "").toLowerCase().includes(q)
+        );
+      })
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 
     if (!allUsers.length) {
@@ -1335,6 +1344,7 @@ window.LuminaChat = (() => {
     listEl.innerHTML = allUsers.map((u) => {
       const isOnline = !!(presenceMap[u.uid]?.online || u.online);
       const subParts = [`@${u.username || "student"}`];
+      if (!u.hidePhone && u.phone) subParts.push(u.phone);
       if (u.batchYear) subParts.push(`${u.batchYear} A/L`);
       return `
         <div class="new-chat-user-row" data-start-dm="${u.uid}">
@@ -2256,6 +2266,7 @@ window.LuminaChat = (() => {
     dpEl.src = user.dp || "./assets/lumina-logo.png";
     document.getElementById("popup-user-name").textContent = user.name || "Lumina Student";
     const metaParts = [`@${user.username || "student"}`];
+    if (!user.isRoom && !user.hidePhone && user.phone) metaParts.push(user.phone);
     if (user.batchYear) metaParts.push(`${user.batchYear} A/L`);
     document.getElementById("popup-user-handle").textContent = metaParts.join(" • ");
     document.getElementById("popup-user-bio").textContent = user.bio || "Lumina Edu LK Member";
