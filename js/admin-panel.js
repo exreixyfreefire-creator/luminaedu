@@ -24,6 +24,7 @@ window.LuminaAdmin = (() => {
     renderVisibilityMatrix();
     renderLessonEditor();
     bindActions();
+    initAiSiteEditor();
   }
 
   function loadAdminCredentials() {
@@ -123,6 +124,7 @@ window.LuminaAdmin = (() => {
         if (tabId === "discussions") refreshDiscussionPapersDropdown();
         if (tabId === "manage") populateManageDropdowns();
         if (tabId === "themes") renderThemePicker();
+        if (tabId === "ai-editor") loadAiFileHistory();
       });
     });
   }
@@ -1452,6 +1454,248 @@ window.LuminaAdmin = (() => {
     };
     window.LuminaApp.saveInfoBoxConfig(info);
     window.LuminaToast?.("Trilingual Info Box published!");
+  }
+
+
+  // ============================================================
+  // AI SITE EDITOR & 1-CLICK ROLLBACK (v5.8)
+  // ============================================================
+  let pendingAiPatch = null;
+
+  function getAiBackendBase() {
+    const cfg = window.LuminaApp?.getIntegrations?.() || {};
+    return (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+  }
+
+  function getSelectedAiFilePath() {
+    const custom = (document.getElementById("ai-edit-custom-path")?.value || "").trim();
+    if (custom) return custom.replace(/^\/+/, "");
+    return document.getElementById("ai-edit-file-select")?.value || "index.html";
+  }
+
+  async function getAiAuthHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    try {
+      const user = window.firebase?.auth?.().currentUser;
+      if (user) {
+        const token = await user.getIdToken();
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+      }
+    } catch {}
+    return headers;
+  }
+
+  function setAiEditorStatus(msg, isError = false) {
+    const el = document.getElementById("ai-edit-status");
+    if (!el) return;
+    el.style.color = isError ? "#fca5a5" : "#93c5fd";
+    el.textContent = msg;
+  }
+
+  function showAiPatchPreview(patch) {
+    pendingAiPatch = patch;
+    document.getElementById("ai-edit-preview-file").textContent = patch.file_path || "";
+    document.getElementById("ai-edit-preview-summary").textContent = patch.summary || "Surgical patch ready.";
+    document.getElementById("ai-edit-preview-old").textContent = patch.find_preview || "";
+    document.getElementById("ai-edit-preview-new").textContent = patch.replace_preview || "";
+    document.getElementById("ai-edit-preview-box")?.classList.remove("hidden");
+  }
+
+  function initAiSiteEditor() {
+    const fileSel = document.getElementById("ai-edit-file-select");
+    const customInput = document.getElementById("ai-edit-custom-path");
+    const proposeBtn = document.getElementById("ai-edit-propose-btn");
+    const deployBtn = document.getElementById("ai-edit-deploy-btn");
+    const cancelBtn = document.getElementById("ai-edit-cancel-btn");
+    const undoBtn = document.getElementById("ai-edit-undo-last-btn");
+    const refreshBtn = document.getElementById("ai-edit-refresh-history-btn");
+    const toggleManualBtn = document.getElementById("ai-edit-toggle-manual-btn");
+    const applyManualBtn = document.getElementById("ai-edit-apply-manual-btn");
+
+    if (!proposeBtn) return;
+
+    fileSel?.addEventListener("change", () => loadAiFileHistory());
+    refreshBtn?.addEventListener("click", () => loadAiFileHistory());
+
+    toggleManualBtn?.addEventListener("click", () => {
+      document.getElementById("ai-edit-manual-box")?.classList.toggle("hidden");
+    });
+
+    cancelBtn?.addEventListener("click", () => {
+      pendingAiPatch = null;
+      document.getElementById("ai-edit-preview-box")?.classList.add("hidden");
+      setAiEditorStatus("Preview cancelled. Live site untouched.");
+    });
+
+    proposeBtn.addEventListener("click", async () => {
+      const filePath = getSelectedAiFilePath();
+      const instruction = (document.getElementById("ai-edit-command")?.value || "").trim();
+      if (!instruction) {
+        window.LuminaToast?.("කරන්න ඕන වෙනස මුලින්ම ලියන්න!");
+        return;
+      }
+      proposeBtn.disabled = true;
+      setAiEditorStatus(`⏳ Reading ${filePath} from GitHub & generating surgical patch...`);
+      try {
+        const res = await fetch(`${getAiBackendBase()}/api/ai/admin/github/propose`, {
+          method: "POST",
+          headers: await getAiAuthHeaders(),
+          body: JSON.stringify({ file_path: filePath, edit_instruction: instruction }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showAiPatchPreview({ ...data, commit_message: instruction.slice(0, 90) });
+        setAiEditorStatus("✅ Patch ready! පහළ preview එක බලලා Approve & Deploy ඔබන්න.");
+      } catch (err) {
+        setAiEditorStatus(`❌ ${err.message}`, true);
+        window.LuminaToast?.(`AI Editor Error: ${err.message}`);
+      } finally {
+        proposeBtn.disabled = false;
+      }
+    });
+
+    applyManualBtn?.addEventListener("click", async () => {
+      const raw = (document.getElementById("ai-edit-manual-json")?.value || "").trim();
+      if (!raw) return window.LuminaToast?.("Paste the Gemini Pro JSON patch first.");
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return setAiEditorStatus("❌ Invalid JSON format. Please paste the exact JSON patch.", true);
+      }
+      const filePath = (parsed.file_path || getSelectedAiFilePath()).replace(/^\/+/, "");
+      if (!parsed.find_block || typeof parsed.replace_block !== "string") {
+        return setAiEditorStatus("❌ JSON must include find_block and replace_block.", true);
+      }
+      applyManualBtn.disabled = true;
+      setAiEditorStatus(`⏳ Validating pasted patch against live ${filePath}...`);
+      try {
+        const res = await fetch(`${getAiBackendBase()}/api/ai/admin/github/apply-patch`, {
+          method: "POST",
+          headers: await getAiAuthHeaders(),
+          body: JSON.stringify({
+            file_path: filePath,
+            find_block: parsed.find_block,
+            replace_block: parsed.replace_block,
+            summary: parsed.summary || "Gemini Pro pasted patch",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showAiPatchPreview({ ...data, commit_message: parsed.commit_message || parsed.summary || "Gemini Pro patch" });
+        setAiEditorStatus("✅ Pasted patch matched live file! Approve & Deploy ඔබන්න.");
+      } catch (err) {
+        setAiEditorStatus(`❌ ${err.message}`, true);
+      } finally {
+        applyManualBtn.disabled = false;
+      }
+    });
+
+    deployBtn?.addEventListener("click", async () => {
+      if (!pendingAiPatch) return;
+      deployBtn.disabled = true;
+      setAiEditorStatus(`🚀 Deploying ${pendingAiPatch.file_path} to GitHub...`);
+      try {
+        const res = await fetch(`${getAiBackendBase()}/api/ai/admin/github/commit`, {
+          method: "POST",
+          headers: await getAiAuthHeaders(),
+          body: JSON.stringify({
+            file_path: pendingAiPatch.file_path,
+            new_content: pendingAiPatch.new_content,
+            sha: pendingAiPatch.sha,
+            commit_message: pendingAiPatch.commit_message || pendingAiPatch.summary || "Admin AI update",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        document.getElementById("ai-edit-preview-box")?.classList.add("hidden");
+        pendingAiPatch = null;
+        setAiEditorStatus("🎉 Deployed Live! තත්පර 30–60කින් සයිට් එක update වෙනවා. සෙට් නැත්නම් 'Undo Last Change' ඔබන්න.");
+        window.LuminaToast?.("Deployed to GitHub! Refresh in ~45s.");
+        loadAiFileHistory();
+      } catch (err) {
+        setAiEditorStatus(`❌ Deploy failed: ${err.message}`, true);
+      } finally {
+        deployBtn.disabled = false;
+      }
+    });
+
+    undoBtn?.addEventListener("click", async () => {
+      const filePath = getSelectedAiFilePath();
+      if (!confirm(`${filePath} එක ඊට කලින් තිබ්බ version එකට ආපහු මාරු (Rollback) කරන්නද?`)) return;
+      await performAiRollback(filePath, null, 1);
+    });
+  }
+
+  async function performAiRollback(filePath, targetSha = null, stepsBack = 1) {
+    setAiEditorStatus(`↩️ Rolling back ${filePath}...`);
+    try {
+      const payload = { file_path: filePath, steps_back: stepsBack };
+      if (targetSha) payload.target_commit_sha = targetSha;
+      const res = await fetch(`${getAiBackendBase()}/api/ai/admin/github/rollback`, {
+        method: "POST",
+        headers: await getAiAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      setAiEditorStatus(`✅ Rollback සාර්ථකයි! ${filePath} එක කලින් version (${data.restored_from_sha}) එකට මාරු කළා. තත්පර 30–60කින් live වෙනවා.`);
+      window.LuminaToast?.(`Rolled back ${filePath} to ${data.restored_from_sha}!`);
+      loadAiFileHistory();
+    } catch (err) {
+      setAiEditorStatus(`❌ Rollback failed: ${err.message}`, true);
+      window.LuminaToast?.(`Rollback Error: ${err.message}`);
+    }
+  }
+
+  async function loadAiFileHistory() {
+    const listEl = document.getElementById("ai-edit-history-list");
+    if (!listEl) return;
+    const filePath = getSelectedAiFilePath();
+    listEl.innerHTML = `<div class="muted" style="padding:10px;">Loading version history for <code>${filePath}</code>...</div>`;
+    try {
+      const res = await fetch(
+        `${getAiBackendBase()}/api/ai/admin/github/history?file_path=${encodeURIComponent(filePath)}&limit=10`,
+        { headers: await getAiAuthHeaders() }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      const commits = data.commits || [];
+      if (!commits.length) {
+        listEl.innerHTML = `<div class="muted" style="padding:10px;">No commit history found for ${filePath}.</div>`;
+        return;
+      }
+      listEl.innerHTML = commits
+        .map((c) => {
+          const dt = c.date ? new Date(c.date).toLocaleString() : "";
+          const badge = c.is_current
+            ? `<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(34,197,94,0.2);color:#86efac;">LIVE NOW</span>`
+            : `<button type="button" class="btn-glass ai-restore-ver-btn" data-sha="${c.sha}" data-file="${filePath}" style="padding:5px 10px;font-size:12px;"><i class="fa-solid fa-rotate-left"></i> Restore</button>`;
+          return `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);margin-bottom:8px;">
+              <div style="min-width:0;">
+                <div style="font-size:13px;font-weight:600;word-break:break-word;">${(c.message || "Update").replace(/</g, "&lt;")}</div>
+                <div style="font-size:11px;opacity:0.65;margin-top:2px;"><code>${c.short_sha}</code> · ${dt}</div>
+              </div>
+              <div style="flex-shrink:0;">${badge}</div>
+            </div>
+          `;
+        })
+        .join("");
+
+      listEl.querySelectorAll(".ai-restore-ver-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const sha = btn.dataset.sha;
+          const fp = btn.dataset.file;
+          if (!confirm(`${fp} එක ${sha.slice(0, 7)} version එකට Restore කරන්නද?`)) return;
+          btn.disabled = true;
+          await performAiRollback(fp, sha, 1);
+          btn.disabled = false;
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div style="padding:10px;color:#fca5a5;font-size:13px;">History load කරන්න බැරි උනා: ${err.message}</div>`;
+    }
   }
 
   return { init, requestOpenAdmin, lockAndExit, renderLoggedInUsers, isUnlocked: () => isAdminUnlocked };

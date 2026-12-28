@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, AsyncGenerator, List, Optional
 
@@ -364,7 +365,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v5.7",
+        "service": "Lumina AI v5.8",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -609,14 +610,32 @@ ORIGINAL FILE (`{req.file_path}`):
 ```
 """
 
-    response = await client.aio.models.generate_content(
-        model=MODEL_MAP["deep"],
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            temperature=0.1,
-            response_mime_type="application/json",
-        ),
-    )
+    response = None
+    last_exc: Optional[Exception] = None
+    for candidate_model in (
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-4-carbon",
+        "gemini-helium",
+    ):
+        try:
+            response = await client.aio.models.generate_content(
+                model=candidate_model,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                ),
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+                continue
+            raise
+    if response is None:
+        raise HTTPException(status_code=429, detail=f"All models failed for Admin edit: {last_exc}")
 
     try:
         patch = json.loads(response.text or "{}")
@@ -670,6 +689,160 @@ async def admin_github_commit(
         "commit_sha": commit_info.get("sha", ""),
         "commit_url": commit_info.get("html_url", ""),
     }
+
+class AdminRollbackRequest(BaseModel):
+    file_path: str = Field(..., min_length=2, max_length=200)
+    target_commit_sha: Optional[str] = Field(default=None, max_length=64)
+    steps_back: int = Field(default=1, ge=1, le=20)
+
+
+class AdminManualPatchRequest(BaseModel):
+    file_path: str = Field(..., min_length=2, max_length=200)
+    find_block: str = Field(..., min_length=1)
+    replace_block: str = Field(...)
+    summary: str = Field(default="Manual Gemini Pro surgical patch")
+
+
+@router.get("/admin/github/history")
+async def admin_github_history(
+    file_path: str,
+    limit: int = 10,
+    user: Optional[dict] = Depends(verify_lumina_user),
+) -> dict[str, Any]:
+    """Lists recent GitHub commits for a specific file so Admin can 1-click rollback."""
+    if not _is_verified_admin(user, is_admin_hint=True):
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+
+    safe_limit = max(2, min(limit, 20))
+    q_path = urllib.parse.quote(file_path.strip().lstrip("/"))
+    commits = await asyncio.to_thread(
+        _github_request,
+        "GET",
+        f"/commits?sha={GITHUB_BRANCH}&path={q_path}&per_page={safe_limit}",
+    )
+    items = []
+    for idx, c in enumerate(commits if isinstance(commits, list) else []):
+        commit_obj = c.get("commit", {})
+        author_obj = commit_obj.get("author", {})
+        sha = c.get("sha", "")
+        items.append(
+            {
+                "index": idx,
+                "is_current": idx == 0,
+                "sha": sha,
+                "short_sha": sha[:7],
+                "message": (commit_obj.get("message") or "").splitlines()[0][:140],
+                "date": author_obj.get("date", ""),
+                "author": author_obj.get("name", "Admin"),
+                "html_url": c.get("html_url", ""),
+            }
+        )
+    return {"file_path": file_path, "commits": items}
+
+
+@router.post("/admin/github/rollback")
+async def admin_github_rollback(
+    req: AdminRollbackRequest,
+    user: Optional[dict] = Depends(verify_lumina_user),
+) -> dict[str, Any]:
+    """Restores a file to its exact previous version (steps_back=1) or any chosen commit SHA."""
+    if not _is_verified_admin(user, is_admin_hint=True):
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+
+    clean_path = req.file_path.strip().lstrip("/")
+    q_path = urllib.parse.quote(clean_path)
+
+    target_sha = (req.target_commit_sha or "").strip()
+    target_msg = ""
+    if not target_sha:
+        commits = await asyncio.to_thread(
+            _github_request,
+            "GET",
+            f"/commits?sha={GITHUB_BRANCH}&path={q_path}&per_page={req.steps_back + 2}",
+        )
+        if not isinstance(commits, list) or len(commits) <= req.steps_back:
+            raise HTTPException(
+                status_code=404,
+                detail="No previous version found in GitHub history for this file yet.",
+            )
+        target_commit = commits[req.steps_back]
+        target_sha = target_commit["sha"]
+        target_msg = (target_commit.get("commit", {}).get("message") or "").splitlines()[0]
+
+    # Fetch exact historical file bytes at target_sha
+    old_file = await asyncio.to_thread(
+        _github_request,
+        "GET",
+        f"/contents/{clean_path}?ref={target_sha}",
+    )
+    old_b64 = (old_file.get("content") or "").replace("\n", "")
+    if not old_b64:
+        raise HTTPException(status_code=404, detail="Historical file content could not be retrieved.")
+
+    # Fetch current live file SHA so GitHub accepts the rollback commit cleanly
+    live_file = await asyncio.to_thread(
+        _github_request,
+        "GET",
+        f"/contents/{clean_path}?ref={GITHUB_BRANCH}",
+    )
+    live_sha = live_file["sha"]
+
+    short_sha = target_sha[:7]
+    commit_msg = f"[Lumina AI Rollback] Reverted {clean_path} to {short_sha}"
+    result = await asyncio.to_thread(
+        _github_request,
+        "PUT",
+        f"/contents/{clean_path}",
+        {
+            "message": commit_msg,
+            "content": old_b64,
+            "sha": live_sha,
+            "branch": GITHUB_BRANCH,
+        },
+    )
+    new_commit = result.get("commit", {})
+    return {
+        "status": "rolled_back",
+        "file_path": clean_path,
+        "restored_from_sha": short_sha,
+        "restored_message": target_msg,
+        "commit_sha": new_commit.get("sha", ""),
+        "commit_url": new_commit.get("html_url", ""),
+    }
+
+
+@router.post("/admin/github/apply-patch")
+async def admin_github_apply_manual_patch(
+    req: AdminManualPatchRequest,
+    user: Optional[dict] = Depends(verify_lumina_user),
+) -> dict[str, Any]:
+    """Validates a pasted Gemini Pro JSON surgical patch against the live GitHub file and returns a preview."""
+    if not _is_verified_admin(user, is_admin_hint=True):
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+
+    clean_path = req.file_path.strip().lstrip("/")
+    file_data = await asyncio.to_thread(
+        _github_request, "GET", f"/contents/{clean_path}?ref={GITHUB_BRANCH}"
+    )
+    current_sha = file_data["sha"]
+    original_content = base64.b64decode(file_data["content"]).decode("utf-8")
+
+    if req.find_block not in original_content:
+        raise HTTPException(
+            status_code=409,
+            detail="Patch safety check failed: find_block did not match the live file. Nothing was changed.",
+        )
+
+    new_content = original_content.replace(req.find_block, req.replace_block, 1)
+    return {
+        "file_path": clean_path,
+        "sha": current_sha,
+        "summary": req.summary,
+        "find_preview": req.find_block[:600],
+        "replace_preview": req.replace_block[:600],
+        "new_content": new_content,
+    }
+
 
 
 # ---------------------------------------------------------------------------
@@ -771,12 +944,18 @@ async def lumina_ai_transcribe_voice(
         f"Transcribe this voice recording verbatim. Preferred language hint: {lang}. "
         "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text."
     )
-    try:
-        response = await client.aio.models.generate_content(
-            model=TRANSCRIBE_MODEL,
-            contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
-            config=types.GenerateContentConfig(temperature=0.0),
-        )
-        return {"text": (response.text or "").strip()}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Voice transcription failed: {exc}") from exc
+    last_exc: Optional[Exception] = None
+    for candidate_model in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", TRANSCRIBE_MODEL, "gemini-2.0-flash"):
+        try:
+            response = await client.aio.models.generate_content(
+                model=candidate_model,
+                contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
+                config=types.GenerateContentConfig(temperature=0.0),
+            )
+            return {"text": (response.text or "").strip()}
+        except Exception as exc:
+            last_exc = exc
+            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+                continue
+            raise HTTPException(status_code=500, detail=f"Voice transcription failed: {exc}") from exc
+    raise HTTPException(status_code=500, detail=f"Voice transcription failed: {last_exc}")

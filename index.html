@@ -487,6 +487,7 @@
             <button class="admin-tab" data-admin-tab="users"><i class="fa-solid fa-users"></i> Logged-In Users</button>
             <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
             <button class="admin-tab" data-admin-tab="themes"><i class="fa-solid fa-palette"></i> UI Designs</button>
+            <button class="admin-tab" data-admin-tab="ai-editor"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Site Editor</button>
             <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> Sheets, Links & Lock</button>
           </div>
 
@@ -777,6 +778,86 @@
               <p class="muted">Select one of the 5 curated UI designs below and click Apply. Every Lumina user's app will switch to the chosen design in real time.</p>
               <div id="admin-theme-grid" class="theme-picker-grid"></div>
               <button type="button" class="btn-primary full-width" id="apply-ui-theme-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> Apply Selected UI Design Globally</button>
+            </div>
+          </div>
+
+          <div class="admin-panel-tab" id="admin-tab-ai-editor">
+            <div class="glass-card">
+              <h3><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i> AI Live Site Editor &amp; 1-Click Rollback</h3>
+              <p class="muted">ඔයාට ඕන වෙනස සිංහලෙන් හෝ English වලින් කියන්න. AI එක අදාල කෝඩ් කොටස විතරක් edit කරලා preview එක පෙන්නනවා — සෙට් වෙන්නේ නැත්නම් 1-Click එකෙන් කලින් version එකට මාරු වෙන්න පුළුවන්.</p>
+
+              <div class="form-grid-2" style="margin-top:12px;">
+                <div class="input-group">
+                  <label>Target File (වෙනස් කරන ෆයිල් එක)</label>
+                  <select id="ai-edit-file-select">
+                    <option value="index.html">index.html (Main Page, Buttons &amp; Layout)</option>
+                    <option value="css/style.css">css/style.css (Colors, Themes &amp; UI Styles)</option>
+                    <option value="js/app.js">js/app.js (Navigation, Classes &amp; App Logic)</option>
+                    <option value="js/chat-engine.js">js/chat-engine.js (Messages &amp; Chat Engine)</option>
+                    <option value="js/syllabus-data.js">js/syllabus-data.js (Teachers &amp; A/L Syllabus)</option>
+                    <option value="js/lumina-ai.js">js/lumina-ai.js (Lumina AI Interface)</option>
+                    <option value="js/admin-panel.js">js/admin-panel.js (Admin Panel)</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>Custom File Path (Optional)</label>
+                  <input type="text" id="ai-edit-custom-path" placeholder="e.g. css/style.css (blank = dropdown)" />
+                </div>
+              </div>
+
+              <div class="input-group" style="margin-top:8px;">
+                <label>AI Command (ඔයාට කරන්න ඕන වෙනස කියන්න)</label>
+                <textarea id="ai-edit-command" rows="3" placeholder="උදා: Home page එකේ top bar එකට අලුත් 'Exam Timer' button එකක් glass design එකෙන් add කරන්න..."></textarea>
+              </div>
+
+              <div class="btn-row" style="margin-top:10px;flex-wrap:wrap;gap:8px;">
+                <button type="button" class="btn-primary" id="ai-edit-propose-btn"><i class="fa-solid fa-sparkles"></i> Generate Surgical Patch</button>
+                <button type="button" class="btn-glass" id="ai-edit-toggle-manual-btn"><i class="fa-solid fa-paste"></i> Paste Gemini Pro Patch</button>
+              </div>
+
+              <div id="ai-edit-manual-box" class="hidden" style="margin-top:12px;padding:12px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12);">
+                <label style="display:block;font-size:12px;opacity:0.8;margin-bottom:6px;">Paste Gemini Pro JSON Patch (<code>{"file_path","find_block","replace_block","summary"}</code>)</label>
+                <textarea id="ai-edit-manual-json" rows="4" placeholder='{"file_path":"index.html","summary":"...","find_block":"...","replace_block":"..."}'></textarea>
+                <button type="button" class="btn-primary" id="ai-edit-apply-manual-btn" style="margin-top:8px;"><i class="fa-solid fa-check"></i> Validate &amp; Preview Pasted Patch</button>
+              </div>
+
+              <div id="ai-edit-status" class="muted" style="margin-top:10px;font-size:13px;"></div>
+
+              <div id="ai-edit-preview-box" class="hidden" style="margin-top:14px;padding:14px;border-radius:16px;background:rgba(15,23,42,0.65);border:1px solid rgba(99,102,241,0.45);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong style="color:#a5b4fc;"><i class="fa-solid fa-code-compare"></i> Surgical Patch Preview</strong>
+                  <span id="ai-edit-preview-file" style="font-size:12px;opacity:0.8;"></span>
+                </div>
+                <p id="ai-edit-preview-summary" style="margin:8px 0;font-size:13px;"></p>
+                <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px;">
+                  <div>
+                    <div style="font-size:11px;color:#fca5a5;margin-bottom:4px;">− REMOVED / OLD CODE</div>
+                    <pre id="ai-edit-preview-old" style="margin:0;padding:10px;border-radius:10px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#fecaca;font-size:11px;max-height:140px;overflow:auto;white-space:pre-wrap;"></pre>
+                  </div>
+                  <div>
+                    <div style="font-size:11px;color:#86efac;margin-bottom:4px;">+ ADDED / NEW CODE</div>
+                    <pre id="ai-edit-preview-new" style="margin:0;padding:10px;border-radius:10px;background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.3);color:#bbf7d0;font-size:11px;max-height:160px;overflow:auto;white-space:pre-wrap;"></pre>
+                  </div>
+                </div>
+                <div class="btn-row" style="margin-top:12px;gap:8px;">
+                  <button type="button" class="btn-primary" id="ai-edit-deploy-btn"><i class="fa-solid fa-rocket"></i> Approve &amp; Deploy Live</button>
+                  <button type="button" class="btn-glass" id="ai-edit-cancel-btn">Cancel</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card" style="margin-top:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin-bottom:4px;"><i class="fa-solid fa-clock-rotate-left" style="color:#f59e0b;"></i> 1-Click Rollback &amp; Version History</h3>
+                  <p class="muted" style="margin:0;">අලුත් වෙනස සෙට් වෙන්නේ නැත්නම් එක click එකකින් ඊට කලින් තිබ්බ version එකට ආපහු මාරු වෙන්න.</p>
+                </div>
+                <div class="btn-row" style="gap:8px;">
+                  <button type="button" class="btn-primary" id="ai-edit-undo-last-btn" style="background:linear-gradient(135deg,#f59e0b,#d97706);border:none;"><i class="fa-solid fa-rotate-left"></i> Undo Last Change</button>
+                  <button type="button" class="btn-glass" id="ai-edit-refresh-history-btn"><i class="fa-solid fa-arrows-rotate"></i></button>
+                </div>
+              </div>
+              <div id="ai-edit-history-list" class="admin-lesson-list" style="margin-top:12px;"></div>
             </div>
           </div>
 
