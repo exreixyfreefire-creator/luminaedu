@@ -1957,12 +1957,30 @@ window.LuminaAdmin = (() => {
 
   async function pollIngestJob(backendUrl, jobId, onProgress) {
     let networkRetries = 0;
+    const MAX_RETRIES = 25;
     while (true) {
-      await new Promise((r) => setTimeout(r, 800));
+      const waitMs = networkRetries === 0 ? 1800 : Math.min(4000, 1500 + networkRetries * 400);
+      await new Promise((r) => setTimeout(r, waitMs));
       try {
-        const res = await fetch(`${backendUrl}/api/v1/ingest/job/${encodeURIComponent(jobId)}`);
+        const ctrl = new AbortController();
+        const tid = setTimeout(() => ctrl.abort(), 15000);
+        const res = await fetch(`${backendUrl}/api/v1/ingest/job/${encodeURIComponent(jobId)}`, {
+          cache: "no-store",
+          signal: ctrl.signal
+        }).finally(() => clearTimeout(tid));
+
         if (!res.ok) {
-          if (res.status === 404) throw new Error("Server restarted while running. Check Manage/Delete or retry.");
+          if (res.status === 404) {
+            throw new Error("Server restarted while running. Please retry (already uploaded items will not duplicate).");
+          }
+          if ([502, 503, 504, 520, 522, 524, 429].includes(res.status)) {
+            networkRetries += 1;
+            if (onProgress) onProgress(`Backend busy (${res.status}) — reconnecting (${networkRetries}/${MAX_RETRIES})...`);
+            if (networkRetries >= MAX_RETRIES) {
+              throw new Error(`Backend temporarily unavailable (${res.status}). Please retry in a moment.`);
+            }
+            continue;
+          }
           throw new Error(`Status check failed (${res.status})`);
         }
         const j = await res.json();
@@ -1971,9 +1989,18 @@ window.LuminaAdmin = (() => {
         if (j.status === "done") return j.result || {};
         if (j.status === "error") throw new Error(j.error || "Import failed on server");
       } catch (err) {
-        if (err.message && !err.message.toLowerCase().includes("failed to fetch")) throw err;
+        const msg = String(err?.message || "").toLowerCase();
+        const isTransient = err?.name === "AbortError"
+          || msg.includes("failed to fetch")
+          || msg.includes("network")
+          || msg.includes("load failed")
+          || msg.includes("aborted");
+        if (!isTransient) throw err;
         networkRetries += 1;
-        if (networkRetries >= 6) throw new Error("Lost connection to backend while polling. Please check Render status.");
+        if (onProgress) onProgress(`Reconnecting to Render (${networkRetries}/${MAX_RETRIES})...`);
+        if (networkRetries >= MAX_RETRIES) {
+          throw new Error("Lost connection to backend after multiple retries. Please check Render status and retry.");
+        }
       }
     }
   }

@@ -368,7 +368,7 @@ async def ingest_telegram_message(
 
     # Prefer RAM-backed /dev/shm for zero disk latency
     base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
-    sem = asyncio.Semaphore(8)
+    sem = asyncio.Semaphore(3)
 
     with tempfile.TemporaryDirectory(prefix="lumina_ingest_", dir=base_tmp) as tmpdir:
         tmp = Path(tmpdir)
@@ -700,7 +700,7 @@ async def ingest_whole_tutes_from_telegram(
             unique_docs.append((fname, m))
 
     base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
-    sem = asyncio.Semaphore(8)
+    sem = asyncio.Semaphore(3)
     prefix = f"{year}/{category}/{teacher_id}/{lesson_id}/whole_tutes"
 
     with tempfile.TemporaryDirectory(prefix="lumina_tutes_", dir=base_tmp) as tmpdir:
@@ -1298,7 +1298,7 @@ async def ingest_quote_blocks_smart(
     pdf_cache: Dict[str, List[Dict]] = {}
     pdf_from_topic_scan: Dict[str, bool] = {}
     pdf_errors: List[str] = []
-    pdf_sem = asyncio.Semaphore(6)
+    pdf_sem = asyncio.Semaphore(2)
     all_teacher_rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
 
     async def _resolve_sub_url_docs(su: str, max_topic_files: int = 30) -> Tuple[List[Tuple[str, object]], bool]:
@@ -1443,7 +1443,7 @@ async def ingest_quote_blocks_smart(
                 else:
                     clean_docs = pre_docs
 
-                up_sem = asyncio.Semaphore(8)
+                up_sem = asyncio.Semaphore(2)
                 prefix = f"{year}/{category}/{teacher_id}/{primary_lesson}/whole_tutes"
                 with tempfile.TemporaryDirectory(prefix="lumina_sq_") as tmpdir:
                     tmp = Path(tmpdir)
