@@ -1,0 +1,68 @@
+name: 2. Build Android App (.apk)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    name: Build Lumina Edu LK Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare Capacitor 7 Android Project
+        run: |
+          mkdir -p www
+          cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          cat << 'CAPEOF' > capacitor.config.json
+          {
+            "appId": "lk.lumina.app",
+            "appName": "Lumina Edu LK",
+            "webDir": "www",
+            "server": {
+              "url": "https://exreixyfreefire-creator.github.io/luminaedu/",
+              "cleartext": false,
+              "androidScheme": "https",
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "lumina-edu-lk-core.onrender.com",
+                "*.firebaseapp.com",
+                "*.googleapis.com",
+                "accounts.google.com",
+                "*.google.com"
+              ]
+            },
+            "android": {
+              "allowMixedContent": true,
+              "overrideUserAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
+          }
+          CAPEOF
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Android APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumina-Edu-LK-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
