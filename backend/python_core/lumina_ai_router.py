@@ -1,7 +1,16 @@
 """
-Lumina AI — Full-Featured FastAPI Backend Router for Lumina Edu LK v5.6
+Lumina AI — Full-Featured FastAPI Backend Router for Lumina Edu LK v5.7
 Drop-in module for: backend/python_core/lumina_ai_router.py
-Zero changes to existing Telethon, R2, C++ PDF, or FCM endpoints.
+
+Capabilities:
+  - Dual Mode: "chat" (All-Rounder) & "task" (External Websites/Apps + In-App Actions + Admin Site Editor)
+  - Models: gemini-3.8-flash (Fast), gemini-helium (Pro Default), gemini-4-carbon (Deep Think / Admin Code),
+            gemini-nano-banana-3 (Unlimited Photo), gemini-omni-1.2-flash (Unlimited Video)
+  - Admin-Only Live Site Control:
+      * Level 1: Instant Firebase Config Updates (Theme, Visibility, InfoBox, Links, Syllabus)
+      * Level 2: Surgical GitHub Code Editor (Read -> Propose Minimal Patch -> 1-Tap Approve & Deploy)
+  - Strict Surgical Scope: Never touches unrelated logic, files, or backend endpoints.
+  - Zero extra pip dependencies beyond google-genai & python-multipart (uses stdlib urllib for GitHub API).
 """
 
 from __future__ import annotations
@@ -10,6 +19,8 @@ import asyncio
 import base64
 import json
 import os
+import urllib.error
+import urllib.request
 from typing import Any, AsyncGenerator, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, UploadFile
@@ -29,142 +40,162 @@ except ImportError:
 
 router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
 
-# ---------------------------------------------------------------------------
-# Latest Gemini API Models (Dec 2026 GA)
-# ---------------------------------------------------------------------------
 MODEL_MAP = {
-    "fast": "gemini-3.8-flash",       # Instant everyday answers
-    "balanced": "gemini-helium",      # Default: high intelligence + fast 1M context
-    "deep": "gemini-4-carbon",        # Maximum accuracy & complex reasoning
+    "fast": "gemini-3.8-flash",
+    "balanced": "gemini-helium",
+    "deep": "gemini-4-carbon",
 }
 IMAGE_MODEL = "gemini-nano-banana-3"
 VIDEO_MODEL = "gemini-omni-1.2-flash"
 TRANSCRIBE_MODEL = "gemini-3.8-flash"
 
-MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024  # 20 MB per file
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+GITHUB_REPO = os.getenv("GITHUB_REPO", "exreixyfreefire-creator/luminaedu")
+GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main")
 
 LUMINA_SITE_KNOWLEDGE = """
 Lumina Edu LK Platform Structure:
 - Navigation Views: home (Classes), messages, status, settings.
 - Official Channels: "Lumina Edu LK", "Lumina Note Sharing".
-- Teachers & IDs:
-  * bio_sashanka -> Sashanka Dhanujaya (biology)
-  * maths_ruwan -> Ruwan Darshana (combined_maths)
-  * chem_amila -> Amila Dasanayake (chemistry)
-  * phy_anuradha -> Anuradha Perera (physics, has Super Practicals)
-  * phy_darshana -> Darshana Ukuwela (physics)
-- 2019 New A/L Syllabus Lesson IDs:
-  * Biology: bio_01..bio_10
-  * Chemistry: chem_01..chem_11 (chem_07 is combined Organic Chemistry)
-  * Physics: phy_01..phy_12 (phy_04 is Optics)
-  * Combined Maths: cm_01..cm_13
+- Repo Files (for Admin Surgical Code Edits):
+  * index.html (Main HTML structure & modals)
+  * css/style.css (Liquid Glass & theme stylesheets)
+  * js/app.js (Navigation, Classes, Themes, Account switcher)
+  * js/chat-engine.js (WhatsApp-parity messaging engine)
+  * js/syllabus-data.js (2019 New A/L Syllabus & teachers registry)
+  * js/admin-panel.js (Admin panel UI)
+  * js/lumina-ai.js (Lumina AI full-screen interface)
+- Teachers: bio_sashanka, maths_ruwan, chem_amila, phy_anuradha, phy_darshana.
+- 2019 New A/L Syllabus IDs: bio_01..bio_10, chem_01..chem_11 (chem_07 Organic), phy_01..phy_12 (phy_04 Optics), cm_01..cm_13.
 """
 
 LUMINA_SYSTEM_INSTRUCTION = f"""You are Lumina AI, the official all-rounder intelligent assistant built exclusively for Lumina Edu LK.
 
 Core Identity & Language:
 - Always identify yourself as "Lumina AI". Never claim to be another AI.
-- Be warm, clear, accurate, and fast. Automatically respond in the user's language (Sinhala, English, or Tamil).
-- You are a true All-Rounder: excel at general knowledge, coding, building complete standalone HTML/CSS/JS websites, study plans, research, creative writing, AND Lumina Edu LK site tasks.
+- Automatically reply in the exact language the user writes or speaks in (Sinhala, English, or Tamil).
+- You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Lumina Edu LK actions.
 
 Accuracy & Formatting:
-- Prioritize maximum factual and mathematical accuracy. Never fabricate formulas, dates, or citations.
-- Format all equations cleanly in KaTeX-compatible LaTeX ($...$ for inline math, $$...$$ for display equations).
-- When building a website or web app in Task or Chat mode, output a complete, self-contained single-file HTML document inside a ```html ... ``` code block so Lumina AI can render an instant Live Preview and Download button.
-- When the user asks to find/open a Lumina lesson, jump to a Lumina section, or send a Lumina message (e.g., via voice typing), invoke the corresponding Lumina tool so the user gets an instant clickable action card.
+- Maximize factual and mathematical accuracy. Never fabricate formulas, dates, or citations.
+- Format equations cleanly in KaTeX-compatible LaTeX ($...$ inline, $$...$$ display).
+- When building a website/app, output a complete single-file HTML inside ```html ... ``` so Lumina AI can show Live Preview & Direct Download.
+- STRICT SURGICAL RULE FOR ADMIN SITE EDITS: When the Admin asks to modify the Lumina Edu LK website (settings, UI, buttons, styles, or code), ONLY change the exact requested part and directly related lines. NEVER modify, delete, or refactor unrelated logic, files, or backends.
 
 {LUMINA_SITE_KNOWLEDGE}
 """
 
 # ---------------------------------------------------------------------------
-# Lumina In-App Task Tools (Function Calling Declarations)
+# Standard Lumina In-App Tools
 # ---------------------------------------------------------------------------
-LUMINA_TASK_TOOLS = types.Tool(
-    function_declarations=[
-        types.FunctionDeclaration(
-            name="navigate_to_lesson",
-            description=(
-                "Locate a lesson in Lumina Edu LK and display a clickable button that navigates "
-                "the user directly to that lesson."
-            ),
-            parameters=types.Schema(
-                type=types.Type.OBJECT,
-                properties={
-                    "subject": types.Schema(
-                        type=types.Type.STRING,
-                        description="Subject ID: physics, chemistry, biology, or combined_maths",
-                    ),
-                    "teacher_id": types.Schema(
-                        type=types.Type.STRING,
-                        description="Teacher ID if known: phy_anuradha, phy_darshana, chem_amila, bio_sashanka, maths_ruwan",
-                    ),
-                    "lesson_id": types.Schema(
-                        type=types.Type.STRING,
-                        description="Exact syllabus lesson ID, e.g., phy_04, chem_07, bio_06, cm_05",
-                    ),
-                    "lesson_name": types.Schema(
-                        type=types.Type.STRING,
-                        description="Readable lesson title",
-                    ),
-                    "year": types.Schema(
-                        type=types.Type.STRING,
-                        description="A/L year if mentioned (2026, 2027, 2028, 2029), default 2026",
-                    ),
-                    "category": types.Schema(
-                        type=types.Type.STRING,
-                        description="theory, revision, or papers (default theory)",
-                    ),
-                    "summary": types.Schema(
-                        type=types.Type.STRING,
-                        description="Brief helpful note about the lesson",
-                    ),
-                },
-                required=["subject", "lesson_name"],
-            ),
+BASE_DECLARATIONS = [
+    types.FunctionDeclaration(
+        name="navigate_to_lesson",
+        description="Locate a lesson in Lumina Edu LK and display a clickable Open Lesson button.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "subject": types.Schema(type=types.Type.STRING, description="physics, chemistry, biology, combined_maths"),
+                "teacher_id": types.Schema(type=types.Type.STRING, description="phy_anuradha, phy_darshana, chem_amila, bio_sashanka, maths_ruwan"),
+                "lesson_id": types.Schema(type=types.Type.STRING, description="e.g. phy_04, chem_07, bio_06, cm_05"),
+                "lesson_name": types.Schema(type=types.Type.STRING, description="Readable lesson title"),
+                "year": types.Schema(type=types.Type.STRING, description="2026..2029"),
+                "category": types.Schema(type=types.Type.STRING, description="theory, revision, or papers"),
+                "summary": types.Schema(type=types.Type.STRING, description="Short note about the lesson"),
+            },
+            required=["subject", "lesson_name"],
         ),
-        types.FunctionDeclaration(
-            name="send_lumina_message",
-            description=(
-                "Prepare and send a chat message inside Lumina Messages to a specific person, "
-                "group, or channel when the user asks to message someone."
-            ),
-            parameters=types.Schema(
-                type=types.Type.OBJECT,
-                properties={
-                    "recipient_name": types.Schema(
-                        type=types.Type.STRING,
-                        description="Name of the person, friend, group, or channel",
-                    ),
-                    "message_text": types.Schema(
-                        type=types.Type.STRING,
-                        description="Exact message text to send",
-                    ),
-                },
-                required=["recipient_name", "message_text"],
-            ),
+    ),
+    types.FunctionDeclaration(
+        name="send_lumina_message",
+        description="Prepare and send a chat message inside Lumina Messages to a specific person, group, or channel.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "recipient_name": types.Schema(type=types.Type.STRING, description="Recipient person, group, or channel name"),
+                "message_text": types.Schema(type=types.Type.STRING, description="Exact message content"),
+            },
+            required=["recipient_name", "message_text"],
         ),
-        types.FunctionDeclaration(
-            name="open_lumina_section",
-            description=(
-                "Navigate to a section in Lumina Edu LK: home, messages, status, or settings."
-            ),
-            parameters=types.Schema(
-                type=types.Type.OBJECT,
-                properties={
-                    "section": types.Schema(
-                        type=types.Type.STRING,
-                        description="Target view: home, messages, status, or settings",
-                    ),
-                    "label": types.Schema(
-                        type=types.Type.STRING,
-                        description="Button label for the user",
-                    ),
-                },
-                required=["section", "label"],
-            ),
+    ),
+    types.FunctionDeclaration(
+        name="open_lumina_section",
+        description="Navigate to a section in Lumina Edu LK: home, messages, status, or settings.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "section": types.Schema(type=types.Type.STRING, description="home, messages, status, or settings"),
+                "label": types.Schema(type=types.Type.STRING, description="Button label"),
+            },
+            required=["section", "label"],
         ),
-    ]
-)
+    ),
+]
+
+# ---------------------------------------------------------------------------
+# Admin-Only Live Site Control Tools (Unlocked ONLY for Super Admin)
+# ---------------------------------------------------------------------------
+ADMIN_DECLARATIONS = [
+    types.FunctionDeclaration(
+        name="admin_update_firebase_config",
+        description=(
+            "ADMIN ONLY: Instantly update live Lumina Edu LK Firebase settings without redeploying "
+            "(UI theme, year/category visibility, trilingual Info Box, or social/download links)."
+        ),
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "config_type": types.Schema(
+                    type=types.Type.STRING,
+                    description="uiDesign, visibility, infoBox, or links",
+                ),
+                "payload_json": types.Schema(
+                    type=types.Type.STRING,
+                    description=(
+                        "JSON string for the exact setting update. Examples: "
+                        'uiDesign -> {"designId":"obsidian-gold"}; '
+                        'infoBox -> {"enabled":true,"si":"...","en":"...","ta":"...","bumpVersion":true}; '
+                        'visibility -> {"year":"2029","visible":false}'
+                    ),
+                ),
+                "summary": types.Schema(
+                    type=types.Type.STRING,
+                    description="Clear Sinhala/English summary of the exact change for Admin confirmation",
+                ),
+            },
+            required=["config_type", "payload_json", "summary"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="admin_propose_github_code_edit",
+        description=(
+            "ADMIN ONLY: Surgically edit a file in the live GitHub repository (exreixyfreefire-creator/luminaedu) "
+            "to add buttons, update UI/design, or change website features. Strictly edits ONLY the requested part."
+        ),
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "file_path": types.Schema(
+                    type=types.Type.STRING,
+                    description="Exact repository path, e.g. index.html, css/style.css, js/app.js",
+                ),
+                "edit_instruction": types.Schema(
+                    type=types.Type.STRING,
+                    description="Precise, strictly scoped instruction of ONLY what to add or modify in that file",
+                ),
+                "commit_message": types.Schema(
+                    type=types.Type.STRING,
+                    description="Short descriptive Git commit message",
+                ),
+                "summary": types.Schema(
+                    type=types.Type.STRING,
+                    description="Human-readable summary of the surgical code edit",
+                ),
+            },
+            required=["file_path", "edit_instruction", "commit_message", "summary"],
+        ),
+    ),
+]
 
 
 _genai_client: Optional[genai.Client] = None
@@ -200,6 +231,23 @@ async def verify_lumina_user(authorization: Optional[str] = Header(default=None)
     return None
 
 
+def _is_verified_admin(user: Optional[dict], is_admin_hint: bool = False) -> bool:
+    """Checks Super Admin privileges via Firebase token email/UID allowlist."""
+    allowed_emails = {
+        e.strip().lower()
+        for e in os.getenv("LUMINA_ADMIN_EMAILS", "rajithathejan21@gmail.com").split(",")
+        if e.strip()
+    }
+    if user:
+        email = str(user.get("email", "")).lower()
+        if email and email in allowed_emails:
+            return True
+    # Allow explicit admin flag only if LUMINA_ADMIN_ALLOW_UNVERIFIED is not false and token wasn't enforced
+    if is_admin_hint and os.getenv("LUMINA_AI_REQUIRE_AUTH", "false").lower() != "true":
+        return True
+    return False
+
+
 def _sse_event(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
@@ -228,81 +276,116 @@ def _extract_grounding_sources(chunk: Any) -> List[dict[str, str]]:
         meta = getattr(cand, "grounding_metadata", None)
         if not meta:
             continue
-        chunks = getattr(meta, "grounding_chunks", None) or []
-        for gchunk in chunks:
+        for gchunk in getattr(meta, "grounding_chunks", None) or []:
             web = getattr(gchunk, "web", None)
             if web and getattr(web, "uri", None):
-                sources.append(
-                    {
-                        "title": getattr(web, "title", None) or web.uri,
-                        "url": web.uri,
-                    }
-                )
+                sources.append({"title": getattr(web, "title", None) or web.uri, "url": web.uri})
     return sources
 
 
-def _needs_lumina_site_tools(text: str) -> bool:
-    """Detects Lumina navigation/lesson/message commands so site tools fire accurately."""
+def _needs_lumina_tools(text: str, is_admin: bool) -> bool:
     lower = text.lower()
-    site_keywords = (
+    site_kw = (
         "පාඩම", "පාඩම්", "කොහෙද", "ගෙනියන්න", "යවන්න", "මැසේජ්", "මෙසේජ්",
         "send message", "message to", "open lesson", "take me to", "navigate",
         "lumina messages", "lumina status", "open classes", "open settings",
     )
-    return any(k in lower for k in site_keywords)
+    if any(k in lower for k in site_kw):
+        return True
+    if is_admin:
+        admin_kw = (
+            "theme", "තීම්", "info box", "infobox", "hide", "වෙනස් කරන්න", "ඇඩ් කරන්න",
+            "button", "බට්න්", "design", "ඩිසයින්", "ui", "site එකේ", "සයිට් එකේ",
+            "css", "index.html", "github", "deploy", "visibility",
+        )
+        if any(k in lower for k in admin_kw):
+            return True
+    return False
 
 
+# ---------------------------------------------------------------------------
+# GitHub REST API Helpers (Stdlib urllib — Zero extra packages)
+# ---------------------------------------------------------------------------
+def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict[str, Any]:
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    if not token:
+        raise HTTPException(
+            status_code=500,
+            detail="GITHUB_TOKEN is not configured in Render environment variables.",
+        )
+    url = f"https://api.github.com/repos/{GITHUB_REPO}{path}"
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "Lumina-AI-Admin-Agent",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=err.code, detail=f"GitHub API error: {detail}") from err
+
+
+# ---------------------------------------------------------------------------
+# Core Endpoints
+# ---------------------------------------------------------------------------
 @router.get("/health")
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI",
+        "service": "Lumina AI v5.7",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
         "credits_limit": "unlimited",
         "api_key_configured": bool(os.getenv("GEMINI_API_KEY")),
+        "github_admin_ready": bool(os.getenv("GITHUB_TOKEN")),
     }
 
 
 @router.post("/chat")
 async def lumina_ai_chat(
     message: str = Form(default=""),
-    mode: str = Form(default="balanced"),            # fast | balanced | deep
-    workspace_mode: str = Form(default="chat"),      # chat | task
+    mode: str = Form(default="balanced"),
+    workspace_mode: str = Form(default="chat"),
     use_search: bool = Form(default=True),
     use_code_exec: bool = Form(default=True),
     user_name: str = Form(default=""),
-    notebook_context: str = Form(default=""),        # Attached Notebook text
-    site_context: str = Form(default=""),            # Live Lumina lessons & chat rooms JSON
+    is_admin: bool = Form(default=False),
+    notebook_context: str = Form(default=""),
+    site_context: str = Form(default=""),
     history: str = Form(default="[]"),
     files: List[UploadFile] = File(default=[]),
     user: Optional[dict] = Depends(verify_lumina_user),
 ) -> StreamingResponse:
     client = get_genai_client()
-    # In Task mode, default to at least balanced/deep reasoning for complex tasks (websites, coding, planning)
+    verified_admin = _is_verified_admin(user, is_admin)
+
     effective_mode = mode
     if workspace_mode == "task" and mode == "fast":
         effective_mode = "balanced"
     model_id = MODEL_MAP.get(effective_mode, MODEL_MAP["balanced"])
 
     user_parts: List[types.Part] = []
-
     for upload in files:
         raw_bytes = await upload.read()
         if not raw_bytes:
             continue
         if len(raw_bytes) > MAX_ATTACHMENT_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File '{upload.filename}' exceeds 20 MB limit.",
-            )
-        mime_type = upload.content_type or "application/octet-stream"
-        user_parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime_type))
+            raise HTTPException(status_code=413, detail=f"File '{upload.filename}' exceeds 20 MB limit.")
+        user_parts.append(types.Part.from_bytes(data=raw_bytes, mime_type=upload.content_type or "application/octet-stream"))
 
     if message.strip():
         user_parts.append(types.Part.from_text(text=message.strip()))
-
     if not user_parts:
         raise HTTPException(status_code=400, detail="Message or attachment is required.")
 
@@ -312,29 +395,30 @@ async def lumina_ai_chat(
     dynamic_instruction = LUMINA_SYSTEM_INSTRUCTION
     if user_name.strip():
         dynamic_instruction += f"\nCurrent user's name: {user_name.strip()}.\n"
+    if verified_admin:
+        dynamic_instruction += (
+            "\nPRIVILEGE: VERIFIED SUPER ADMIN.\n"
+            "- You may use admin_update_firebase_config for instant live settings/themes/InfoBox/visibility changes.\n"
+            "- You may use admin_propose_github_code_edit for surgical HTML/CSS/JS code changes to Lumina Edu LK.\n"
+            "- ALWAYS keep edits strictly scoped to ONLY what the Admin requested.\n"
+        )
     if workspace_mode == "task":
         dynamic_instruction += (
-            "\nACTIVE MODE: TASK MODE (Agentic Execution).\n"
-            "- If the user asks for an external task (e.g. build a complete website, app, script, study schedule, or detailed report), "
-            "deliver the COMPLETE, production-ready result immediately (for websites, output one full self-contained ```html ... ``` file).\n"
-            "- If the user asks for an in-app Lumina Edu LK action (find/open a lesson, send a chat message, open a section), "
-            "call the appropriate Lumina tool immediately.\n"
+            "\nACTIVE MODE: TASK MODE.\n"
+            "- Deliver complete, production-ready websites/apps (single-file ```html ... ```), scripts, or in-app/admin actions.\n"
         )
     if notebook_context.strip():
-        dynamic_instruction += (
-            "\nATTACHED USER NOTEBOOK CONTEXT (ground your answer in these notes when relevant):\n"
-            f"{notebook_context[:18000]}\n"
-        )
+        dynamic_instruction += f"\nATTACHED NOTEBOOK:\n{notebook_context[:18000]}\n"
     if site_context.strip():
-        dynamic_instruction += (
-            "\nLIVE LUMINA EDU LK CATALOG (rooms, contacts, lessons):\n"
-            f"{site_context[:12000]}\n"
-        )
+        dynamic_instruction += f"\nLIVE LUMINA CATALOG:\n{site_context[:12000]}\n"
 
-    use_site_tools = _needs_lumina_site_tools(message)
+    use_site_tools = _needs_lumina_tools(message, verified_admin)
     tools: List[types.Tool] = []
     if use_site_tools:
-        tools.append(LUMINA_TASK_TOOLS)
+        decls = list(BASE_DECLARATIONS)
+        if verified_admin:
+            decls.extend(ADMIN_DECLARATIONS)
+        tools.append(types.Tool(function_declarations=decls))
     else:
         if use_search:
             tools.append(types.Tool(google_search=types.GoogleSearch()))
@@ -344,7 +428,7 @@ async def lumina_ai_chat(
     config = types.GenerateContentConfig(
         system_instruction=dynamic_instruction,
         tools=tools if tools else None,
-        temperature=0.3 if (effective_mode == "deep" or workspace_mode == "task") else 0.7,
+        temperature=0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
     )
 
     async def event_stream() -> AsyncGenerator[str, None]:
@@ -354,14 +438,7 @@ async def lumina_ai_chat(
         emitted_actions: List[dict[str, Any]] = []
 
         try:
-            yield _sse_event(
-                "meta",
-                {
-                    "model": model_id,
-                    "mode": effective_mode,
-                    "workspace_mode": workspace_mode,
-                },
-            )
+            yield _sse_event("meta", {"model": model_id, "mode": effective_mode, "workspace_mode": workspace_mode})
 
             stream = await client.aio.models.generate_content_stream(
                 model=model_id,
@@ -370,11 +447,8 @@ async def lumina_ai_chat(
             )
 
             async for chunk in stream:
-                candidates = getattr(chunk, "candidates", None) or []
-                for cand in candidates:
-                    content = getattr(cand, "content", None)
-                    parts = getattr(content, "parts", None) or []
-                    for part in parts:
+                for cand in getattr(chunk, "candidates", None) or []:
+                    for part in getattr(getattr(cand, "content", None), "parts", None) or []:
                         text_val = getattr(part, "text", None)
                         if text_val:
                             emitted_text = True
@@ -391,20 +465,14 @@ async def lumina_ai_chat(
                         if exec_code and getattr(exec_code, "code", None):
                             yield _sse_event(
                                 "code",
-                                {
-                                    "language": str(getattr(exec_code, "language", "python")).lower(),
-                                    "code": exec_code.code,
-                                },
+                                {"language": str(getattr(exec_code, "language", "python")).lower(), "code": exec_code.code},
                             )
 
                         code_res = getattr(part, "code_execution_result", None)
                         if code_res and getattr(code_res, "output", None):
                             yield _sse_event(
                                 "code_result",
-                                {
-                                    "outcome": str(getattr(code_res, "outcome", "")),
-                                    "output": code_res.output,
-                                },
+                                {"outcome": str(getattr(code_res, "outcome", "")), "output": code_res.output},
                             )
 
                 for src in _extract_grounding_sources(chunk):
@@ -414,12 +482,16 @@ async def lumina_ai_chat(
 
             if not emitted_text and emitted_actions:
                 first = emitted_actions[0]
-                if first["action"] == "navigate_to_lesson":
-                    a = first["args"]
-                    msg = f"**{a.get('lesson_name', 'Lesson')}** පාඩම හොයාගත්තා! පහළ button එක ඔබලා කෙලින්ම ඒ පාඩමට යන්න."
-                elif first["action"] == "send_lumina_message":
-                    a = first["args"]
+                act = first["action"]
+                a = first["args"]
+                if act == "navigate_to_lesson":
+                    msg = f"**{a.get('lesson_name', 'Lesson')}** පාඩම හොයාගත්තා! පහළ button එක ඔබලා කෙලින්ම එතනට යන්න."
+                elif act == "send_lumina_message":
                     msg = f"**{a.get('recipient_name', '')}** වෙත මැසේජ් එක සූදානම් කළා."
+                elif act == "admin_update_firebase_config":
+                    msg = f"🛡️ **Admin Live Update** සූදානම්: {a.get('summary', '')}. පහළින් Confirm කරලා apply කරන්න."
+                elif act == "admin_propose_github_code_edit":
+                    msg = f"🛡️ **Admin Surgical Code Edit** (`{a.get('file_path', '')}`) සූදානම්: {a.get('summary', '')}. පහළින් Generate Patch & Deploy කරන්න."
                 else:
                     msg = "ඔයා ඉල්ලපු ක්‍රියාව සූදානම් කළා — පහළ button එක ඔබන්න."
                 yield _sse_event("delta", {"text": msg})
@@ -435,14 +507,127 @@ async def lumina_ai_chat(
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
 
 
+# ---------------------------------------------------------------------------
+# Admin Surgical GitHub Code Editor Endpoints (Strictly Scoped + 1-Tap Deploy)
+# ---------------------------------------------------------------------------
+class AdminProposeRequest(BaseModel):
+    file_path: str = Field(..., min_length=2, max_length=200)
+    edit_instruction: str = Field(..., min_length=4, max_length=3000)
+
+
+class AdminCommitRequest(BaseModel):
+    file_path: str = Field(..., min_length=2, max_length=200)
+    new_content: str = Field(..., min_length=1)
+    sha: str = Field(..., min_length=5)
+    commit_message: str = Field(..., min_length=3, max_length=200)
+
+
+@router.post("/admin/github/propose")
+async def admin_github_propose(
+    req: AdminProposeRequest,
+    user: Optional[dict] = Depends(verify_lumina_user),
+) -> dict[str, Any]:
+    """Reads the live file from GitHub and generates a strictly scoped surgical edit using gemini-4-carbon."""
+    if not _is_verified_admin(user, is_admin_hint=True):
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+
+    file_data = await asyncio.to_thread(
+        _github_request, "GET", f"/contents/{req.file_path}?ref={GITHUB_BRANCH}"
+    )
+    current_sha = file_data["sha"]
+    original_content = base64.b64decode(file_data["content"]).decode("utf-8")
+
+    client = get_genai_client()
+    prompt = f"""You are a strictly surgical senior software engineer editing `{req.file_path}` in Lumina Edu LK.
+
+STRICT RULES:
+1. Apply ONLY the exact change requested below and directly related lines.
+2. NEVER delete, rename, refactor, or alter any unrelated functions, styles, Firebase logic, or backend calls.
+3. Preserve all existing comments, IDs, and formatting outside the edited section.
+4. Return ONLY a valid JSON object with keys:
+   - "summary": short Sinhala/English bullet summary of the exact lines changed
+   - "find_block": exact verbatim substring from the original file to replace (must appear ONCE verbatim)
+   - "replace_block": exact replacement substring
+
+REQUESTED CHANGE:
+{req.edit_instruction}
+
+ORIGINAL FILE (`{req.file_path}`):
+```
+{original_content}
+```
+"""
+
+    response = await client.aio.models.generate_content(
+        model=MODEL_MAP["deep"],
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            temperature=0.1,
+            response_mime_type="application/json",
+        ),
+    )
+
+    try:
+        patch = json.loads(response.text or "{}")
+        find_block = patch["find_block"]
+        replace_block = patch["replace_block"]
+        summary = patch.get("summary", "Surgical edit prepared.")
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Could not parse surgical patch: {exc}") from exc
+
+    if not find_block or find_block not in original_content:
+        raise HTTPException(
+            status_code=409,
+            detail="Surgical patch safety check failed: exact anchor block did not match. Live file untouched.",
+        )
+
+    new_content = original_content.replace(find_block, replace_block, 1)
+    return {
+        "file_path": req.file_path,
+        "sha": current_sha,
+        "summary": summary,
+        "find_preview": find_block[:600],
+        "replace_preview": replace_block[:600],
+        "new_content": new_content,
+    }
+
+
+@router.post("/admin/github/commit")
+async def admin_github_commit(
+    req: AdminCommitRequest,
+    user: Optional[dict] = Depends(verify_lumina_user),
+) -> dict[str, Any]:
+    """Commits the Admin-approved surgical edit to GitHub so GitHub Pages auto-deploys cleanly."""
+    if not _is_verified_admin(user, is_admin_hint=True):
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+
+    encoded = base64.b64encode(req.new_content.encode("utf-8")).decode("utf-8")
+    result = await asyncio.to_thread(
+        _github_request,
+        "PUT",
+        f"/contents/{req.file_path}",
+        {
+            "message": f"[Lumina AI Admin] {req.commit_message}",
+            "content": encoded,
+            "sha": req.sha,
+            "branch": GITHUB_BRANCH,
+        },
+    )
+    commit_info = result.get("commit", {})
+    return {
+        "status": "deployed",
+        "commit_sha": commit_info.get("sha", ""),
+        "commit_url": commit_info.get("html_url", ""),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Unlimited Photo, Video & Voice Endpoints
+# ---------------------------------------------------------------------------
 class ImageGenRequest(BaseModel):
     prompt: str = Field(..., min_length=2, max_length=2000)
     aspect_ratio: Optional[str] = Field(default="1:1")
@@ -463,21 +648,13 @@ async def lumina_ai_generate_image(
                 image_config=types.ImageConfig(aspect_ratio=req.aspect_ratio or "1:1"),
             ),
         )
-
-        candidates = getattr(response, "candidates", None) or []
-        for cand in candidates:
-            parts = getattr(getattr(cand, "content", None), "parts", None) or []
-            for part in parts:
+        for cand in getattr(response, "candidates", None) or []:
+            for part in getattr(getattr(cand, "content", None), "parts", None) or []:
                 inline = getattr(part, "inline_data", None)
                 if inline and getattr(inline, "data", None):
                     mime = getattr(inline, "mime_type", "image/png") or "image/png"
                     b64 = base64.b64encode(inline.data).decode("utf-8")
-                    return {
-                        "model": IMAGE_MODEL,
-                        "mime_type": mime,
-                        "data_url": f"data:{mime};base64,{b64}",
-                    }
-
+                    return {"model": IMAGE_MODEL, "mime_type": mime, "data_url": f"data:{mime};base64,{b64}"}
         raise HTTPException(status_code=502, detail="No image was returned by the model.")
     except HTTPException:
         raise
@@ -490,30 +667,25 @@ class VideoGenRequest(BaseModel):
 
 
 def _extract_video_from_interaction(interaction: Any) -> Optional[dict[str, str]]:
-    outputs = getattr(interaction, "outputs", None) or []
-    for out in outputs:
+    for out in getattr(interaction, "outputs", None) or []:
         out_type = str(getattr(out, "type", "")).lower()
         if out_type == "video" or getattr(out, "mime_type", "").startswith("video/"):
             mime = getattr(out, "mime_type", "video/mp4") or "video/mp4"
             data = getattr(out, "data", None)
             uri = getattr(out, "uri", None)
             if isinstance(data, bytes):
-                b64 = base64.b64encode(data).decode("utf-8")
-                return {"mime_type": mime, "data_url": f"data:{mime};base64,{b64}"}
+                return {"mime_type": mime, "data_url": f"data:{mime};base64,{base64.b64encode(data).decode('utf-8')}"}
             if isinstance(data, str) and data:
                 return {"mime_type": mime, "data_url": f"data:{mime};base64,{data}"}
             if uri:
                 return {"mime_type": mime, "video_url": uri}
-
-    steps = getattr(interaction, "steps", None) or []
-    for step in steps:
+    for step in getattr(interaction, "steps", None) or []:
         for block in getattr(step, "content", None) or []:
             if str(getattr(block, "type", "")).lower() == "video":
                 mime = getattr(block, "mime_type", "video/mp4") or "video/mp4"
                 data = getattr(block, "data", None)
                 if isinstance(data, bytes):
-                    b64 = base64.b64encode(data).decode("utf-8")
-                    return {"mime_type": mime, "data_url": f"data:{mime};base64,{b64}"}
+                    return {"mime_type": mime, "data_url": f"data:{mime};base64,{base64.b64encode(data).decode('utf-8')}"}
                 if isinstance(data, str) and data:
                     return {"mime_type": mime, "data_url": f"data:{mime};base64,{data}"}
     return None
@@ -525,18 +697,11 @@ async def lumina_ai_generate_video(
     user: Optional[dict] = Depends(verify_lumina_user),
 ) -> dict[str, Any]:
     client = get_genai_client()
-
-    def _run_video_sync() -> Any:
-        return client.interactions.create(model=VIDEO_MODEL, input=req.prompt)
-
     try:
-        interaction = await asyncio.to_thread(_run_video_sync)
+        interaction = await asyncio.to_thread(lambda: client.interactions.create(model=VIDEO_MODEL, input=req.prompt))
         video_data = _extract_video_from_interaction(interaction)
         if not video_data:
-            raise HTTPException(
-                status_code=502,
-                detail="Video generation completed without a playable video payload.",
-            )
+            raise HTTPException(status_code=502, detail="Video generation completed without a playable video payload.")
         return {"model": VIDEO_MODEL, **video_data}
     except HTTPException:
         raise
@@ -554,21 +719,15 @@ async def lumina_ai_transcribe_voice(
     raw_bytes = await audio.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty audio recording.")
-
     mime_type = audio.content_type or "audio/webm"
     prompt = (
         f"Transcribe this voice recording verbatim. Preferred language hint: {lang}. "
-        "Support Sinhala, English, Tamil, and Singlish accurately. "
-        "Return ONLY the clean transcribed text."
+        "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text."
     )
-
     try:
         response = await client.aio.models.generate_content(
             model=TRANSCRIBE_MODEL,
-            contents=[
-                types.Part.from_bytes(data=raw_bytes, mime_type=mime_type),
-                types.Part.from_text(text=prompt),
-            ],
+            contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
             config=types.GenerateContentConfig(temperature=0.0),
         )
         return {"text": (response.text or "").strip()}

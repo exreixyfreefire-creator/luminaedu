@@ -1,25 +1,24 @@
 /* ============================================================
-   LUMINA AI v5.6 — EXCLUSIVE FULL-SCREEN LIQUID GLASS ASSISTANT
-   Built exclusively for Lumina Edu LK (Zero changes to existing logic)
-   - Floating Prism Button (strictly hidden inside Messages/Chat views)
-   - Full-Screen Lumina AI with Top-Left "← Back to Lumina Edu" button
-   - Swipe-Right & Click Left Drawer: Library, Images & Videos, Scheduled,
-     Students, More, Notebooks (+), All Chat History & Per-Chat Drafts
-   - Dual Mode: Chat (All-Rounder) & Task (External Websites/Apps + In-App
-     Lesson Jump & Voice-to-Message Sender)
-   - KaTeX Math Rendering, Sinhala/EN/TA Voice Typing + iOS Fallback
-   - Unlimited Photo (Nano Banana 3) & Video (Gemini Omni 1.2 Flash)
+   LUMINA AI v5.7 — PURE GEMINI-STYLE LIQUID GLASS + ADMIN AGENT
+   Built exclusively for Lumina Edu LK (Zero unrelated changes)
+   - Fixed iPhone Top-Bar spacing (zero overlap)
+   - Pure Gemini Chat UI (subtle dark user pill + borderless AI editorial stream)
+   - Smooth word-by-word typing animation with glowing prism cursor
+   - Copy & Edit/Resend on every user message
+   - Direct Gallery / Files download for Photo, Video, Music, PDF, ZIP, HTML
+   - Completion Notification Banner + Browser/PWA OS Notification
+   - Admin-Only Live Site Control (Firebase Instant + GitHub Surgical Code Editor)
    ============================================================ */
 
 (() => {
   if (window.LuminaAI) return;
 
   const API_BASE = "https://lumina-edu-lk-core.onrender.com";
-  const STORE_CHATS = "lumina_ai_sessions_v56";
-  const STORE_NOTEBOOKS = "lumina_ai_notebooks_v56";
-  const STORE_LIBRARY = "lumina_ai_library_v56";
-  const STORE_SCHEDULED = "lumina_ai_scheduled_v56";
-  const STORE_PREFS = "lumina_ai_prefs_v56";
+  const STORE_CHATS = "lumina_ai_sessions_v57";
+  const STORE_NOTEBOOKS = "lumina_ai_notebooks_v57";
+  const STORE_LIBRARY = "lumina_ai_library_v57";
+  const STORE_SCHEDULED = "lumina_ai_scheduled_v57";
+  const STORE_PREFS = "lumina_ai_prefs_v57";
 
   const KATEX_CSS = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css";
   const KATEX_JS = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js";
@@ -41,8 +40,16 @@
       100% { transform: scale(1.26); opacity: 0; }
     }
     @keyframes laiFadeUp {
-      from { opacity: 0; transform: translate3d(0, 10px, 0); }
+      from { opacity: 0; transform: translate3d(0, 8px, 0); }
       to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+    @keyframes laiCaretBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.15; }
+    }
+    @keyframes laiNotifDrop {
+      from { opacity: 0; transform: translate3d(-50%, -18px, 0) scale(0.96); }
+      to { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
     }
 
     /* Exclusive Lumina AI Floating Prism Button (Hidden in Chat) */
@@ -78,7 +85,7 @@
       animation: none !important;
     }
 
-    /* Full-Screen Lumina AI Shell (100% covers Lumina Edu LK) */
+    /* Full-Screen Lumina AI Shell */
     .lai-shell {
       position: fixed;
       inset: 0;
@@ -88,14 +95,14 @@
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
-      transform: translate3d(0, 18px, 0) scale(0.985);
+      transform: translate3d(0, 16px, 0) scale(0.985);
       transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s ease;
       will-change: transform, opacity;
       contain: layout style;
       background:
-        radial-gradient(ellipse 85% 42% at 50% 100%, rgba(79, 70, 229, 0.32), transparent 68%),
-        radial-gradient(circle at 14% 8%, rgba(56, 189, 248, 0.16), transparent 38%),
-        radial-gradient(circle at 86% 12%, rgba(192, 38, 211, 0.14), transparent 40%),
+        radial-gradient(ellipse 85% 42% at 50% 100%, rgba(79, 70, 229, 0.28), transparent 68%),
+        radial-gradient(circle at 14% 8%, rgba(56, 189, 248, 0.14), transparent 38%),
+        radial-gradient(circle at 86% 12%, rgba(192, 38, 211, 0.12), transparent 40%),
         #05070d;
       color: #f8fafc;
       font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Noto Sans Sinhala', 'Segoe UI', sans-serif;
@@ -110,41 +117,78 @@
       transform: translate3d(0, 0, 0) scale(1);
     }
 
-    /* Top Bar */
+    /* Completion Notification Banner (Works even after closing Lumina AI) */
+    .lai-notif-banner {
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top, 0px));
+      left: 50%;
+      transform: translate3d(-50%, 0, 0);
+      z-index: 100020;
+      max-width: min(92vw, 420px);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 16px;
+      border-radius: 18px;
+      border: 1px solid rgba(125, 211, 252, 0.45);
+      background: rgba(11, 17, 32, 0.94);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      color: #f8fafc;
+      cursor: pointer;
+    }
+    .lai-notif-banner.show { display: flex; animation: laiNotifDrop 0.25s ease both; }
+    .lai-notif-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #8b5cf6);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    /* Top Bar — Clean Non-Overlapping Mobile Layout */
     .lai-topbar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: 10px 14px;
-      background: rgba(10, 14, 24, 0.52);
+      gap: 6px;
+      padding: 10px 12px;
+      background: rgba(10, 14, 24, 0.54);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
       flex-shrink: 0;
     }
-    .lai-top-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .lai-top-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
     .lai-back-btn {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
       border: 1px solid rgba(125, 211, 252, 0.32);
       background: rgba(56, 189, 248, 0.14);
       color: #e0f2fe;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 7px 11px;
+      padding: 6px 10px;
       border-radius: 999px;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.16s ease, transform 0.14s ease;
     }
     .lai-back-btn:hover { background: rgba(56, 189, 248, 0.26); }
-    .lai-back-btn:active { transform: scale(0.95); }
 
     .lai-circle-btn {
-      width: 36px;
-      height: 36px;
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.07);
@@ -154,36 +198,38 @@
       justify-content: center;
       cursor: pointer;
       flex-shrink: 0;
-      transition: background 0.15s ease, transform 0.14s ease;
+      font-size: 14px;
     }
     .lai-circle-btn:hover { background: rgba(255, 255, 255, 0.15); }
-    .lai-circle-btn:active { transform: scale(0.93); }
 
     .lai-model-pill {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background: rgba(255, 255, 255, 0.06);
       color: #f1f5f9;
-      font-size: 13.5px;
+      font-size: 12.5px;
       font-weight: 600;
-      padding: 6px 12px;
+      padding: 6px 10px;
       border-radius: 999px;
       cursor: pointer;
       white-space: nowrap;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .lai-model-pill span.lai-tier { color: #7dd3fc; font-weight: 500; font-size: 12.5px; }
+    .lai-model-pill span.lai-tier { color: #7dd3fc; font-weight: 500; }
 
-    .lai-top-right { display: flex; align-items: center; gap: 7px; }
+    .lai-top-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .lai-avatar {
-      width: 34px;
-      height: 34px;
+      width: 32px;
+      height: 32px;
       border-radius: 50%;
       border: 1.5px solid rgba(168, 85, 247, 0.65);
       background: linear-gradient(135deg, #38bdf8, #8b5cf6);
       color: #fff;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
@@ -198,32 +244,32 @@
       flex: 1;
       overflow-y: auto;
       overscroll-behavior: contain;
-      padding: 18px 16px 12px;
+      padding: 18px 16px 14px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 20px;
       max-width: 820px;
       width: 100%;
       margin: 0 auto;
     }
 
-    /* Welcome Hero (Video-Inspired Exclusive Lumina Prism Design) */
+    /* Welcome Hero */
     .lai-welcome {
       margin: auto;
       width: 100%;
       max-width: 500px;
       text-align: center;
-      padding: 20px 6px 8px;
-      animation: laiFadeUp 0.3s ease both;
+      padding: 18px 6px 8px;
+      animation: laiFadeUp 0.28s ease both;
     }
     .lai-prism-star {
-      width: 60px;
-      height: 60px;
-      margin: 0 auto 18px;
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 16px;
       border-radius: 50%;
       background: conic-gradient(from 0deg, #38bdf8, #818cf8, #e879f9, #22d3ee, #38bdf8);
       padding: 2.5px;
-      box-shadow: 0 0 38px rgba(56, 189, 248, 0.42);
+      box-shadow: 0 0 36px rgba(56, 189, 248, 0.42);
       animation: laiPrismSpin 9s linear infinite;
     }
     .lai-prism-star-inner {
@@ -237,7 +283,7 @@
       color: #7dd3fc;
     }
     .lai-welcome-title {
-      font-size: 27px;
+      font-size: 26px;
       font-weight: 800;
       line-height: 1.24;
       letter-spacing: -0.025em;
@@ -247,17 +293,12 @@
       -webkit-text-fill-color: transparent;
     }
     .lai-welcome-name {
-      font-size: 16px;
+      font-size: 15.5px;
       font-weight: 600;
       color: #7dd3fc;
-      margin: 0 0 24px;
+      margin: 0 0 22px;
     }
-    .lai-suggest-list {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      text-align: left;
-    }
+    .lai-suggest-list { display: flex; flex-direction: column; gap: 9px; text-align: left; }
     .lai-suggest-btn {
       display: flex;
       align-items: center;
@@ -266,88 +307,149 @@
       border-radius: 18px;
       border: 1px solid rgba(255, 255, 255, 0.1);
       background: rgba(255, 255, 255, 0.055);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
       color: #e2e8f0;
-      font-size: 14px;
+      font-size: 13.8px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 0.16s ease, border-color 0.16s ease, transform 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
     .lai-suggest-btn:hover {
       background: rgba(56, 189, 248, 0.14);
       border-color: rgba(125, 211, 252, 0.36);
-      transform: translate3d(0, -1px, 0);
     }
 
-    /* Message Bubbles */
-    .lai-msg {
-      max-width: 90%;
-      padding: 12px 15px;
-      border-radius: 20px;
-      line-height: 1.6;
-      font-size: 14.5px;
+    /* PURE GEMINI-STYLE MESSAGES (No WhatsApp Two-Color Bubbles!) */
+    .lai-turn-user {
+      align-self: flex-end;
+      max-width: 86%;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+      animation: laiFadeUp 0.18s ease both;
+    }
+    .lai-user-pill {
+      padding: 11px 16px;
+      border-radius: 22px;
+      border-bottom-right-radius: 6px;
+      background: rgba(255, 255, 255, 0.105);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
+      font-size: 14.8px;
+      line-height: 1.55;
       word-break: break-word;
+    }
+    .lai-user-actions {
+      display: flex;
+      gap: 6px;
+      opacity: 0.78;
+    }
+    .lai-user-actions button {
+      border: none;
+      background: rgba(255, 255, 255, 0.07);
+      color: #cbd5e1;
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .lai-user-actions button:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+    /* Pure Gemini Borderless Editorial AI Response */
+    .lai-turn-model {
+      align-self: stretch;
+      display: flex;
+      gap: 11px;
+      align-items: flex-start;
       animation: laiFadeUp 0.2s ease both;
     }
-    .lai-msg.user {
-      align-self: flex-end;
-      background: linear-gradient(135deg, rgba(14,165,233,0.9), rgba(99,102,241,0.92));
-      color: #fff;
-      border-bottom-right-radius: 6px;
-      box-shadow: 0 6px 20px rgba(14, 165, 233, 0.24);
+    .lai-model-spark {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, rgba(56,189,248,0.22), rgba(168,85,247,0.28));
+      border: 1px solid rgba(125, 211, 252, 0.38);
+      color: #7dd3fc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+      margin-top: 2px;
     }
-    .lai-msg.model {
-      align-self: flex-start;
-      background: rgba(255, 255, 255, 0.065);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      color: #f1f5f9;
-      border-bottom-left-radius: 6px;
+    .lai-model-spark.thinking { animation: laiPrismSpin 2.4s linear infinite; }
+    .lai-model-body {
+      flex: 1;
+      min-width: 0;
+      color: #eef2f6;
+      font-size: 15px;
+      line-height: 1.66;
+      word-break: break-word;
     }
-    .lai-msg pre {
-      background: rgba(0, 0, 0, 0.55);
-      padding: 11px;
-      border-radius: 12px;
+    .lai-model-body pre {
+      background: rgba(12, 16, 28, 0.85);
+      padding: 12px;
+      border-radius: 14px;
       overflow-x: auto;
       font-size: 12.5px;
-      margin: 8px 0;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      margin: 10px 0;
+      border: 1px solid rgba(255, 255, 255, 0.1);
     }
-    .lai-msg .katex-display { overflow-x: auto; padding: 4px 0; }
+    .lai-model-body .katex-display { overflow-x: auto; padding: 6px 0; }
+    .lai-typing-caret {
+      display: inline-block;
+      width: 7px;
+      height: 15px;
+      margin-left: 3px;
+      border-radius: 2px;
+      vertical-align: -2px;
+      background: linear-gradient(180deg, #38bdf8, #c084fc);
+      animation: laiCaretBlink 0.75s infinite;
+    }
+
     .lai-msg-tools {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      margin-top: 9px;
-      padding-top: 7px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      margin-top: 10px;
     }
     .lai-mini-btn {
       font-size: 11.5px;
       font-weight: 600;
       color: #bae6fd;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(125, 211, 252, 0.3);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(125, 211, 252, 0.28);
       border-radius: 999px;
       padding: 4px 10px;
       cursor: pointer;
       text-decoration: none;
     }
-    .lai-mini-btn:hover { background: rgba(56, 189, 248, 0.26); }
+    .lai-mini-btn:hover { background: rgba(56, 189, 248, 0.24); }
 
-    /* Action Cards (Lesson Jump / Message Send / Website Preview) */
+    /* Action & Admin Approval Cards */
     .lai-action-card {
-      margin-top: 10px;
-      padding: 12px 14px;
+      margin-top: 12px;
+      padding: 13px 15px;
       border-radius: 16px;
-      background: linear-gradient(135deg, rgba(56,189,248,0.16), rgba(168,85,247,0.16));
-      border: 1px solid rgba(125, 211, 252, 0.42);
+      background: linear-gradient(135deg, rgba(56,189,248,0.14), rgba(168,85,247,0.14));
+      border: 1px solid rgba(125, 211, 252, 0.38);
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 8px;
     }
     .lai-action-title { font-weight: 700; font-size: 13.5px; color: #e0f2fe; }
-    .lai-action-sub { font-size: 12.5px; color: #cbd5e1; }
+    .lai-action-sub { font-size: 12.5px; color: #cbd5e1; line-height: 1.45; }
+    .lai-diff-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      background: rgba(0, 0, 0, 0.52);
+      padding: 9px;
+      border-radius: 10px;
+      max-height: 160px;
+      overflow: auto;
+      white-space: pre-wrap;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
     .lai-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
     .lai-action-cta {
       border: none;
@@ -358,19 +460,18 @@
       color: #fff;
       background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.35);
     }
-    .lai-action-cta:disabled { opacity: 0.65; cursor: default; }
+    .lai-action-cta:disabled { opacity: 0.6; cursor: default; }
 
     .lai-gen-img, .lai-gen-video {
       max-width: 100%;
-      border-radius: 14px;
+      border-radius: 16px;
       margin-top: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       background: #000;
     }
 
-    /* Bottom Dock: Chat | Task Pill + Liquid Glass Composer */
+    /* Bottom Dock */
     .lai-dock {
       flex-shrink: 0;
       max-width: 820px;
@@ -395,8 +496,6 @@
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.08);
       border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
     }
     .lai-seg-btn {
       border: none;
@@ -407,13 +506,8 @@
       padding: 6px 18px;
       border-radius: 999px;
       cursor: pointer;
-      transition: background 0.18s ease, color 0.18s ease;
     }
-    .lai-seg-btn.active {
-      background: rgba(255, 255, 255, 0.18);
-      color: #fff;
-      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-    }
+    .lai-seg-btn.active { background: rgba(255, 255, 255, 0.18); color: #fff; }
     .lai-active-chip {
       display: inline-flex;
       align-items: center;
@@ -426,16 +520,9 @@
       border: 1px solid rgba(232, 121, 249, 0.55);
       color: #f5d0fe;
     }
-    .lai-active-chip button {
-      background: none; border: none; color: #f5d0fe; cursor: pointer; font-size: 12px;
-    }
+    .lai-active-chip button { background: none; border: none; color: #f5d0fe; cursor: pointer; }
 
-    .lai-attachments {
-      width: 100%;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    .lai-attachments { width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
     .lai-file-chip {
       display: inline-flex;
       align-items: center;
@@ -454,7 +541,7 @@
       padding: 7px 10px;
       border-radius: 28px;
       border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(20, 25, 40, 0.78);
+      background: rgba(20, 25, 40, 0.8);
       backdrop-filter: blur(22px);
       -webkit-backdrop-filter: blur(22px);
       box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
@@ -489,10 +576,7 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    .lai-mic-btn.recording {
-      background: rgba(239, 68, 68, 0.35);
-      color: #fecaca;
-    }
+    .lai-mic-btn.recording { background: rgba(239, 68, 68, 0.35); color: #fecaca; }
     .lai-mic-btn.recording::after {
       content: "";
       position: absolute;
@@ -515,24 +599,22 @@
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.35);
     }
     .lai-send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-    /* Plus Action Sheet */
+    /* Plus Sheet & Left Drawer */
     .lai-plus-sheet {
       position: absolute;
       left: 16px;
       bottom: calc(82px + env(safe-area-inset-bottom, 0px));
       z-index: 30;
-      min-width: 235px;
+      min-width: 240px;
       padding: 8px;
       border-radius: 20px;
-      background: rgba(15, 20, 34, 0.94);
+      background: rgba(15, 20, 34, 0.96);
       border: 1px solid rgba(255, 255, 255, 0.16);
       backdrop-filter: blur(24px);
       -webkit-backdrop-filter: blur(24px);
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6);
       display: none;
       flex-direction: column;
       gap: 4px;
@@ -554,7 +636,6 @@
     }
     .lai-sheet-item:hover { background: rgba(255, 255, 255, 0.09); }
 
-    /* Left Slide-Out Drawer (Screenshot Parity + Exclusive Lumina Glass) */
     .lai-drawer-backdrop {
       position: absolute;
       inset: 0;
@@ -588,16 +669,10 @@
     }
     .lai-drawer.open { transform: translate3d(0, 0, 0); }
 
-    .lai-drawer-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 16px 10px;
-    }
+    .lai-drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
     .lai-drawer-brand {
       font-size: 20px;
       font-weight: 700;
-      letter-spacing: -0.02em;
       background: linear-gradient(90deg, #fff, #7dd3fc);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -612,14 +687,7 @@
       border: 1px solid rgba(255, 255, 255, 0.14);
     }
     .lai-drawer-pill-btns button {
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      border: none;
-      background: transparent;
-      color: #f8fafc;
-      font-size: 14px;
-      cursor: pointer;
+      width: 30px; height: 30px; border-radius: 50%; border: none; background: transparent; color: #f8fafc; cursor: pointer;
     }
     .lai-drawer-search {
       margin: 0 14px 8px;
@@ -633,12 +701,7 @@
       display: none;
     }
     .lai-drawer-search.open { display: block; }
-
-    .lai-drawer-scroll {
-      flex: 1;
-      overflow-y: auto;
-      padding: 4px 12px 14px;
-    }
+    .lai-drawer-scroll { flex: 1; overflow-y: auto; padding: 4px 12px 14px; }
     .lai-menu-item {
       width: 100%;
       display: flex;
@@ -653,31 +716,16 @@
       font-weight: 500;
       cursor: pointer;
       text-align: left;
-      transition: background 0.15s ease;
     }
     .lai-menu-item:hover { background: rgba(255, 255, 255, 0.08); }
     .lai-menu-icon { width: 22px; text-align: center; opacity: 0.88; font-size: 16px; }
-
     .lai-sec-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 12px 6px;
-      color: #94a3b8;
-      font-size: 13.5px;
-      font-weight: 600;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 12px 6px; color: #94a3b8; font-size: 13.5px; font-weight: 600;
     }
     .lai-sec-head button {
-      border: none;
-      background: transparent;
-      color: #cbd5e1;
-      font-size: 18px;
-      cursor: pointer;
-      padding: 2px 6px;
-      border-radius: 8px;
+      border: none; background: transparent; color: #cbd5e1; font-size: 18px; cursor: pointer; padding: 2px 6px; border-radius: 8px;
     }
-    .lai-sec-head button:hover { background: rgba(255, 255, 255, 0.09); }
-
     .lai-history-item {
       width: 100%;
       display: flex;
@@ -693,63 +741,27 @@
       font-weight: 500;
       cursor: pointer;
       text-align: left;
-      transition: background 0.15s ease;
     }
     .lai-history-item:hover { background: rgba(255, 255, 255, 0.07); }
-    .lai-history-item.active {
-      background: rgba(255, 255, 255, 0.12);
-      color: #fff;
-      font-weight: 600;
-    }
-    .lai-history-title {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      flex: 1;
-    }
+    .lai-history-item.active { background: rgba(255, 255, 255, 0.12); color: #fff; font-weight: 600; }
+    .lai-history-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
     .lai-draft-tag {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(250, 204, 21, 0.2);
-      color: #fde047;
-      border: 1px solid rgba(250, 204, 21, 0.4);
-      flex-shrink: 0;
+      font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+      background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.4); flex-shrink: 0;
     }
-    .lai-del-chat {
-      background: none;
-      border: none;
-      color: #64748b;
-      font-size: 13px;
-      cursor: pointer;
-      padding: 2px 4px;
-    }
+    .lai-del-chat { background: none; border: none; color: #64748b; font-size: 13px; cursor: pointer; padding: 2px 4px; }
     .lai-del-chat:hover { color: #f87171; }
-
     .lai-drawer-foot {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 16px; border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
     .lai-new-chat-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      border: none;
-      border-radius: 999px;
-      padding: 10px 20px;
-      font-size: 14.5px;
-      font-weight: 700;
-      color: #fff;
-      background: linear-gradient(135deg, #2563eb, #3b82f6, #7c3aed);
-      box-shadow: 0 6px 20px rgba(59, 130, 246, 0.4);
-      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 8px; border: none; border-radius: 999px;
+      padding: 10px 20px; font-size: 14.5px; font-weight: 700; color: #fff;
+      background: linear-gradient(135deg, #2563eb, #3b82f6, #7c3aed); cursor: pointer;
     }
 
-    /* Sub-Modal (Library / Notebooks / Students / Scheduled / Settings / Website Preview) */
+    /* Sub-Modal */
     .lai-submodal {
       position: absolute;
       inset: 0;
@@ -764,49 +776,17 @@
     }
     .lai-submodal.open { display: flex; animation: laiFadeUp 0.18s ease both; }
     .lai-submodal-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 13px 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 13px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
     }
-    .lai-submodal-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 16px;
-    }
-    .lai-card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-      gap: 12px;
-    }
+    .lai-submodal-body { flex: 1; overflow-y: auto; padding: 16px; }
+    .lai-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
     .lai-lib-card {
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px; padding: 10px; display: flex; flex-direction: column; gap: 8px;
     }
-    .lai-lib-card img, .lai-lib-card video {
-      width: 100%;
-      height: 120px;
-      object-fit: cover;
-      border-radius: 10px;
-      background: #000;
-    }
-    .lai-preview-iframe {
-      width: 100%;
-      height: 100%;
-      border: none;
-      background: #fff;
-      border-radius: 12px;
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .lai-fab, .lai-prism-star, .lai-msg { animation: none !important; }
-    }
+    .lai-lib-card img, .lai-lib-card video { width: 100%; height: 120px; object-fit: cover; border-radius: 10px; background: #000; }
+    .lai-preview-iframe { width: 100%; height: 100%; border: none; background: #fff; border-radius: 12px; }
   `;
 
   function loadKaTeX() {
@@ -844,24 +824,14 @@
   }
 
   function esc(str) {
-    return String(str || "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
+    return String(str || "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   }
 
   function readJson(key, fallback) {
-    try {
-      const val = localStorage.getItem(key);
-      return val ? JSON.parse(val) : fallback;
-    } catch {
-      return fallback;
-    }
+    try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; }
   }
-  function saveJson(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {}
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
   }
 
   function getUserProfile() {
@@ -870,6 +840,7 @@
     return {
       name: p?.name || fbUser?.displayName || "Student",
       dp: p?.dp || fbUser?.photoURL || "",
+      isAdmin: !!(p?.isAdmin || window.LuminaFirebase?.isSuperAdmin?.(p)),
     };
   }
 
@@ -877,13 +848,45 @@
     try {
       const u = window.firebase?.auth?.()?.currentUser;
       return u ? await u.getIdToken() : null;
+    } catch { return null; }
+  }
+
+  // Universal Direct Save to Gallery / Files (Photo, Video, Audio, PDF, ZIP, HTML)
+  async function directSaveFile(urlOrDataUrl, filename, kind = "file") {
+    try {
+      // Use Lumina's native direct-save engine if available for remote/data URLs
+      if (typeof window.LuminaDirectSave === "function" && !urlOrDataUrl.startsWith("blob:")) {
+        await window.LuminaDirectSave(urlOrDataUrl, filename, kind, false, { skipDupCheck: true });
+        return;
+      }
+      const res = await fetch(urlOrDataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
+
+      // iOS / Android Gallery Save via Web Share API when supported for media
+      if ((kind === "image" || kind === "video") && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: filename });
+          return;
+        } catch {}
+      }
+
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      window.LuminaToast?.(`Saved ${filename} to device!`);
     } catch {
-      return null;
+      window.LuminaToast?.("Could not save file.");
     }
   }
 
-  function extractHtmlBlock(markdownText) {
-    const m = String(markdownText || "").match(/```html\s*([\s\S]*?)```/i);
+  function extractHtmlBlock(md) {
+    const m = String(md || "").match(/```html\s*([\s\S]*?)```/i);
     return m ? m[1].trim() : null;
   }
 
@@ -904,7 +907,6 @@
     styleEl.textContent = STYLES;
     document.head.appendChild(styleEl);
 
-    // State
     let sessions = readJson(STORE_CHATS, []);
     let notebooks = readJson(STORE_NOTEBOOKS, []);
     let libraryItems = readJson(STORE_LIBRARY, []);
@@ -917,24 +919,18 @@
     });
 
     let activeChatId = sessions[0]?.id || null;
-    let workspaceMode = "chat"; // chat | task
-    let mediaMode = null; // null | image | video
+    let workspaceMode = "chat";
+    let mediaMode = null;
     let activeNotebookId = null;
     let pendingFiles = [];
     let isStreaming = false;
-    let historyFilter = "all"; // all | drafts | task
+    let historyFilter = "all";
     let manualChatHide = false;
+    let notifTimer = null;
 
     function createEmptySession() {
       const id = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const s = {
-        id,
-        title: "New Chat",
-        workspaceMode,
-        messages: [],
-        draft: "",
-        updatedAt: Date.now(),
-      };
+      const s = { id, title: "New Chat", workspaceMode, messages: [], draft: "", updatedAt: Date.now() };
       sessions.unshift(s);
       activeChatId = id;
       saveJson(STORE_CHATS, sessions.slice(0, 60));
@@ -950,6 +946,14 @@
     const root = document.createElement("div");
     root.id = "lumina-ai-shell-root";
     root.innerHTML = `
+      <div class="lai-notif-banner" id="lai-notif-banner" role="status">
+        <span class="lai-notif-dot">✦</span>
+        <div style="flex:1;min-width:0;">
+          <div id="lai-notif-title" style="font-size:13px;font-weight:700;color:#e0f2fe;">Lumina AI ✓</div>
+          <div id="lai-notif-body" style="font-size:12px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Task completed</div>
+        </div>
+      </div>
+
       <button class="lai-fab" id="lai-fab-btn" title="Open Lumina AI" aria-label="Open Lumina AI">
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
           <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="currentColor"/>
@@ -959,7 +963,7 @@
       <div class="lai-shell" id="lai-shell" role="dialog" aria-label="Lumina AI">
         <header class="lai-topbar">
           <div class="lai-top-left">
-            <button class="lai-back-btn" id="lai-back-lumina" title="Back to Lumina Edu LK">← Back to Lumina Edu</button>
+            <button class="lai-back-btn" id="lai-back-lumina" title="Back to Lumina Edu LK">← Lumina Edu</button>
             <button class="lai-circle-btn" id="lai-drawer-open" title="Menu & History">☰</button>
           </div>
 
@@ -987,31 +991,29 @@
           <div class="lai-attachments" id="lai-attachments"></div>
 
           <div class="lai-composer">
-            <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*" hidden />
+            <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
             <textarea class="lai-input" id="lai-input" rows="1" placeholder="Ask Lumina AI..."></textarea>
-            <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing (Sinhala / English / Tamil)">🎙️</button>
+            <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing">🎙️</button>
             <button class="lai-send-btn" id="lai-send-btn" title="Send">➤</button>
           </div>
         </div>
 
-        <!-- Plus Action Sheet -->
         <div class="lai-plus-sheet" id="lai-plus-sheet">
-          <button class="lai-sheet-item" id="lai-act-attach">📎 Attach Photo / PDF / Audio / Video</button>
+          <button class="lai-sheet-item" id="lai-act-attach">📎 Attach Photo / PDF / Audio / Video / ZIP</button>
           <button class="lai-sheet-item" id="lai-act-photo">🎨 Generate Photo (Unlimited)</button>
           <button class="lai-sheet-item" id="lai-act-video">🎬 Generate Video (Unlimited)</button>
           <button class="lai-sheet-item" id="lai-act-notebook">📓 Attach Notebook Context</button>
           <button class="lai-sheet-item" id="lai-act-voice-lang">🗣️ Voice Lang: <strong id="lai-vl-text">සිංහල</strong></button>
         </div>
 
-        <!-- Swipe-Right Left Drawer -->
         <div class="lai-drawer-backdrop" id="lai-drawer-backdrop"></div>
         <aside class="lai-drawer" id="lai-drawer">
           <div class="lai-drawer-head">
             <span class="lai-drawer-brand">Lumina AI</span>
             <div class="lai-drawer-pill-btns">
-              <button id="lai-search-toggle" title="Search history">🔍</button>
-              <button id="lai-drawer-close" title="Close drawer">✕</button>
+              <button id="lai-search-toggle" title="Search">🔍</button>
+              <button id="lai-drawer-close" title="Close">✕</button>
             </div>
           </div>
           <input type="search" class="lai-drawer-search" id="lai-search-input" placeholder="Search chats & notebooks..." />
@@ -1031,18 +1033,17 @@
 
             <div class="lai-sec-head">
               <span id="lai-history-heading">All</span>
-              <button id="lai-filter-btn" title="Filter: All / Drafts / Task">⧩</button>
+              <button id="lai-filter-btn" title="Filter">⧩</button>
             </div>
             <div id="lai-history-list"></div>
           </div>
 
           <div class="lai-drawer-foot">
-            <button class="lai-circle-btn" id="lai-settings-btn" title="Lumina AI Settings">⚙️</button>
+            <button class="lai-circle-btn" id="lai-settings-btn" title="Settings">⚙️</button>
             <button class="lai-new-chat-pill" id="lai-new-chat-drawer">✎ Chat</button>
           </div>
         </aside>
 
-        <!-- Sub-Modal (Library, Notebooks, Students, Scheduled, Settings, Live Website Preview) -->
         <div class="lai-submodal" id="lai-submodal">
           <div class="lai-submodal-head">
             <strong id="lai-submodal-title" style="font-size:16px;">Lumina AI</strong>
@@ -1054,9 +1055,11 @@
     `;
     document.body.appendChild(root);
 
-    // Elements
     const fab = document.getElementById("lai-fab-btn");
     const shell = document.getElementById("lai-shell");
+    const notifBanner = document.getElementById("lai-notif-banner");
+    const notifTitle = document.getElementById("lai-notif-title");
+    const notifBody = document.getElementById("lai-notif-body");
     const messagesEl = document.getElementById("lai-messages");
     const inputEl = document.getElementById("lai-input");
     const sendBtn = document.getElementById("lai-send-btn");
@@ -1078,7 +1081,31 @@
     const submodalBody = document.getElementById("lai-submodal-body");
 
     // ------------------------------------------------------------------
-    // Floating Button Visibility (STRICTLY HIDDEN in Messages / Chat!)
+    // Completion Notification System (In-App Liquid Glass + OS Notification)
+    // ------------------------------------------------------------------
+    function notifyCompletion(title, bodyText) {
+      notifTitle.textContent = `Lumina AI • ${title}`;
+      notifBody.textContent = bodyText;
+      notifBanner.classList.add("show");
+      clearTimeout(notifTimer);
+      notifTimer = setTimeout(() => notifBanner.classList.remove("show"), 4500);
+
+      if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+        try {
+          new Notification(`Lumina AI — ${title}`, {
+            body: bodyText,
+            icon: "./assets/icon-192.png",
+          });
+        } catch {}
+      }
+    }
+    notifBanner.onclick = () => {
+      notifBanner.classList.remove("show");
+      openShell();
+    };
+
+    // ------------------------------------------------------------------
+    // Floating Button Visibility (Hidden in Messages/Chat)
     // ------------------------------------------------------------------
     function isInsideChat() {
       if (manualChatHide) return true;
@@ -1090,39 +1117,25 @@
     }
 
     function syncFabVisibility() {
-      const shouldHide = shell.classList.contains("open") || isInsideChat();
-      fab.classList.toggle("lai-hidden", shouldHide);
+      fab.classList.toggle("lai-hidden", shell.classList.contains("open") || isInsideChat());
     }
-
-    const observer = new MutationObserver(syncFabVisibility);
-    observer.observe(document.body, { attributes: true, subtree: true, attributeFilter: ["class"] });
+    new MutationObserver(syncFabVisibility).observe(document.body, {
+      attributes: true, subtree: true, attributeFilter: ["class"],
+    });
     syncFabVisibility();
 
-    // Sync User Avatar
     function refreshUserAvatar() {
       const { name, dp } = getUserProfile();
-      if (dp) {
-        avatarEl.innerHTML = `<img src="${esc(dp)}" alt="${esc(name)}" />`;
-      } else {
-        avatarEl.textContent = (name || "L").charAt(0).toUpperCase();
-      }
+      avatarEl.innerHTML = dp ? `<img src="${esc(dp)}" alt="${esc(name)}" />` : esc((name || "L").charAt(0).toUpperCase());
     }
 
-    // ------------------------------------------------------------------
-    // Active Mode / Media / Notebook Chips
-    // ------------------------------------------------------------------
     function renderActiveChips() {
       activeChipsEl.innerHTML = "";
-      if (mediaMode === "image") {
-        activeChipsEl.innerHTML += `<span class="lai-active-chip">🎨 Photo Mode <button data-clear="media">✕</button></span>`;
-      } else if (mediaMode === "video") {
-        activeChipsEl.innerHTML += `<span class="lai-active-chip">🎬 Video Mode <button data-clear="media">✕</button></span>`;
-      }
+      if (mediaMode === "image") activeChipsEl.innerHTML += `<span class="lai-active-chip">🎨 Photo <button data-clear="media">✕</button></span>`;
+      else if (mediaMode === "video") activeChipsEl.innerHTML += `<span class="lai-active-chip">🎬 Video <button data-clear="media">✕</button></span>`;
       if (activeNotebookId) {
         const nb = notebooks.find((n) => n.id === activeNotebookId);
-        if (nb) {
-          activeChipsEl.innerHTML += `<span class="lai-active-chip">📓 ${esc(nb.title)} <button data-clear="nb">✕</button></span>`;
-        }
+        if (nb) activeChipsEl.innerHTML += `<span class="lai-active-chip">📓 ${esc(nb.title)} <button data-clear="nb">✕</button></span>`;
       }
       activeChipsEl.querySelectorAll("[data-clear]").forEach((btn) => {
         btn.onclick = () => {
@@ -1137,18 +1150,18 @@
     function updatePlaceholder() {
       if (mediaMode === "image") inputEl.placeholder = "හදන්න ඕනෙ photo එක විස්තර කරන්න...";
       else if (mediaMode === "video") inputEl.placeholder = "හදන්න ඕනෙ video එක විස්තර කරන්න...";
-      else if (workspaceMode === "task") inputEl.placeholder = "Website එකක් හදන්න, පාඩමක් හොයන්න හෝ මැසේජ් යවන්න...";
+      else if (workspaceMode === "task") inputEl.placeholder = "Website හදන්න, පාඩම් හොයන්න, Admin site edits...";
       else inputEl.placeholder = "Ask Lumina AI...";
     }
 
     function updateModelPill() {
-      const map = { fast: "Fast ⌄", balanced: "Pro ⌄", deep: "Deep Think ⌄" };
+      const map = { fast: "Fast ⌄", balanced: "Pro ⌄", deep: "Deep ⌄" };
       modelLabelEl.textContent = map[prefs.speedMode] || "Pro ⌄";
     }
     updateModelPill();
 
     // ------------------------------------------------------------------
-    // Drawer & Swipe-Right Gesture
+    // Drawer + Swipe Gesture
     // ------------------------------------------------------------------
     function openDrawer() {
       renderDrawerLists();
@@ -1160,28 +1173,21 @@
       drawerBackdrop.classList.remove("open");
     }
 
-    let touchStartX = 0;
-    let touchStartY = 0;
+    let touchStartX = 0, touchStartY = 0;
     shell.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 1) return;
-      touchStartX = e.touches[0].clientX;
-      touchStartY = e.touches[0].clientY;
+      if (e.touches.length === 1) { touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; }
     }, { passive: true });
-
     shell.addEventListener("touchend", (e) => {
       if (!e.changedTouches.length) return;
       const dx = e.changedTouches[0].clientX - touchStartX;
       const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
       if (dy > 60) return;
-      if (!drawer.classList.contains("open") && touchStartX < 55 && dx > 55) {
-        openDrawer();
-      } else if (drawer.classList.contains("open") && dx < -55) {
-        closeDrawer();
-      }
+      if (!drawer.classList.contains("open") && touchStartX < 55 && dx > 55) openDrawer();
+      else if (drawer.classList.contains("open") && dx < -55) closeDrawer();
     }, { passive: true });
 
     // ------------------------------------------------------------------
-    // Per-Chat Draft Auto-Save & Session Switching
+    // Drafts & Sessions
     // ------------------------------------------------------------------
     function persistCurrentDraft() {
       const s = getActiveSession();
@@ -1200,9 +1206,7 @@
       activeChatId = chatId;
       const s = getActiveSession();
       workspaceMode = s.workspaceMode || "chat";
-      root.querySelectorAll("[data-ws]").forEach((b) =>
-        b.classList.toggle("active", b.dataset.ws === workspaceMode)
-      );
+      root.querySelectorAll("[data-ws]").forEach((b) => b.classList.toggle("active", b.dataset.ws === workspaceMode));
       inputEl.value = s.draft || "";
       inputEl.style.height = "auto";
       updatePlaceholder();
@@ -1212,14 +1216,13 @@
 
     function startNewChat() {
       persistCurrentDraft();
-      // If current session is already empty and has no draft, stay on it
       const cur = sessions.find((x) => x.id === activeChatId);
       if (cur && cur.messages.length === 0 && !cur.draft.trim()) {
         closeDrawer();
         renderChatMessages();
         return;
       }
-      const fresh = createEmptySession();
+      createEmptySession();
       inputEl.value = "";
       inputEl.style.height = "auto";
       mediaMode = null;
@@ -1232,8 +1235,6 @@
 
     function renderDrawerLists() {
       const q = (searchInput.value || "").trim().toLowerCase();
-
-      // Notebooks list
       const filteredNb = notebooks.filter((n) => !q || n.title.toLowerCase().includes(q));
       notebooksListEl.innerHTML = filteredNb.length
         ? filteredNb.map((n) => `
@@ -1241,13 +1242,9 @@
               <span class="lai-history-title">📓 ${esc(n.title)}</span>
               <span class="lai-draft-tag" style="background:rgba(56,189,248,0.18);color:#7dd3fc;border-color:rgba(56,189,248,0.4);">Open</span>
             </button>`).join("")
-        : `<div style="padding:4px 14px 8px;font-size:12.5px;color:#64748b;">No notebooks yet — tap + to create one</div>`;
+        : `<div style="padding:4px 14px 8px;font-size:12.5px;color:#64748b;">No notebooks yet — tap +</div>`;
+      notebooksListEl.querySelectorAll("[data-open-nb]").forEach((btn) => (btn.onclick = () => openNotebookEditor(btn.dataset.openNb)));
 
-      notebooksListEl.querySelectorAll("[data-open-nb]").forEach((btn) => {
-        btn.onclick = () => openNotebookEditor(btn.dataset.openNb);
-      });
-
-      // Chat History list
       let list = sessions.filter((s) => s.messages.length > 0 || (s.draft && s.draft.trim()));
       if (historyFilter === "drafts") list = list.filter((s) => s.draft && s.draft.trim());
       if (historyFilter === "task") list = list.filter((s) => s.workspaceMode === "task");
@@ -1264,59 +1261,56 @@
               <div class="lai-history-item ${s.id === activeChatId ? "active" : ""}" data-chat-id="${s.id}">
                 <span class="lai-history-title">${esc(label)}</span>
                 ${hasDraft ? `<span class="lai-draft-tag">Draft</span>` : ""}
-                <button class="lai-del-chat" data-del-chat="${s.id}" title="Delete chat">✕</button>
+                <button class="lai-del-chat" data-del-chat="${s.id}" title="Delete">✕</button>
               </div>`;
           }).join("")
         : `<div style="padding:6px 14px;font-size:13px;color:#64748b;">No chats yet</div>`;
 
       historyListEl.querySelectorAll("[data-chat-id]").forEach((row) => {
-        row.onclick = (e) => {
-          if (e.target.closest("[data-del-chat]")) return;
-          switchToSession(row.dataset.chatId);
-        };
+        row.onclick = (e) => { if (!e.target.closest("[data-del-chat]")) switchToSession(row.dataset.chatId); };
       });
       historyListEl.querySelectorAll("[data-del-chat]").forEach((btn) => {
         btn.onclick = (e) => {
           e.stopPropagation();
-          const delId = btn.dataset.delChat;
-          sessions = sessions.filter((x) => x.id !== delId);
+          sessions = sessions.filter((x) => x.id !== btn.dataset.delChat);
           saveJson(STORE_CHATS, sessions);
-          if (activeChatId === delId) {
-            activeChatId = sessions[0]?.id || null;
-            renderChatMessages();
-          }
+          if (activeChatId === btn.dataset.delChat) { activeChatId = sessions[0]?.id || null; renderChatMessages(); }
           renderDrawerLists();
         };
       });
     }
 
     // ------------------------------------------------------------------
-    // Welcome Screen & Message Rendering
+    // Welcome Screen & Pure Gemini Message Rendering
     // ------------------------------------------------------------------
     function renderWelcome() {
-      const { name } = getUserProfile();
+      const { name, isAdmin } = getUserProfile();
       messagesEl.innerHTML = `
         <div class="lai-welcome">
           <div class="lai-prism-star">
             <div class="lai-prism-star-inner">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/>
               </svg>
             </div>
           </div>
           <h1 class="lai-welcome-title">Welcome To Lumina AI</h1>
-          <div class="lai-welcome-name">What can I help with, ${esc(name)}?</div>
+          <div class="lai-welcome-name">What can I help with, ${esc(name)}? ${isAdmin ? "🛡️" : ""}</div>
           <div class="lai-suggest-list">
             <button class="lai-suggest-btn" data-q="Physics Optics පාඩම කොහෙද තියෙන්නේ? මාව ඒ පාඩමට ගෙනියන්න">
               <span>🧭</span><span>Physics Optics පාඩම හොයලා එතනට යන්න</span>
             </button>
-            <button class="lai-suggest-btn" data-task="Build a sleek modern liquid glass portfolio website with dark mode and smooth animations">
+            <button class="lai-suggest-btn" data-task="Build a sleek modern liquid glass portfolio website with dark mode">
               <span>🌐</span><span>Task: Modern Portfolio Website එකක් හදන්න</span>
             </button>
+            ${isAdmin ? `
+            <button class="lai-suggest-btn" data-task="Admin: Site එකේ Theme එක Obsidian Gold වලට මාරු කරන්න">
+              <span>🛡️</span><span>Admin: Site Theme / UI එක chat එකෙන් වෙනස් කරන්න</span>
+            </button>` : `
             <button class="lai-suggest-btn" data-q="Organic Chemistry Unit 07 ප්‍රධාන සමීකරණ කෙටියෙන් කියලා දෙන්න">
               <span>🧪</span><span>Organic Chemistry Unit 07 ප්‍රධාන සමීකරණ</span>
-            </button>
-            <button class="lai-suggest-btn" data-video="A cinematic 3D animation of light dispersing through a crystal prism into glowing neon beams">
+            </button>`}
+            <button class="lai-suggest-btn" data-video="A cinematic 3D animation of light dispersing through a crystal prism">
               <span>🎬</span><span>3D Prism Video එකක් Generate කරන්න</span>
             </button>
           </div>
@@ -1325,14 +1319,10 @@
       messagesEl.querySelectorAll(".lai-suggest-btn").forEach((btn) => {
         btn.onclick = () => {
           if (btn.dataset.video) {
-            mediaMode = "video";
-            renderActiveChips();
-            inputEl.value = btn.dataset.video;
+            mediaMode = "video"; renderActiveChips(); inputEl.value = btn.dataset.video;
           } else if (btn.dataset.task) {
             workspaceMode = "task";
-            root.querySelectorAll("[data-ws]").forEach((b) =>
-              b.classList.toggle("active", b.dataset.ws === "task")
-            );
+            root.querySelectorAll("[data-ws]").forEach((b) => b.classList.toggle("active", b.dataset.ws === "task"));
             inputEl.value = btn.dataset.task;
           } else {
             inputEl.value = btn.dataset.q || "";
@@ -1342,77 +1332,127 @@
       });
     }
 
-    function appendBubble(role, text, extra = {}) {
+    function appendUserTurn(text, msgIndex = null) {
       const welcome = messagesEl.querySelector(".lai-welcome");
       if (welcome) welcome.remove();
 
-      const bubble = document.createElement("div");
-      bubble.className = `lai-msg ${role}`;
-      bubble.innerHTML = renderMarkdown(text || "");
-      renderMath(bubble);
-
-      if (extra.imageUrl) {
-        bubble.innerHTML += `
-          <div><img src="${extra.imageUrl}" class="lai-gen-img" alt="Lumina AI Photo" /></div>
-          <div class="lai-msg-tools">
-            <a class="lai-mini-btn" href="${extra.imageUrl}" download="lumina-ai-photo.png">⬇ Save Photo</a>
-          </div>`;
-      }
-      if (extra.videoUrl) {
-        bubble.innerHTML += `
-          <div><video src="${extra.videoUrl}" class="lai-gen-video" controls playsinline></video></div>
-          <div class="lai-msg-tools">
-            <a class="lai-mini-btn" href="${extra.videoUrl}" download="lumina-ai-video.mp4">⬇ Save Video</a>
-          </div>`;
-      }
-
-      if (role === "model" && text && !extra.isTemp) {
-        attachModelPostTools(bubble, text);
-      }
-
-      messagesEl.appendChild(bubble);
+      const wrap = document.createElement("div");
+      wrap.className = "lai-turn-user";
+      wrap.innerHTML = `
+        <div class="lai-user-pill">${renderMarkdown(text)}</div>
+        <div class="lai-user-actions">
+          <button data-uact="copy">📋 Copy</button>
+          <button data-uact="edit">✎ Edit</button>
+        </div>
+      `;
+      wrap.querySelector('[data-uact="copy"]').onclick = (e) => {
+        navigator.clipboard?.writeText(text);
+        e.currentTarget.textContent = "✓ Copied";
+        setTimeout(() => (e.currentTarget.textContent = "📋 Copy"), 1200);
+      };
+      wrap.querySelector('[data-uact="edit"]').onclick = () => {
+        if (isStreaming) return;
+        const s = getActiveSession();
+        if (msgIndex !== null && msgIndex >= 0) {
+          s.messages = s.messages.slice(0, msgIndex);
+          saveJson(STORE_CHATS, sessions);
+          renderChatMessages();
+        }
+        inputEl.value = text;
+        inputEl.focus();
+      };
+      messagesEl.appendChild(wrap);
       messagesEl.scrollTop = messagesEl.scrollHeight;
-      return bubble;
+      return wrap;
     }
 
-    function attachModelPostTools(bubble, rawText) {
-      const toolsRow = document.createElement("div");
-      toolsRow.className = "lai-msg-tools";
+    function appendModelTurn(text = "", extra = {}) {
+      const welcome = messagesEl.querySelector(".lai-welcome");
+      if (welcome) welcome.remove();
 
-      // Live Website Preview + Download if model generated HTML
+      const wrap = document.createElement("div");
+      wrap.className = "lai-turn-model";
+      wrap.innerHTML = `
+        <div class="lai-model-spark ${extra.isThinking ? "thinking" : ""}">✦</div>
+        <div class="lai-model-body"></div>
+      `;
+      const body = wrap.querySelector(".lai-model-body");
+      body.innerHTML = renderMarkdown(text);
+      renderMath(body);
+
+      if (extra.imageUrl) {
+        const img = document.createElement("img");
+        img.src = extra.imageUrl;
+        img.className = "lai-gen-img";
+        body.appendChild(img);
+        const row = document.createElement("div");
+        row.className = "lai-msg-tools";
+        const dl = document.createElement("button");
+        dl.className = "lai-mini-btn";
+        dl.textContent = "⬇ Save to Gallery / Files";
+        dl.onclick = () => directSaveFile(extra.imageUrl, `Lumina_AI_Photo_${Date.now()}.png`, "image");
+        row.appendChild(dl);
+        body.appendChild(row);
+      }
+
+      if (extra.videoUrl) {
+        const vid = document.createElement("video");
+        vid.src = extra.videoUrl;
+        vid.className = "lai-gen-video";
+        vid.controls = true;
+        vid.playsInline = true;
+        body.appendChild(vid);
+        const row = document.createElement("div");
+        row.className = "lai-msg-tools";
+        const dl = document.createElement("button");
+        dl.className = "lai-mini-btn";
+        dl.textContent = "⬇ Save Video to Gallery / Files";
+        dl.onclick = () => directSaveFile(extra.videoUrl, `Lumina_AI_Video_${Date.now()}.mp4`, "video");
+        row.appendChild(dl);
+        body.appendChild(row);
+      }
+
+      if (text && !extra.isThinking) {
+        attachModelPostTools(body, text);
+      }
+
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return { wrap, body, spark: wrap.querySelector(".lai-model-spark") };
+    }
+
+    function attachModelPostTools(body, rawText) {
+      const row = document.createElement("div");
+      row.className = "lai-msg-tools";
+
       const htmlCode = extractHtmlBlock(rawText);
       if (htmlCode) {
         const prevBtn = document.createElement("button");
         prevBtn.className = "lai-mini-btn";
         prevBtn.textContent = "👁️ Live Website Preview";
         prevBtn.onclick = () => openWebsitePreview(htmlCode);
-        toolsRow.appendChild(prevBtn);
+        row.appendChild(prevBtn);
 
         const dlBtn = document.createElement("button");
         dlBtn.className = "lai-mini-btn";
         dlBtn.textContent = "⬇ Download HTML";
         dlBtn.onclick = () => {
-          const blob = new Blob([htmlCode], { type: "text/html" });
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob);
-          a.download = `lumina-ai-website-${Date.now()}.html`;
-          a.click();
+          const blobUrl = URL.createObjectURL(new Blob([htmlCode], { type: "text/html" }));
+          directSaveFile(blobUrl, `lumina-ai-website-${Date.now()}.html`, "file");
         };
-        toolsRow.appendChild(dlBtn);
+        row.appendChild(dlBtn);
       }
 
-      // Copy button
       const copyBtn = document.createElement("button");
       copyBtn.className = "lai-mini-btn";
       copyBtn.textContent = "📋 Copy";
       copyBtn.onclick = () => {
         navigator.clipboard?.writeText(rawText);
         copyBtn.textContent = "✓ Copied";
-        setTimeout(() => (copyBtn.textContent = "📋 Copy"), 1400);
+        setTimeout(() => (copyBtn.textContent = "📋 Copy"), 1200);
       };
-      toolsRow.appendChild(copyBtn);
+      row.appendChild(copyBtn);
 
-      // Save to Notebook button
       const nbBtn = document.createElement("button");
       nbBtn.className = "lai-mini-btn";
       nbBtn.textContent = "📓 Save to Notebook";
@@ -1420,27 +1460,21 @@
         const title = prompt("Notebook නම දෙන්න:", notebooks[0]?.title || "My Lumina Notes");
         if (!title) return;
         let existing = notebooks.find((n) => n.title.toLowerCase() === title.trim().toLowerCase());
-        if (existing) {
-          existing.content = `${existing.content}\n\n---\n${rawText}`;
-          existing.updatedAt = Date.now();
-        } else {
-          notebooks.unshift({
-            id: `nb_${Date.now()}`,
-            title: title.trim(),
-            content: rawText,
-            updatedAt: Date.now(),
-          });
-        }
+        if (existing) { existing.content = `${existing.content}\n\n---\n${rawText}`; existing.updatedAt = Date.now(); }
+        else notebooks.unshift({ id: `nb_${Date.now()}`, title: title.trim(), content: rawText, updatedAt: Date.now() });
         saveJson(STORE_NOTEBOOKS, notebooks);
         nbBtn.textContent = "✓ Saved!";
-        setTimeout(() => (nbBtn.textContent = "📓 Save to Notebook"), 1500);
+        setTimeout(() => (nbBtn.textContent = "📓 Save to Notebook"), 1400);
       };
-      toolsRow.appendChild(nbBtn);
+      row.appendChild(nbBtn);
 
-      bubble.appendChild(toolsRow);
+      body.appendChild(row);
     }
 
-    function renderActionCard(bubble, payload) {
+    // ------------------------------------------------------------------
+    // Action Cards (In-App + Admin Firebase Instant + Admin GitHub Surgical Edit)
+    // ------------------------------------------------------------------
+    function renderActionCard(body, payload) {
       const { action, args = {} } = payload;
       const card = document.createElement("div");
       card.className = "lai-action-card";
@@ -1449,89 +1483,171 @@
         card.innerHTML = `
           <div class="lai-action-title">📚 ${esc(args.lesson_name || "Lumina Lesson")}</div>
           <div class="lai-action-sub">${esc(args.summary || `${args.subject || ""} • ${args.year || "2026"} ${args.category || "theory"}`)}</div>
-          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open Lesson</button></div>
-        `;
+          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open Lesson</button></div>`;
         card.querySelector(".lai-action-cta").onclick = () => {
           closeShell();
           window.LuminaApp?.navigateToLesson?.({
-            subject: args.subject,
-            teacherId: args.teacher_id,
-            lessonId: args.lesson_id,
-            lessonName: args.lesson_name,
-            year: args.year || "2026",
-            category: args.category || "theory",
+            subject: args.subject, teacherId: args.teacher_id, lessonId: args.lesson_id,
+            lessonName: args.lesson_name, year: args.year || "2026", category: args.category || "theory",
           });
         };
       } else if (action === "send_lumina_message") {
         card.innerHTML = `
           <div class="lai-action-title">📨 Send Message to ${esc(args.recipient_name || "Recipient")}</div>
           <div class="lai-action-sub">"${esc(args.message_text || "")}"</div>
-          <div class="lai-action-row"><button class="lai-action-cta">✓ Send Now</button></div>
-        `;
+          <div class="lai-action-row"><button class="lai-action-cta">✓ Send Now</button></div>`;
         const btn = card.querySelector(".lai-action-cta");
         btn.onclick = () => {
-          const ok = window.LuminaChat?.sendMessageByRecipient?.(
-            args.recipient_name,
-            args.message_text
-          );
-          if (ok) {
-            btn.disabled = true;
-            btn.textContent = "✓ Sent to Lumina Chat!";
-          } else {
-            window.LuminaToast?.(`"${args.recipient_name}" chat එක හොයාගන්න බැරි වුණා — Messages open කරලා පරීක්ෂා කරන්න.`);
-          }
+          const ok = window.LuminaChat?.sendMessageByRecipient?.(args.recipient_name, args.message_text);
+          if (ok) { btn.disabled = true; btn.textContent = "✓ Sent!"; }
+          else window.LuminaToast?.(`"${args.recipient_name}" chat එක හොයාගන්න බැරි වුණා.`);
         };
       } else if (action === "open_lumina_section") {
         card.innerHTML = `
-          <div class="lai-action-title">🧭 ${esc(args.label || args.section || "Open Section")}</div>
-          <div class="lai-action-row"><button class="lai-action-cta">Open Now →</button></div>
-        `;
+          <div class="lai-action-title">🧭 ${esc(args.label || args.section)}</div>
+          <div class="lai-action-row"><button class="lai-action-cta">Open Now →</button></div>`;
         card.querySelector(".lai-action-cta").onclick = () => {
           closeShell();
           window.LuminaApp?.switchView?.(args.section || "home");
+        };
+      } else if (action === "admin_update_firebase_config") {
+        card.innerHTML = `
+          <div class="lai-action-title">🛡️ Admin Instant Live Update (${esc(args.config_type)})</div>
+          <div class="lai-action-sub">${esc(args.summary || "")}</div>
+          <div class="lai-action-row"><button class="lai-action-cta">✓ Confirm & Apply Live</button></div>`;
+        const btn = card.querySelector(".lai-action-cta");
+        btn.onclick = () => {
+          try {
+            const data = JSON.parse(args.payload_json || "{}");
+            if (args.config_type === "uiDesign" && data.designId) {
+              window.LuminaApp?.saveUiDesign?.(data.designId);
+              window.LuminaApp?.applyUiDesign?.(data.designId);
+            } else if (args.config_type === "visibility" && data.year) {
+              const vis = window.LuminaApp?.getVisibilityConfig?.() || {};
+              vis[data.year] = { ...(vis[data.year] || {}), visible: !!data.visible };
+              window.LuminaApp?.saveVisibilityConfig?.(vis);
+            } else if (args.config_type === "infoBox") {
+              const cur = window.LuminaApp?.getInfoBoxConfig?.() || { version: 1 };
+              const next = { ...cur, ...data, version: data.bumpVersion ? (Number(cur.version || 1) + 1) : cur.version };
+              window.LuminaApp?.saveInfoBoxConfig?.(next);
+            } else if (args.config_type === "links") {
+              const cur = window.LuminaApp?.getSocialAndDownloadLinks?.() || {};
+              window.LuminaApp?.saveSocialAndDownloadLinks?.({ ...cur, ...data });
+            }
+            btn.disabled = true;
+            btn.textContent = "✓ Applied Live!";
+            notifyCompletion("Admin Update Applied", args.summary || "Live site updated!");
+          } catch (err) {
+            window.LuminaToast?.(`Update error: ${err.message}`);
+          }
+        };
+      } else if (action === "admin_propose_github_code_edit") {
+        card.innerHTML = `
+          <div class="lai-action-title">🛡️ Admin Surgical Code Edit — ${esc(args.file_path)}</div>
+          <div class="lai-action-sub">${esc(args.summary || args.edit_instruction || "")}</div>
+          <div class="lai-diff-box" style="display:none;"></div>
+          <div class="lai-action-row">
+            <button class="lai-action-cta" data-step="propose">🔍 Prepare Surgical Patch</button>
+          </div>`;
+        const diffBox = card.querySelector(".lai-diff-box");
+        const row = card.querySelector(".lai-action-row");
+        let proposedPatch = null;
+
+        row.querySelector('[data-step="propose"]').onclick = async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          btn.textContent = "Generating surgical patch...";
+          try {
+            const headers = { "Content-Type": "application/json" };
+            const tok = await getAuthToken();
+            if (tok) headers["Authorization"] = `Bearer ${tok}`;
+            const res = await fetch(`${API_BASE}/api/ai/admin/github/propose`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify({ file_path: args.file_path, edit_instruction: args.edit_instruction }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            proposedPatch = await res.json();
+            diffBox.style.display = "block";
+            diffBox.textContent = `--- FIND ---\n${proposedPatch.find_preview}\n\n+++ REPLACE +++\n${proposedPatch.replace_preview}`;
+            row.innerHTML = `<button class="lai-action-cta" data-step="commit">🚀 Approve & Deploy to GitHub</button>`;
+            row.querySelector('[data-step="commit"]').onclick = async (ev) => {
+              const cbtn = ev.currentTarget;
+              cbtn.disabled = true;
+              cbtn.textContent = "Deploying...";
+              try {
+                const cRes = await fetch(`${API_BASE}/api/ai/admin/github/commit`, {
+                  method: "POST",
+                  headers,
+                  body: JSON.stringify({
+                    file_path: proposedPatch.file_path,
+                    new_content: proposedPatch.new_content,
+                    sha: proposedPatch.sha,
+                    commit_message: args.commit_message || "Surgical site update via Lumina AI",
+                  }),
+                });
+                if (!cRes.ok) throw new Error(await cRes.text());
+                const deployed = await cRes.json();
+                cbtn.textContent = "✓ Deployed to GitHub!";
+                if (deployed.commit_url) {
+                  const link = document.createElement("a");
+                  link.className = "lai-mini-btn";
+                  link.href = deployed.commit_url;
+                  link.target = "_blank";
+                  link.textContent = "🔗 View Commit / Rollback";
+                  row.appendChild(link);
+                }
+                notifyCompletion("Site Deployed", `${args.file_path} updated on GitHub!`);
+              } catch (err2) {
+                cbtn.disabled = false;
+                cbtn.textContent = "Retry Deploy";
+                window.LuminaToast?.(`Deploy failed: ${err2.message}`);
+              }
+            };
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = "Retry Prepare Patch";
+            diffBox.style.display = "block";
+            diffBox.textContent = `Error: ${err.message}`;
+          }
         };
       } else {
         return;
       }
 
-      bubble.appendChild(card);
+      body.appendChild(card);
       messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
     function renderChatMessages() {
       const s = getActiveSession();
       messagesEl.innerHTML = "";
-      if (!s.messages.length) {
-        renderWelcome();
-        return;
-      }
-      for (const m of s.messages) {
-        appendBubble(m.role, m.text, {
-          imageUrl: m.imageUrl,
-          videoUrl: m.videoUrl,
-        });
-      }
+      if (!s.messages.length) { renderWelcome(); return; }
+      s.messages.forEach((m, idx) => {
+        if (m.role === "user") appendUserTurn(m.text, idx);
+        else appendModelTurn(m.text, { imageUrl: m.imageUrl, videoUrl: m.videoUrl });
+      });
     }
 
     // ------------------------------------------------------------------
-    // Sub-Modals: Library, Images/Videos, Scheduled, Students, Notebooks, Website Preview, Settings
+    // Sub-Modals (Library, Notebooks, Students, Scheduled, Settings, Preview)
     // ------------------------------------------------------------------
-    function openSubmodal(title, htmlOrFn) {
+    function openSubmodal(title, fn) {
       submodalTitle.textContent = title;
       submodalBody.innerHTML = "";
-      if (typeof htmlOrFn === "function") htmlOrFn(submodalBody);
-      else submodalBody.innerHTML = htmlOrFn;
+      submodalBody.style.padding = "16px";
+      fn(submodalBody);
       submodal.classList.add("open");
     }
     document.getElementById("lai-submodal-close").onclick = () => submodal.classList.remove("open");
 
     function openWebsitePreview(htmlCode) {
       openSubmodal("👁️ Live Website Preview", (body) => {
+        body.style.padding = "10px";
         const iframe = document.createElement("iframe");
         iframe.className = "lai-preview-iframe";
         iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-modals");
         iframe.srcdoc = htmlCode;
-        body.style.padding = "10px";
         body.appendChild(iframe);
       });
     }
@@ -1542,101 +1658,57 @@
       openSubmodal(nb ? `📓 ${nb.title}` : "📓 New Notebook", (body) => {
         body.innerHTML = `
           <div style="display:flex;flex-direction:column;gap:12px;max-width:640px;margin:0 auto;">
-            <input id="lai-nb-title" value="${esc(nb?.title || "")}" placeholder="Notebook Title (e.g. Physics Optics Notes)"
+            <input id="lai-nb-title" value="${esc(nb?.title || "")}" placeholder="Notebook Title"
               style="padding:12px;border-radius:14px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.07);color:#fff;font-size:15px;" />
-            <textarea id="lai-nb-content" rows="12" placeholder="Paste your notes, syllabus points, or project details here..."
+            <textarea id="lai-nb-content" rows="12" placeholder="Paste your notes or project specs..."
               style="padding:12px;border-radius:14px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.07);color:#fff;font-size:14px;line-height:1.5;">${esc(nb?.content || "")}</textarea>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button class="lai-action-cta" id="lai-nb-save">💾 Save Notebook</button>
-              <button class="lai-mini-btn" id="lai-nb-attach" style="padding:8px 14px;font-size:13px;">✦ Use in Current Chat</button>
-              ${nb ? `<button class="lai-mini-btn" id="lai-nb-del" style="padding:8px 14px;color:#fca5a5;border-color:rgba(248,113,113,0.4);">🗑 Delete</button>` : ""}
+              <button class="lai-action-cta" id="lai-nb-save">💾 Save</button>
+              <button class="lai-mini-btn" id="lai-nb-attach" style="padding:8px 14px;">✦ Use in Chat</button>
+              ${nb ? `<button class="lai-mini-btn" id="lai-nb-del" style="padding:8px 14px;color:#fca5a5;">🗑 Delete</button>` : ""}
             </div>
-          </div>
-        `;
-        body.querySelector("#lai-nb-save").onclick = () => {
+          </div>`;
+        const saveCurrent = () => {
           const title = body.querySelector("#lai-nb-title").value.trim() || "Untitled Notebook";
           const content = body.querySelector("#lai-nb-content").value.trim();
-          if (nb) {
-            nb.title = title;
-            nb.content = content;
-            nb.updatedAt = Date.now();
-          } else {
-            notebooks.unshift({ id: `nb_${Date.now()}`, title, content, updatedAt: Date.now() });
-          }
-          saveJson(STORE_NOTEBOOKS, notebooks);
-          submodal.classList.remove("open");
-          window.LuminaToast?.("Notebook saved!");
+          if (nb) { nb.title = title; nb.content = content; nb.updatedAt = Date.now(); return nb.id; }
+          const id = `nb_${Date.now()}`;
+          notebooks.unshift({ id, title, content, updatedAt: Date.now() });
+          return id;
         };
-        body.querySelector("#lai-nb-attach").onclick = () => {
-          const title = body.querySelector("#lai-nb-title").value.trim() || "Untitled Notebook";
-          const content = body.querySelector("#lai-nb-content").value.trim();
-          let targetId = nb?.id;
-          if (nb) {
-            nb.title = title;
-            nb.content = content;
-          } else {
-            targetId = `nb_${Date.now()}`;
-            notebooks.unshift({ id: targetId, title, content, updatedAt: Date.now() });
-          }
-          saveJson(STORE_NOTEBOOKS, notebooks);
-          activeNotebookId = targetId;
-          renderActiveChips();
-          submodal.classList.remove("open");
-        };
-        const delBtn = body.querySelector("#lai-nb-del");
-        if (delBtn && nb) {
-          delBtn.onclick = () => {
-            notebooks = notebooks.filter((x) => x.id !== nb.id);
-            if (activeNotebookId === nb.id) activeNotebookId = null;
-            saveJson(STORE_NOTEBOOKS, notebooks);
-            renderActiveChips();
-            submodal.classList.remove("open");
-          };
-        }
+        body.querySelector("#lai-nb-save").onclick = () => { saveCurrent(); saveJson(STORE_NOTEBOOKS, notebooks); submodal.classList.remove("open"); };
+        body.querySelector("#lai-nb-attach").onclick = () => { activeNotebookId = saveCurrent(); saveJson(STORE_NOTEBOOKS, notebooks); renderActiveChips(); submodal.classList.remove("open"); };
+        body.querySelector("#lai-nb-del")?.addEventListener("click", () => {
+          notebooks = notebooks.filter((x) => x.id !== nb.id);
+          if (activeNotebookId === nb.id) activeNotebookId = null;
+          saveJson(STORE_NOTEBOOKS, notebooks); renderActiveChips(); submodal.classList.remove("open");
+        });
       });
     }
 
     function openLibraryModal(onlyMedia = false) {
       closeDrawer();
-      const items = onlyMedia
-        ? libraryItems.filter((i) => i.type === "image" || i.type === "video")
-        : libraryItems;
+      const items = onlyMedia ? libraryItems.filter((i) => i.type === "image" || i.type === "video") : libraryItems;
       openSubmodal(onlyMedia ? "🖼️ Images & Videos" : "⊞ Library", (body) => {
-        let html = "";
-        if (onlyMedia) {
-          html += `
-            <div style="display:flex;gap:10px;margin-bottom:16px;">
-              <button class="lai-action-cta" id="lai-quick-img">🎨 Create Photo</button>
-              <button class="lai-action-cta" id="lai-quick-vid" style="background:linear-gradient(135deg,#c026d3,#7c3aed);">🎬 Create Video</button>
-            </div>`;
-        }
-        if (!items.length) {
-          html += `<p style="color:#94a3b8;font-size:14px;">No saved creations yet. Generate a photo, video, or website in Lumina AI and it will appear here automatically!</p>`;
-        } else {
+        let html = onlyMedia
+          ? `<div style="display:flex;gap:10px;margin-bottom:16px;"><button class="lai-action-cta" id="lai-q-img">🎨 Photo</button><button class="lai-action-cta" id="lai-q-vid">🎬 Video</button></div>`
+          : "";
+        if (!items.length) html += `<p style="color:#94a3b8;">No creations yet.</p>`;
+        else {
           html += `<div class="lai-card-grid">` + items.map((it, idx) => {
-            if (it.type === "image") {
-              return `<div class="lai-lib-card"><img src="${it.url}" alt="Photo"/><div style="font-size:12px;color:#cbd5e1;">${esc(it.prompt).slice(0, 48)}</div><a class="lai-mini-btn" href="${it.url}" download="lumina-photo-${idx}.png">⬇ Save</a></div>`;
-            }
-            if (it.type === "video") {
-              return `<div class="lai-lib-card"><video src="${it.url}" controls playsinline></video><div style="font-size:12px;color:#cbd5e1;">${esc(it.prompt).slice(0, 48)}</div><a class="lai-mini-btn" href="${it.url}" download="lumina-video-${idx}.mp4">⬇ Save</a></div>`;
-            }
-            return `<div class="lai-lib-card"><div style="font-size:28px;">🌐</div><div style="font-size:12.5px;font-weight:600;">${esc(it.prompt).slice(0, 50)}</div><button class="lai-mini-btn" data-prev-idx="${idx}">👁️ Preview</button></div>`;
+            if (it.type === "image") return `<div class="lai-lib-card"><img src="${it.url}"/><div style="font-size:12px;">${esc(it.prompt).slice(0, 44)}</div><button class="lai-mini-btn" data-dl-idx="${idx}">⬇ Save</button></div>`;
+            if (it.type === "video") return `<div class="lai-lib-card"><video src="${it.url}" controls playsinline></video><div style="font-size:12px;">${esc(it.prompt).slice(0, 44)}</div><button class="lai-mini-btn" data-dl-idx="${idx}">⬇ Save</button></div>`;
+            return `<div class="lai-lib-card"><div style="font-size:26px;">🌐</div><div style="font-size:12px;">${esc(it.prompt).slice(0, 46)}</div><button class="lai-mini-btn" data-prev-idx="${idx}">👁️ Preview</button></div>`;
           }).join("") + `</div>`;
         }
         body.innerHTML = html;
-        body.querySelector("#lai-quick-img")?.addEventListener("click", () => {
-          submodal.classList.remove("open");
-          mediaMode = "image";
-          renderActiveChips();
-          updatePlaceholder();
-          inputEl.focus();
-        });
-        body.querySelector("#lai-quick-vid")?.addEventListener("click", () => {
-          submodal.classList.remove("open");
-          mediaMode = "video";
-          renderActiveChips();
-          updatePlaceholder();
-          inputEl.focus();
+        body.querySelector("#lai-q-img")?.addEventListener("click", () => { submodal.classList.remove("open"); mediaMode = "image"; renderActiveChips(); updatePlaceholder(); inputEl.focus(); });
+        body.querySelector("#lai-q-vid")?.addEventListener("click", () => { submodal.classList.remove("open"); mediaMode = "video"; renderActiveChips(); updatePlaceholder(); inputEl.focus(); });
+        body.querySelectorAll("[data-dl-idx]").forEach((b) => {
+          b.onclick = () => {
+            const it = items[Number(b.dataset.dlIdx)];
+            directSaveFile(it.url, `Lumina_AI_${Date.now()}.${it.type === "video" ? "mp4" : "png"}`, it.type);
+          };
         });
         body.querySelectorAll("[data-prev-idx]").forEach((b) => {
           b.onclick = () => openWebsitePreview(items[Number(b.dataset.prevIdx)].html);
@@ -1647,67 +1719,37 @@
     function openStudentsModal() {
       closeDrawer();
       const syl = window.LuminaSyllabus?.defaultSyllabus || {};
-      openSubmodal("🎓 A/L Students Hub (2019 Syllabus)", (body) => {
-        const subjects = [
-          { id: "physics", label: "⚛️ Physics" },
-          { id: "chemistry", label: "🧪 Chemistry" },
-          { id: "biology", label: "🧬 Biology" },
-          { id: "combined_maths", label: "📐 Combined Maths" },
+      openSubmodal("🎓 A/L Students Hub", (body) => {
+        const subs = [
+          { id: "physics", label: "⚛️ Physics" }, { id: "chemistry", label: "🧪 Chemistry" },
+          { id: "biology", label: "🧬 Biology" }, { id: "combined_maths", label: "📐 Combined Maths" },
         ];
-        body.innerHTML = subjects.map((sub) => {
-          const lessons = syl[sub.id] || [];
-          return `
-            <h3 style="margin:14px 0 8px;font-size:15px;color:#7dd3fc;">${sub.label}</h3>
-            <div style="display:flex;flex-wrap:wrap;gap:7px;">
-              ${lessons.map((l) => `
-                <button class="lai-mini-btn" data-stu-sub="${sub.id}" data-stu-id="${l.id}" data-stu-title="${esc(l.title)}">
-                  ${esc(l.title.split("—")[0].trim())}
-                </button>`).join("")}
-            </div>`;
-        }).join("");
-
-        body.querySelectorAll("[data-stu-id]").forEach((btn) => {
-          btn.onclick = () => {
-            submodal.classList.remove("open");
-            inputEl.value = `${btn.dataset.stuTitle} පාඩම සරලව පැහැදිලි කරලා ප්‍රධාන කරුණු කියලා දෙන්න.`;
-            handleSend();
-          };
+        body.innerHTML = subs.map((s) => `
+          <h3 style="margin:14px 0 8px;font-size:15px;color:#7dd3fc;">${s.label}</h3>
+          <div style="display:flex;flex-wrap:wrap;gap:7px;">
+            ${(syl[s.id] || []).map((l) => `<button class="lai-mini-btn" data-st="${esc(l.title)}">${esc(l.title.split("—")[0].trim())}</button>`).join("")}
+          </div>`).join("");
+        body.querySelectorAll("[data-st]").forEach((b) => {
+          b.onclick = () => { submodal.classList.remove("open"); inputEl.value = `${b.dataset.st} පාඩම සරලව පැහැදිලි කරන්න.`; handleSend(); };
         });
       });
     }
 
     function openScheduledModal() {
       closeDrawer();
-      openSubmodal("🕒 Scheduled Study Tasks", (body) => {
+      openSubmodal("🕒 Scheduled Tasks", (body) => {
         const render = () => {
           body.innerHTML = `
             <div style="display:flex;gap:8px;margin-bottom:14px;">
-              <input id="lai-sched-in" placeholder="Add study reminder or task..." style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.07);color:#fff;" />
-              <button class="lai-action-cta" id="lai-sched-add">Add</button>
+              <input id="lai-sc-in" placeholder="Add study reminder..." style="flex:1;padding:10px;border-radius:12px;border:1px solid rgba(255,255,255,0.18);background:rgba(255,255,255,0.07);color:#fff;" />
+              <button class="lai-action-cta" id="lai-sc-add">Add</button>
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${scheduledItems.length
-                ? scheduledItems.map((it, i) => `
-                  <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 13px;border-radius:14px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);">
-                    <span>${esc(it.text)}</span>
-                    <button class="lai-del-chat" data-sdel="${i}">✕</button>
-                  </div>`).join("")
-                : `<p style="color:#94a3b8;font-size:13.5px;">No scheduled tasks yet.</p>`}
-            </div>`;
-          body.querySelector("#lai-sched-add").onclick = () => {
-            const val = body.querySelector("#lai-sched-in").value.trim();
-            if (!val) return;
-            scheduledItems.unshift({ text: val, createdAt: Date.now() });
-            saveJson(STORE_SCHEDULED, scheduledItems);
-            render();
+            ${scheduledItems.map((it, i) => `<div style="display:flex;justify-content:space-between;padding:10px 12px;margin-bottom:7px;border-radius:12px;background:rgba(255,255,255,0.06);"><span>${esc(it.text)}</span><button class="lai-del-chat" data-sd="${i}">✕</button></div>`).join("")}`;
+          body.querySelector("#lai-sc-add").onclick = () => {
+            const v = body.querySelector("#lai-sc-in").value.trim();
+            if (v) { scheduledItems.unshift({ text: v }); saveJson(STORE_SCHEDULED, scheduledItems); render(); }
           };
-          body.querySelectorAll("[data-sdel]").forEach((b) => {
-            b.onclick = () => {
-              scheduledItems.splice(Number(b.dataset.sdel), 1);
-              saveJson(STORE_SCHEDULED, scheduledItems);
-              render();
-            };
-          });
+          body.querySelectorAll("[data-sd]").forEach((b) => (b.onclick = () => { scheduledItems.splice(Number(b.dataset.sd), 1); saveJson(STORE_SCHEDULED, scheduledItems); render(); }));
         };
         render();
       });
@@ -1717,46 +1759,35 @@
       closeDrawer();
       openSubmodal("⚙️ Lumina AI Settings", (body) => {
         body.innerHTML = `
-          <div style="display:flex;flex-direction:column;gap:14px;max-width:520px;">
-            <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
-              <span>🌐 Real-time Google Web Search</span>
-              <input type="checkbox" id="lai-set-search" ${prefs.useSearch ? "checked" : ""} />
+          <div style="display:flex;flex-direction:column;gap:12px;max-width:520px;">
+            <label style="display:flex;justify-content:space-between;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
+              <span>🌐 Real-time Google Web Search</span><input type="checkbox" id="lai-s-web" ${prefs.useSearch ? "checked" : ""}/>
             </label>
-            <label style="display:flex;justify-content:space-between;align-items:center;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
-              <span>🧮 Python Math & Code Solver</span>
-              <input type="checkbox" id="lai-set-code" ${prefs.useCodeExec ? "checked" : ""} />
+            <label style="display:flex;justify-content:space-between;padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
+              <span>🧮 Python Math & Code Solver</span><input type="checkbox" id="lai-s-code" ${prefs.useCodeExec ? "checked" : ""}/>
             </label>
-            <div style="padding:12px;border-radius:14px;background:rgba(255,255,255,0.06);">
-              <div style="margin-bottom:8px;">🗣️ Default Voice Typing Language</div>
-              <select id="lai-set-vlang" style="width:100%;padding:9px;border-radius:10px;background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,0.2);">
-                <option value="si-LK" ${prefs.voiceLang === "si-LK" ? "selected" : ""}>සිංහල (Sinhala)</option>
-                <option value="en-US" ${prefs.voiceLang === "en-US" ? "selected" : ""}>English</option>
-                <option value="ta-LK" ${prefs.voiceLang === "ta-LK" ? "selected" : ""}>தமிழ் (Tamil)</option>
-              </select>
-            </div>
-            <button class="lai-action-cta" id="lai-set-save">Save Preferences</button>
-          </div>
-        `;
-        body.querySelector("#lai-set-save").onclick = () => {
-          prefs.useSearch = body.querySelector("#lai-set-search").checked;
-          prefs.useCodeExec = body.querySelector("#lai-set-code").checked;
-          prefs.voiceLang = body.querySelector("#lai-set-vlang").value;
+            <select id="lai-s-vl" style="padding:11px;border-radius:12px;background:#0f172a;color:#fff;border:1px solid rgba(255,255,255,0.2);">
+              <option value="si-LK" ${prefs.voiceLang === "si-LK" ? "selected" : ""}>🗣️ සිංහල (Sinhala)</option>
+              <option value="en-US" ${prefs.voiceLang === "en-US" ? "selected" : ""}>🗣️ English</option>
+              <option value="ta-LK" ${prefs.voiceLang === "ta-LK" ? "selected" : ""}>🗣️ தமிழ் (Tamil)</option>
+            </select>
+            <button class="lai-action-cta" id="lai-s-save">Save Preferences</button>
+          </div>`;
+        body.querySelector("#lai-s-save").onclick = () => {
+          prefs.useSearch = body.querySelector("#lai-s-web").checked;
+          prefs.useCodeExec = body.querySelector("#lai-s-code").checked;
+          prefs.voiceLang = body.querySelector("#lai-s-vl").value;
           saveJson(STORE_PREFS, prefs);
           updateVoiceLangLabel();
           submodal.classList.remove("open");
-          window.LuminaToast?.("Lumina AI settings saved!");
         };
       });
     }
 
     // ------------------------------------------------------------------
-    // Voice Typing (Sinhala si-LK / English / Tamil + iOS Fallback)
+    // Voice Typing (Sinhala / English / Tamil + iOS Fallback)
     // ------------------------------------------------------------------
-    let recognition = null;
-    let mediaRecorder = null;
-    let audioChunks = [];
-    let isRecording = false;
-
+    let recognition = null, mediaRecorder = null, audioChunks = [], isRecording = false;
     function updateVoiceLangLabel() {
       const m = { "si-LK": "සිංහල", "en-US": "English", "ta-LK": "தமிழ்" };
       document.getElementById("lai-vl-text").textContent = m[prefs.voiceLang] || "සිංහල";
@@ -1765,20 +1796,17 @@
 
     async function toggleVoice() {
       if (isRecording) {
-        isRecording = false;
-        micBtn.classList.remove("recording");
+        isRecording = false; micBtn.classList.remove("recording");
         if (recognition) { try { recognition.stop(); } catch {} }
         if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
         return;
       }
-
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SpeechRec) {
         try {
           recognition = new SpeechRec();
           recognition.lang = prefs.voiceLang || "si-LK";
           recognition.interimResults = true;
-          recognition.continuous = false;
           const base = inputEl.value ? `${inputEl.value} ` : "";
           recognition.onstart = () => { isRecording = true; micBtn.classList.add("recording"); };
           recognition.onresult = (ev) => {
@@ -1787,14 +1815,11 @@
             inputEl.value = base + t;
             persistCurrentDraft();
           };
-          recognition.onerror = () => { isRecording = false; micBtn.classList.remove("recording"); };
-          recognition.onend = () => { isRecording = false; micBtn.classList.remove("recording"); };
+          recognition.onerror = recognition.onend = () => { isRecording = false; micBtn.classList.remove("recording"); };
           recognition.start();
           return;
         } catch {}
       }
-
-      // Fallback for iOS Safari / Firefox
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
@@ -1807,45 +1832,34 @@
           fd.append("audio", blob, "voice.webm");
           fd.append("lang", prefs.voiceLang || "si-LK");
           const headers = {};
-          const token = await getAuthToken();
-          if (token) headers["Authorization"] = `Bearer ${token}`;
+          const tok = await getAuthToken();
+          if (tok) headers["Authorization"] = `Bearer ${tok}`;
           inputEl.placeholder = "Transcribing voice...";
           try {
             const res = await fetch(`${API_BASE}/api/ai/transcribe`, { method: "POST", headers, body: fd });
             if (res.ok) {
-              const data = await res.json();
-              if (data.text) {
-                inputEl.value = inputEl.value ? `${inputEl.value} ${data.text}` : data.text;
-                persistCurrentDraft();
-              }
+              const d = await res.json();
+              if (d.text) { inputEl.value = inputEl.value ? `${inputEl.value} ${d.text}` : d.text; persistCurrentDraft(); }
             }
-          } finally {
-            updatePlaceholder();
-          }
+          } finally { updatePlaceholder(); }
         };
         mediaRecorder.start();
         isRecording = true;
         micBtn.classList.add("recording");
-      } catch {
-        window.LuminaToast?.("Voice typing සඳහා Microphone permission අවශ්‍යයි.");
-      }
+      } catch { window.LuminaToast?.("Voice typing සඳහා Microphone permission අවශ්‍යයි."); }
     }
 
     // ------------------------------------------------------------------
-    // Send Handler (Chat, Task, Unlimited Photo, Unlimited Video)
+    // Smooth Word-by-Word Typing Queue + Send Handler
     // ------------------------------------------------------------------
-    function buildLiveSiteContext() {
-      const rooms = window.LuminaChat?.getRoomsSummary?.() || [];
-      const teachers = (window.LuminaSyllabus?.teachers || []).map((t) => ({
-        id: t.id, name: t.name, subjectId: t.subjectId,
-      }));
-      return JSON.stringify({ rooms: rooms.slice(0, 40), teachers });
-    }
-
     async function handleSend() {
       if (isStreaming) return;
       const text = inputEl.value.trim();
       if (!text && !pendingFiles.length) return;
+
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
 
       plusSheet.classList.remove("open");
       isStreaming = true;
@@ -1855,25 +1869,23 @@
       session.draft = "";
       session.workspaceMode = workspaceMode;
       session.updatedAt = Date.now();
-      if (session.title === "New Chat" && text) {
-        session.title = text.slice(0, 46);
-      }
+      if (session.title === "New Chat" && text) session.title = text.slice(0, 44);
+      const taskLabel = session.title || "Lumina AI Task";
 
       inputEl.value = "";
       inputEl.style.height = "auto";
 
-      const userLabel = pendingFiles.length
-        ? `${text}\n[${pendingFiles.map((f) => f.name).join(", ")}]`
-        : text;
-      appendBubble("user", userLabel);
+      const userLabel = pendingFiles.length ? `${text}\n[${pendingFiles.map((f) => f.name).join(", ")}]` : text;
+      const userMsgIdx = session.messages.length;
+      appendUserTurn(userLabel, userMsgIdx);
 
       const headers = {};
-      const token = await getAuthToken();
-      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const tok = await getAuthToken();
+      if (tok) headers["Authorization"] = `Bearer ${tok}`;
 
-      // 1. Unlimited Photo Generation
+      // 1. Photo Generation
       if (mediaMode === "image") {
-        const temp = appendBubble("model", "✨ Lumina AI ඔයාගේ photo එක හදමින් ඉන්නවා...", { isTemp: true });
+        const turn = appendModelTurn("Photo එක හදමින් ඉන්නවා...", { isThinking: true });
         try {
           const res = await fetch(`${API_BASE}/api/ai/image`, {
             method: "POST",
@@ -1882,24 +1894,23 @@
           });
           if (!res.ok) throw new Error(await res.text());
           const data = await res.json();
-          temp.remove();
-          appendBubble("model", "ඔන්න ඔයාගේ photo එක හැදුනා!", { imageUrl: data.data_url });
+          turn.wrap.remove();
+          appendModelTurn("ඔන්න ඔයාගේ photo එක හැදුනා!", { imageUrl: data.data_url });
           session.messages.push({ role: "user", text }, { role: "model", text: "Photo generated", imageUrl: data.data_url });
           libraryItems.unshift({ type: "image", prompt: text, url: data.data_url, ts: Date.now() });
           saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
           saveJson(STORE_CHATS, sessions.slice(0, 60));
+          notifyCompletion("Photo Ready", `"${text.slice(0, 38)}" සම්පූර්ණයි!`);
         } catch (err) {
-          temp.textContent = `Photo Error: ${err.message}`;
-        } finally {
-          isStreaming = false;
-          sendBtn.disabled = false;
-        }
+          turn.spark.classList.remove("thinking");
+          turn.body.textContent = `Photo Error: ${err.message}`;
+        } finally { isStreaming = false; sendBtn.disabled = false; }
         return;
       }
 
-      // 2. Unlimited Video Generation
+      // 2. Video Generation
       if (mediaMode === "video") {
-        const temp = appendBubble("model", "🎬 Lumina AI ඔයාගේ video එක render කරමින් ඉන්නවා (තත්පර කිහිපයක් ඉන්න)...", { isTemp: true });
+        const turn = appendModelTurn("Video එක render කරමින් ඉන්නවා...", { isThinking: true });
         try {
           const res = await fetch(`${API_BASE}/api/ai/video`, {
             method: "POST",
@@ -1909,30 +1920,34 @@
           if (!res.ok) throw new Error(await res.text());
           const data = await res.json();
           const videoSrc = data.data_url || data.video_url;
-          temp.remove();
-          appendBubble("model", "ඔන්න ඔයාගේ video එක හැදුනා!", { videoUrl: videoSrc });
+          turn.wrap.remove();
+          appendModelTurn("ඔන්න ඔයාගේ video එක හැදුනා!", { videoUrl: videoSrc });
           session.messages.push({ role: "user", text }, { role: "model", text: "Video generated", videoUrl: videoSrc });
           libraryItems.unshift({ type: "video", prompt: text, url: videoSrc, ts: Date.now() });
           saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
           saveJson(STORE_CHATS, sessions.slice(0, 60));
+          notifyCompletion("Video Ready", `"${text.slice(0, 38)}" සම්පූර්ණයි!`);
         } catch (err) {
-          temp.textContent = `Video Error: ${err.message}`;
-        } finally {
-          isStreaming = false;
-          sendBtn.disabled = false;
-        }
+          turn.spark.classList.remove("thinking");
+          turn.body.textContent = `Video Error: ${err.message}`;
+        } finally { isStreaming = false; sendBtn.disabled = false; }
         return;
       }
 
-      // 3. Streaming Chat / Task
+      // 3. Streaming Chat / Task with Smooth Word-by-Word Typing Animation
+      const profile = getUserProfile();
       const fd = new FormData();
       fd.append("message", text);
       fd.append("mode", prefs.speedMode || "balanced");
       fd.append("workspace_mode", workspaceMode);
       fd.append("use_search", String(prefs.useSearch));
       fd.append("use_code_exec", String(prefs.useCodeExec));
-      fd.append("user_name", getUserProfile().name);
-      fd.append("site_context", buildLiveSiteContext());
+      fd.append("user_name", profile.name);
+      fd.append("is_admin", String(profile.isAdmin));
+      fd.append("site_context", JSON.stringify({
+        rooms: (window.LuminaChat?.getRoomsSummary?.() || []).slice(0, 40),
+        teachers: (window.LuminaSyllabus?.teachers || []).map((t) => ({ id: t.id, name: t.name, subjectId: t.subjectId })),
+      }));
       if (activeNotebookId) {
         const nb = notebooks.find((n) => n.id === activeNotebookId);
         if (nb) fd.append("notebook_context", `# ${nb.title}\n${nb.content}`);
@@ -1942,8 +1957,50 @@
       pendingFiles = [];
       attachEl.innerHTML = "";
 
-      const botBubble = appendBubble("model", "✦ Thinking...", { isTemp: true });
-      let accumulated = "";
+      const turn = appendModelTurn("", { isThinking: true });
+      turn.body.innerHTML = `<span class="lai-typing-caret"></span>`;
+
+      let targetText = "";
+      let displayedLen = 0;
+      let streamFinished = false;
+      const pendingActions = [];
+      const pendingSources = [];
+
+      // Smooth 60fps word/char typewriter animator
+      const animateTyping = () => {
+        if (displayedLen < targetText.length) {
+          const step = Math.max(2, Math.ceil((targetText.length - displayedLen) / 8));
+          displayedLen = Math.min(targetText.length, displayedLen + step);
+          turn.body.innerHTML = renderMarkdown(targetText.slice(0, displayedLen)) + `<span class="lai-typing-caret"></span>`;
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+          requestAnimationFrame(animateTyping);
+        } else if (!streamFinished) {
+          requestAnimationFrame(animateTyping);
+        } else {
+          // Finalize
+          turn.spark.classList.remove("thinking");
+          turn.body.innerHTML = renderMarkdown(targetText);
+          renderMath(turn.body);
+          pendingActions.forEach((a) => renderActionCard(turn.body, a));
+          if (pendingSources.length) {
+            const sRow = document.createElement("div");
+            sRow.className = "lai-msg-tools";
+            pendingSources.forEach((s) => {
+              const a = document.createElement("a");
+              a.className = "lai-mini-btn";
+              a.href = s.url;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              a.textContent = `🔗 ${s.title}`;
+              sRow.appendChild(a);
+            });
+            turn.body.appendChild(sRow);
+          }
+          attachModelPostTools(turn.body, targetText);
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+      };
+      requestAnimationFrame(animateTyping);
 
       try {
         const res = await fetch(`${API_BASE}/api/ai/chat`, { method: "POST", headers, body: fd });
@@ -1967,64 +2024,47 @@
             const evType = evM[1].trim();
             const payload = JSON.parse(dtM[1]);
 
-            if (evType === "delta" && payload.text) {
-              accumulated += payload.text;
-              botBubble.innerHTML = renderMarkdown(accumulated);
-              messagesEl.scrollTop = messagesEl.scrollHeight;
-            } else if (evType === "action") {
-              renderActionCard(botBubble, payload);
-            } else if (evType === "sources" && Array.isArray(payload.sources)) {
-              const row = document.createElement("div");
-              row.className = "lai-msg-tools";
-              payload.sources.forEach((s) => {
-                const a = document.createElement("a");
-                a.className = "lai-mini-btn";
-                a.href = s.url;
-                a.target = "_blank";
-                a.rel = "noopener noreferrer";
-                a.textContent = `🔗 ${s.title}`;
-                row.appendChild(a);
-              });
-              botBubble.appendChild(row);
-            } else if (evType === "error") {
-              throw new Error(payload.message || "Stream error");
-            }
+            if (evType === "delta" && payload.text) targetText += payload.text;
+            else if (evType === "action") pendingActions.push(payload);
+            else if (evType === "sources" && Array.isArray(payload.sources)) pendingSources.push(...payload.sources);
+            else if (evType === "error") throw new Error(payload.message || "Stream error");
           }
         }
 
-        renderMath(botBubble);
-        attachModelPostTools(botBubble, accumulated);
-
-        // Auto-save built HTML website to Library
-        const builtHtml = extractHtmlBlock(accumulated);
+        streamFinished = true;
+        const builtHtml = extractHtmlBlock(targetText);
         if (builtHtml) {
           libraryItems.unshift({ type: "website", prompt: text, html: builtHtml, ts: Date.now() });
           saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
         }
 
-        session.messages.push({ role: "user", text: userLabel }, { role: "model", text: accumulated });
+        session.messages.push({ role: "user", text: userLabel }, { role: "model", text: targetText });
         saveJson(STORE_CHATS, sessions.slice(0, 60));
+
+        notifyCompletion(
+          workspaceMode === "task" ? "Task Completed" : "Reply Ready",
+          `${taskLabel} — වැඩේ සම්පූර්ණයි ✓`
+        );
       } catch (err) {
-        botBubble.textContent = `Lumina AI Error: ${err.message}`;
+        streamFinished = true;
+        targetText = `Lumina AI Error: ${err.message}`;
+        displayedLen = targetText.length;
+        turn.spark.classList.remove("thinking");
+        turn.body.textContent = targetText;
       } finally {
         isStreaming = false;
         sendBtn.disabled = false;
-        messagesEl.scrollTop = messagesEl.scrollHeight;
       }
     }
 
-    // ------------------------------------------------------------------
-    // Open / Close Shell & Event Wiring
-    // ------------------------------------------------------------------
+    // Open/Close & Bindings
     function openShell() {
       refreshUserAvatar();
       shell.classList.add("open");
       syncFabVisibility();
-      const s = getActiveSession();
-      inputEl.value = s.draft || "";
+      inputEl.value = getActiveSession().draft || "";
       renderChatMessages();
     }
-
     function closeShell(goHome = false) {
       persistCurrentDraft();
       plusSheet.classList.remove("open");
@@ -2049,65 +2089,33 @@
       saveJson(STORE_PREFS, prefs);
       updateModelPill();
     };
-
     root.querySelectorAll("[data-ws]").forEach((btn) => {
       btn.onclick = () => {
         workspaceMode = btn.dataset.ws;
         root.querySelectorAll("[data-ws]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
-        mediaMode = null;
-        renderActiveChips();
-        updatePlaceholder();
+        mediaMode = null; renderActiveChips(); updatePlaceholder();
       };
     });
 
-    plusBtn.onclick = (e) => {
-      e.stopPropagation();
-      plusSheet.classList.toggle("open");
-    };
+    plusBtn.onclick = (e) => { e.stopPropagation(); plusSheet.classList.toggle("open"); };
     shell.addEventListener("click", (e) => {
-      if (!e.target.closest("#lai-plus-sheet") && !e.target.closest("#lai-plus-btn")) {
-        plusSheet.classList.remove("open");
-      }
+      if (!e.target.closest("#lai-plus-sheet") && !e.target.closest("#lai-plus-btn")) plusSheet.classList.remove("open");
     });
 
-    document.getElementById("lai-act-attach").onclick = () => {
-      plusSheet.classList.remove("open");
-      fileInput.click();
-    };
+    document.getElementById("lai-act-attach").onclick = () => { plusSheet.classList.remove("open"); fileInput.click(); };
     fileInput.onchange = () => {
       pendingFiles.push(...Array.from(fileInput.files || []));
       fileInput.value = "";
       attachEl.innerHTML = pendingFiles
         .map((f, i) => `<span class="lai-file-chip">📄 ${esc(f.name)} <button data-rf="${i}" style="background:none;border:none;color:#fca5a5;cursor:pointer;">✕</button></span>`)
         .join("");
-      attachEl.querySelectorAll("[data-rf]").forEach((b) => {
-        b.onclick = () => {
-          pendingFiles.splice(Number(b.dataset.rf), 1);
-          b.parentElement.remove();
-        };
-      });
+      attachEl.querySelectorAll("[data-rf]").forEach((b) => (b.onclick = () => { pendingFiles.splice(Number(b.dataset.rf), 1); b.parentElement.remove(); }));
     };
 
-    document.getElementById("lai-act-photo").onclick = () => {
-      plusSheet.classList.remove("open");
-      mediaMode = "image";
-      renderActiveChips();
-      updatePlaceholder();
-      inputEl.focus();
-    };
-    document.getElementById("lai-act-video").onclick = () => {
-      plusSheet.classList.remove("open");
-      mediaMode = "video";
-      renderActiveChips();
-      updatePlaceholder();
-      inputEl.focus();
-    };
-    document.getElementById("lai-act-notebook").onclick = () => {
-      plusSheet.classList.remove("open");
-      if (!notebooks.length) openNotebookEditor(null);
-      else openDrawer();
-    };
+    document.getElementById("lai-act-photo").onclick = () => { plusSheet.classList.remove("open"); mediaMode = "image"; renderActiveChips(); updatePlaceholder(); inputEl.focus(); };
+    document.getElementById("lai-act-video").onclick = () => { plusSheet.classList.remove("open"); mediaMode = "video"; renderActiveChips(); updatePlaceholder(); inputEl.focus(); };
+    document.getElementById("lai-act-notebook").onclick = () => { plusSheet.classList.remove("open"); if (!notebooks.length) openNotebookEditor(null); else openDrawer(); };
     document.getElementById("lai-act-voice-lang").onclick = () => {
       const langs = ["si-LK", "en-US", "ta-LK"];
       prefs.voiceLang = langs[(langs.indexOf(prefs.voiceLang) + 1) % langs.length];
@@ -2115,18 +2123,13 @@
       updateVoiceLangLabel();
     };
 
-    document.getElementById("lai-search-toggle").onclick = () => {
-      searchInput.classList.toggle("open");
-      if (searchInput.classList.contains("open")) searchInput.focus();
-    };
+    document.getElementById("lai-search-toggle").onclick = () => { searchInput.classList.toggle("open"); if (searchInput.classList.contains("open")) searchInput.focus(); };
     searchInput.addEventListener("input", renderDrawerLists);
-
     document.getElementById("lai-filter-btn").onclick = () => {
       const order = ["all", "drafts", "task"];
       historyFilter = order[(order.indexOf(historyFilter) + 1) % order.length];
       renderDrawerLists();
     };
-
     document.getElementById("lai-add-notebook-btn").onclick = () => openNotebookEditor(null);
     document.getElementById("lai-menu-library").onclick = () => openLibraryModal(false);
     document.getElementById("lai-menu-images").onclick = () => openLibraryModal(true);
@@ -2138,52 +2141,31 @@
       openSubmodal("⋯ More Options", (body) => {
         body.innerHTML = `
           <div style="display:flex;flex-direction:column;gap:10px;max-width:460px;">
-            <button class="lai-action-cta" id="lai-export-all">⬇ Export All Chats & Notebooks (JSON)</button>
-            <button class="lai-mini-btn" id="lai-clear-drafts" style="padding:10px 14px;font-size:13px;">🧹 Clear All Unsent Drafts</button>
+            <button class="lai-action-cta" id="lai-exp">⬇ Export All Chats & Notebooks (JSON)</button>
+            <button class="lai-mini-btn" id="lai-clr-d" style="padding:10px 14px;">🧹 Clear All Unsent Drafts</button>
           </div>`;
-        body.querySelector("#lai-export-all").onclick = () => {
-          const blob = new Blob([JSON.stringify({ sessions, notebooks, scheduledItems }, null, 2)], { type: "application/json" });
-          const a = document.createElement("a");
-          a.href = URL.createObjectURL(blob);
-          a.download = `lumina-ai-backup-${Date.now()}.json`;
-          a.click();
+        body.querySelector("#lai-exp").onclick = () => {
+          const url = URL.createObjectURL(new Blob([JSON.stringify({ sessions, notebooks, scheduledItems }, null, 2)], { type: "application/json" }));
+          directSaveFile(url, `lumina-ai-backup-${Date.now()}.json`, "file");
         };
-        body.querySelector("#lai-clear-drafts").onclick = () => {
-          sessions.forEach((s) => (s.draft = ""));
-          saveJson(STORE_CHATS, sessions);
-          window.LuminaToast?.("All drafts cleared!");
-          submodal.classList.remove("open");
+        body.querySelector("#lai-clr-d").onclick = () => {
+          sessions.forEach((s) => (s.draft = "")); saveJson(STORE_CHATS, sessions); submodal.classList.remove("open");
         };
       });
     };
 
     micBtn.onclick = toggleVoice;
     sendBtn.onclick = handleSend;
-    inputEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSend();
-      }
-    });
+    inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } });
 
-    // Expose clean global controller
     window.LuminaAI = {
       open: openShell,
       close: () => closeShell(false),
-      setChatViewActive: (active) => {
-        manualChatHide = !!active;
-        syncFabVisibility();
-      },
-      refreshWelcome: () => {
-        refreshUserAvatar();
-        if (!getActiveSession().messages.length) renderWelcome();
-      },
+      setChatViewActive: (active) => { manualChatHide = !!active; syncFabVisibility(); },
+      refreshWelcome: () => { refreshUserAvatar(); if (!getActiveSession().messages.length) renderWelcome(); },
     };
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bootLuminaAI);
-  } else {
-    bootLuminaAI();
-  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootLuminaAI);
+  else bootLuminaAI();
 })();
