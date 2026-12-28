@@ -1168,7 +1168,14 @@ window.LuminaAdmin = (() => {
     });
 
     const recTeacher = document.getElementById("rec-teacher");
+    const recCategory = document.getElementById("rec-category");
     if (recTeacher) {
+      const formatTeacherOption = (t, cat) => {
+        if (cat === "rapid_revision" && t.rapidRevisionTitle) {
+          return `<option value="${t.id}">${t.rapidRevisionTitle}</option>`;
+        }
+        return `<option value="${t.id}">${t.subjectName} — ${t.name}</option>`;
+      };
       const updateRecLessons = () => {
         const teacher = window.LuminaSyllabus.teachers.find((t) => t.id === recTeacher.value);
         const lessons = window.LuminaApp.getSyllabusForSubject(teacher?.subjectId || "physics");
@@ -1184,8 +1191,17 @@ window.LuminaAdmin = (() => {
           phyPanel.classList.toggle("hidden", !teacher?.hasShadowReviewBooks);
         }
       };
+      const syncRecTeachers = () => {
+        const cat = recCategory?.value || "theory";
+        const prev = recTeacher.value;
+        const allowed = window.LuminaSyllabus.teachers.filter((t) => !t.supports || t.supports[cat] !== false);
+        recTeacher.innerHTML = allowed.map((t) => formatTeacherOption(t, cat)).join("");
+        if (allowed.some((t) => t.id === prev)) recTeacher.value = prev;
+        updateRecLessons();
+      };
+      recCategory?.addEventListener("change", syncRecTeachers);
       recTeacher.addEventListener("change", updateRecLessons);
-      updateRecLessons();
+      syncRecTeachers();
     }
 
     const recYearSel = document.getElementById("rec-year");
@@ -1291,10 +1307,19 @@ window.LuminaAdmin = (() => {
     if (prevTeacher) teacherSel.value = prevTeacher;
 
     const syncLessons = () => {
-      const isPapers = catSel.value === "papers";
+      const cat = catSel.value;
+      const isPapers = cat === "papers";
       lessonWrap?.classList.toggle("hidden", isPapers);
       document.getElementById("mgr-paper-type-wrap")?.classList.toggle("hidden", !isPapers);
-      const t = window.LuminaSyllabus.teachers.find((x) => x.id === teacherSel.value);
+      const prevT = teacherSel.value;
+      const allowed = window.LuminaSyllabus.teachers.filter((x) => !x.supports || x.supports[cat] !== false);
+      teacherSel.innerHTML = allowed.map((x) => (
+        cat === "rapid_revision" && x.rapidRevisionTitle
+          ? `<option value="${x.id}">${x.rapidRevisionTitle}</option>`
+          : `<option value="${x.id}">${x.subjectName} — ${x.name}</option>`
+      )).join("");
+      if (allowed.some((x) => x.id === prevT)) teacherSel.value = prevT;
+      const t = allowed.find((x) => x.id === teacherSel.value);
       const lessons = t ? window.LuminaApp.getSyllabusForSubject(t.subjectId) : [];
       const spOpt = t?.hasSuperPracticals
         ? `<option value="phy_super_practicals">★ Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</option>`
@@ -1733,7 +1758,7 @@ window.LuminaAdmin = (() => {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            title: `${year} ${category.toUpperCase()} — ${teacher?.name || "Lumina"}`,
+            title: `${year} ${category.replace(/_/g, " ").toUpperCase()} — ${teacher?.name || "Lumina"}`,
             body: `New Recording: ${title}`,
             topic: "all_users"
           })
@@ -2300,13 +2325,15 @@ window.LuminaAdmin = (() => {
     const vis = window.LuminaApp.getVisibilityConfig();
 
     box.innerHTML = window.LuminaSyllabus.years.map((y) => {
-      const yCfg = vis[y] || { visible: true, theory: true, revision: true, papers: true, fullPaper: true, halfPaper: true };
+      const yCfg = vis[y] || { visible: true, theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, halfPaper: true };
+      const hasRapid = y === "2026" || y === "2027";
       return `
         <div class="vis-card">
           <strong>Batch ${y}</strong>
           <label class="vis-row"><span>Show ${y} Home Button</span><input type="checkbox" data-vis="${y}.visible" ${yCfg.visible !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>${y} Theory</span><input type="checkbox" data-vis="${y}.theory" ${yCfg.theory !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>${y} Revision</span><input type="checkbox" data-vis="${y}.revision" ${yCfg.revision !== false ? "checked" : ""} /></label>
+          ${hasRapid ? `<label class="vis-row"><span>${y} Rapid Revision</span><input type="checkbox" data-vis="${y}.rapid_revision" ${yCfg.rapid_revision !== false ? "checked" : ""} /></label>` : ""}
           <label class="vis-row"><span>${y} Papers</span><input type="checkbox" data-vis="${y}.papers" ${yCfg.papers !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>Full Papers</span><input type="checkbox" data-vis="${y}.fullPaper" ${yCfg.fullPaper !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>Half Papers</span><input type="checkbox" data-vis="${y}.halfPaper" ${yCfg.halfPaper !== false ? "checked" : ""} /></label>
@@ -2318,10 +2345,10 @@ window.LuminaAdmin = (() => {
       cb.addEventListener("change", () => {
         const [year, key] = cb.dataset.vis.split(".");
         const updated = window.LuminaApp.getVisibilityConfig();
-        updated[year] = updated[year] || { visible: true, theory: true, revision: true, papers: true, fullPaper: true, halfPaper: true };
+        updated[year] = updated[year] || { visible: true, theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, halfPaper: true };
         updated[year][key] = cb.checked;
         window.LuminaApp.saveVisibilityConfig(updated);
-        window.LuminaToast?.(`Updated ${year} ${key} visibility`);
+        window.LuminaToast?.(`Updated ${year} ${key.replace(/_/g, " ")} visibility`);
       });
     });
   }

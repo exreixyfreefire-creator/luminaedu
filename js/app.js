@@ -641,6 +641,12 @@ window.LuminaApp = (() => {
     pushNavHistory();
   }
 
+  function formatCategoryLabel(catId) {
+    const found = window.LuminaSyllabus?.categories?.find((c) => c.id === catId);
+    if (found?.label) return found.label;
+    return String(catId || "").replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+
   function renderBreadcrumb() {
     const bar = document.getElementById("class-breadcrumb");
     if (!navState.year) {
@@ -653,12 +659,14 @@ window.LuminaApp = (() => {
       crumbs.push({ label: navState.year, action: () => { navState = { year: navState.year, category: null, teacherId: null, paperSubtype: null, lessonId: null }; renderClassesStage(); } });
     }
     if (navState.category) {
-      const cat = window.LuminaSyllabus.categories.find((c) => c.id === navState.category);
-      crumbs.push({ label: `${navState.year} ${cat?.label || ""}`, action: () => { navState.teacherId = null; navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
+      crumbs.push({ label: `${navState.year} ${formatCategoryLabel(navState.category)}`, action: () => { navState.teacherId = null; navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
     }
     if (navState.teacherId) {
       const t = window.LuminaSyllabus.teachers.find((x) => x.id === navState.teacherId);
-      crumbs.push({ label: t?.name || "Teacher", action: () => { navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
+      const tLabel = navState.category === "rapid_revision" && t?.rapidRevisionTitle
+        ? t.rapidRevisionTitle
+        : (t?.name || "Teacher");
+      crumbs.push({ label: tLabel, action: () => { navState.paperSubtype = null; navState.lessonId = null; renderClassesStage(); } });
     }
     if (navState.paperSubtype) {
       crumbs.push({ label: navState.paperSubtype === "main" ? "Main Papers" : "Full Papers", action: () => { renderClassesStage(); } });
@@ -709,7 +717,9 @@ window.LuminaApp = (() => {
 
     if (!navState.category) {
       const yCfg = vis[navState.year] || {};
-      const visibleCats = window.LuminaSyllabus.categories.filter((c) => yCfg[c.id] !== false);
+      const visibleCats = window.LuminaSyllabus.categories.filter(
+        (c) => (!c.years || c.years.includes(navState.year)) && yCfg[c.id] !== false
+      );
       stage.innerHTML = `
         <div class="category-grid">
           ${visibleCats.map((c) => `
@@ -728,18 +738,35 @@ window.LuminaApp = (() => {
     }
 
     if (!navState.teacherId) {
+      const catLabelUpper = formatCategoryLabel(navState.category).toUpperCase();
+      let visibleTeachers = window.LuminaSyllabus.teachers.filter(
+        (t) => !t.supports || t.supports[navState.category] !== false
+      );
+      if (navState.category === "rapid_revision") {
+        const order = ["phy_anuradha", "chem_amila"];
+        visibleTeachers = [...visibleTeachers].sort((a, b) => {
+          const ia = order.indexOf(a.id);
+          const ib = order.indexOf(b.id);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+      }
       stage.innerHTML = `
         <div class="teacher-grid">
-          ${window.LuminaSyllabus.teachers.map((t) => `
+          ${visibleTeachers.map((t) => {
+            const cardTitle = navState.category === "rapid_revision"
+              ? (t.rapidRevisionTitle || `${t.subjectName} Rapid Revision - ${t.name}`)
+              : t.name;
+            return `
             <button class="class-action-card" data-teacher="${t.id}">
               <div class="card-icon-circle" style="color:${t.accent};background:${t.accent}22;">
                 <i class="fa-solid ${t.icon}"></i>
               </div>
               <div class="paper-tag" style="align-self:flex-start;">${t.subjectName}</div>
-              <h3>${t.name}</h3>
-              <p class="muted">${navState.year} ${navState.category.toUpperCase()}${navState.category === "papers" && t.papersSinhalaOnly ? " • Sinhala Medium" : ""}</p>
+              <h3>${cardTitle}</h3>
+              <p class="muted">${navState.year} ${catLabelUpper}${navState.category === "papers" && t.papersSinhalaOnly ? " • Sinhala Medium" : ""}</p>
             </button>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       `;
       stage.querySelectorAll("[data-teacher]").forEach((b) => {
@@ -881,6 +908,7 @@ window.LuminaApp = (() => {
         ? `<span class="lesson-count-pill"><i class="fa-solid fa-circle-play"></i> ${cnt} ${cnt === 1 ? "Lesson" : "Lessons"}</span>`
         : `<span class="lesson-count-pill empty">0 Lessons</span>`;
 
+      const catLabelUpper = formatCategoryLabel(navState.category).toUpperCase();
       const spCount = teacher.hasSuperPracticals ? countUploaded("phy_super_practicals") : 0;
       const superPracticalsHtml = teacher.hasSuperPracticals ? `
         <div class="lesson-row super-practicals-row" data-lesson-id="phy_super_practicals">
@@ -891,7 +919,7 @@ window.LuminaApp = (() => {
               <div style="font-weight:800;">Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</div>
               <div class="lesson-sub-meta">
                 ${renderCountBadge(spCount)}
-                <span class="muted" style="font-size:0.76rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name}</span>
+                <span class="muted" style="font-size:0.76rem;">${navState.year} ${catLabelUpper} • ${teacher.name}</span>
               </div>
             </div>
           </div>
@@ -911,7 +939,7 @@ window.LuminaApp = (() => {
                   <div style="font-weight:700;">${l.title}</div>
                   <div class="lesson-sub-meta">
                     ${renderCountBadge(cnt)}
-                    <span class="muted" style="font-size:0.76rem;">${navState.year} ${navState.category.toUpperCase()} • ${teacher.name}</span>
+                    <span class="muted" style="font-size:0.76rem;">${navState.year} ${catLabelUpper} • ${teacher.name}</span>
                   </div>
                 </div>
               </div>
@@ -1164,27 +1192,33 @@ window.LuminaApp = (() => {
         if (!arr.length) return;
         const parts = resKey.split("_");
         const year = parts[0];
-        const cat = parts[1];
+        let cat = parts[1];
+        let restIdx = 2;
+        if (cat === "rapid" && parts[2] === "revision") {
+          cat = "rapid_revision";
+          restIdx = 3;
+        }
         if (!year || !cat) return;
 
         let teacherId = "";
         let lessonId = "";
-        const rest = parts.slice(2).join("_");
+        const rest = parts.slice(restIdx).join("_");
         const matchedTeacher = window.LuminaSyllabus.teachers.find((t) => rest === t.id || rest.startsWith(`${t.id}_`));
         if (matchedTeacher) {
           teacherId = matchedTeacher.id;
           lessonId = rest.length > teacherId.length ? rest.slice(teacherId.length + 1) : "";
         }
 
+        const catDisplay = formatCategoryLabel(cat);
         arr.forEach((item) => {
           if (!item) return;
           const title = String(item.title || "");
-          const hay = `${title} ${matchedTeacher?.name || ""} ${matchedTeacher?.subjectName || ""} ${year} ${cat}`.toLowerCase();
+          const hay = `${title} ${matchedTeacher?.name || ""} ${matchedTeacher?.subjectName || ""} ${year} ${catDisplay} ${cat}`.toLowerCase();
           if (hay.includes(q)) {
             const isMain = String(item.paperType || "").toLowerCase().includes("main");
             matches.push({
               kind: cat === "papers" ? "paper" : "rec",
-              badge: cat === "papers" ? (isMain ? "Main Paper" : "Full Paper") : `${year} ${cat.toUpperCase()}`,
+              badge: cat === "papers" ? (isMain ? "Main Paper" : "Full Paper") : `${year} ${catDisplay.toUpperCase()}`,
               title,
               sub: `${year} • ${matchedTeacher?.subjectName || ""} — ${matchedTeacher?.name || ""}`,
               action: () => {
@@ -1940,8 +1974,8 @@ window.LuminaApp = (() => {
       const hit = syl.find((l) => l.title.toLowerCase().includes(q) || l.id.toLowerCase() === q);
       if (hit) resolvedLessonId = hit.id;
     }
-    const cleanCat = String(category || "theory").toLowerCase();
-    const resolvedCategory = ["theory", "revision", "papers"].includes(cleanCat) ? cleanCat : "theory";
+    const cleanCat = String(category || "theory").toLowerCase().replace(/\s+/g, "_");
+    const resolvedCategory = ["theory", "revision", "rapid_revision", "papers"].includes(cleanCat) ? cleanCat : "theory";
     navState = {
       year: year || "2026",
       category: resolvedCategory,

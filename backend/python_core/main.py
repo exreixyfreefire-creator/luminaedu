@@ -146,7 +146,7 @@ async def ingest_endpoint(req: IngestRequest, background_tasks: BackgroundTasks)
             background_tasks.add_task(
                 send_topic_notification,
                 f"batch_{req.year}",
-                f"New {req.year} {req.category.title()} Uploaded!",
+                f"New {req.year} {req.category.replace('_', ' ').title()} Uploaded!",
                 f"{result.get('title', 'New resource')} is now available on Lumina Edu LK.",
             )
 

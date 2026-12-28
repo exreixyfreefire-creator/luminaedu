@@ -13,6 +13,7 @@ window.LuminaSyllabus = {
   categories: [
     { id: "theory", label: "Theory", icon: "fa-book-open", desc: "Complete syllabus theory lessons & tutes" },
     { id: "revision", label: "Revision", icon: "fa-bolt", desc: "Fast-track revision recordings & unit reviews" },
+    { id: "rapid_revision", label: "Rapid Revision", icon: "fa-forward-fast", desc: "Intensive Physics & Chemistry rapid revision lessons", years: ["2026", "2027"] },
     { id: "papers", label: "Papers", icon: "fa-file-lines", desc: "Full Papers, Main Papers & Markings" }
   ],
 
@@ -65,7 +66,7 @@ window.LuminaSyllabus = {
       papersSinhalaOnly: true,
       splitFullMainPapers: false,
       paperStructure: "video_pdf_pair",
-      supports: { theory: true, revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
+      supports: { theory: true, revision: true, rapid_revision: false, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
     },
     {
       id: "maths_ruwan",
@@ -77,7 +78,7 @@ window.LuminaSyllabus = {
       papersSinhalaOnly: false,
       splitFullMainPapers: true,
       paperStructure: "video_pdf_pair",
-      supports: { theory: true, revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
+      supports: { theory: true, revision: true, rapid_revision: false, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
     },
     {
       id: "chem_amila",
@@ -89,7 +90,8 @@ window.LuminaSyllabus = {
       papersSinhalaOnly: false,
       splitFullMainPapers: true,
       paperStructure: "multi_medium_set",
-      supports: { theory: true, revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
+      rapidRevisionTitle: "Chemistry Rapid Revision - Dr. Amila Dasanayake",
+      supports: { theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
     },
     {
       id: "phy_anuradha",
@@ -103,7 +105,8 @@ window.LuminaSyllabus = {
       hasSuperPracticals: true,
       hasShadowReviewBooks: true,
       paperStructure: "ap_main_full_set",
-      supports: { theory: true, revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
+      rapidRevisionTitle: "Physics Rapid Revision - Anuradha Perera",
+      supports: { theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
     },
     {
       id: "phy_darshana",
@@ -115,7 +118,7 @@ window.LuminaSyllabus = {
       papersSinhalaOnly: false,
       splitFullMainPapers: true,
       paperStructure: "du_speed_tute_pair",
-      supports: { theory: true, revision: true, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
+      supports: { theory: true, revision: true, rapid_revision: false, papers: true, fullPaper: true, mainPaper: true, halfPaper: true }
     }
   ],
 
