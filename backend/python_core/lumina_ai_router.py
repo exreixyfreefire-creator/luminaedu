@@ -421,9 +421,11 @@ async def lumina_ai_chat(
         tools.append(types.Tool(function_declarations=decls))
     else:
         if use_search:
-            tools.append(types.Tool(google_search=types.GoogleSearch()))
+            gs_cls = getattr(types, "GoogleSearch", None)
+            tools.append(types.Tool(google_search=gs_cls() if gs_cls else {}))
         if use_code_exec:
-            tools.append(types.Tool(code_execution=types.CodeExecution()))
+            ce_cls = getattr(types, "ToolCodeExecution", None) or getattr(types, "CodeExecution", None)
+            tools.append(types.Tool(code_execution=ce_cls() if ce_cls else {}))
 
     config = types.GenerateContentConfig(
         system_instruction=dynamic_instruction,
