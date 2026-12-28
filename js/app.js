@@ -65,31 +65,63 @@ window.LuminaLightbox = (() => {
   let state = { items: [], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
   let bound = false;
 
+  function hideMenu() {
+    document.getElementById("lb-more-menu")?.classList.add("hidden");
+  }
+
+  function stepItem(delta) {
+    if (state.items.length <= 1) return;
+    state.index = (state.index + delta + state.items.length) % state.items.length;
+    render();
+  }
+
   function bindControls() {
     if (bound) return;
     bound = true;
-    document.getElementById("lb-prev-btn")?.addEventListener("click", (e) => {
+
+    document.getElementById("lb-more-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      if (state.items.length > 1) {
-        state.index = (state.index - 1 + state.items.length) % state.items.length;
-        render();
-      }
+      document.getElementById("lb-more-menu")?.classList.toggle("hidden");
     });
-    document.getElementById("lb-next-btn")?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (state.items.length > 1) {
-        state.index = (state.index + 1) % state.items.length;
-        render();
-      }
+
+    document.getElementById("media-lightbox")?.addEventListener("click", (e) => {
+      if (!e.target.closest(".lb-more-wrap")) hideMenu();
     });
+
+    const swipeArea = document.getElementById("lightbox-swipe-area");
+    if (swipeArea) {
+      let sx = 0, sy = 0;
+      swipeArea.addEventListener("touchstart", (e) => {
+        sx = e.touches[0].clientX;
+        sy = e.touches[0].clientY;
+      }, { passive: true });
+      swipeArea.addEventListener("touchend", (e) => {
+        const dx = e.changedTouches[0].clientX - sx;
+        const dy = Math.abs(e.changedTouches[0].clientY - sy);
+        if (Math.abs(dx) > 45 && dy < 70 && state.items.length > 1) {
+          stepItem(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      const lb = document.getElementById("media-lightbox");
+      if (!lb || lb.classList.contains("hidden")) return;
+      if (e.key === "ArrowRight") stepItem(1);
+      else if (e.key === "ArrowLeft") stepItem(-1);
+    });
+
     document.getElementById("lb-save-btn")?.addEventListener("click", async (e) => {
       e.stopPropagation();
+      hideMenu();
       const cur = state.items[state.index];
       if (!cur) return;
-      await window.LuminaDirectSave(cur.url, cur.name || `Lumina_Photo_${Date.now()}.jpg`, "image");
+      const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
+      await window.LuminaDirectSave(cur.url, cur.name || (isVid ? `Lumina_Video_${Date.now()}.mp4` : `Lumina_Photo_${Date.now()}.jpg`), isVid ? "video" : "image");
     });
     document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
       e.stopPropagation();
+      hideMenu();
       for (let i = 0; i < state.items.length; i++) {
         const it = state.items[i];
         await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true);
@@ -99,12 +131,14 @@ window.LuminaLightbox = (() => {
     });
     document.getElementById("lb-del-me-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
+      hideMenu();
       const cb = state.onDeleteMe;
       close();
       cb?.();
     });
     document.getElementById("lb-del-all-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
+      hideMenu();
       const cb = state.onDeleteEveryone;
       close();
       cb?.();
@@ -112,17 +146,41 @@ window.LuminaLightbox = (() => {
   }
 
   function render() {
+    hideMenu();
     const cur = state.items[state.index];
     if (!cur) return;
-    document.getElementById("lightbox-img").src = cur.url;
+    const isVid = cur.type?.startsWith("video/") || /\.(mp4|mov|webm)$/i.test(cur.name || cur.url || "");
+    const imgEl = document.getElementById("lightbox-img");
+    const vidEl = document.getElementById("lightbox-video");
+    if (isVid) {
+      imgEl?.classList.add("hidden");
+      if (vidEl) {
+        vidEl.classList.remove("hidden");
+        vidEl.pause();
+        vidEl.src = cur.blobUrl || cur.url;
+        if (!cur.blobUrl && cur.url && !cur.url.startsWith("blob:") && !cur.url.startsWith("data:")) {
+          fetch(cur.url).then((r) => r.blob()).then((b) => {
+            const bu = URL.createObjectURL(b);
+            cur.blobUrl = bu;
+            if (!document.getElementById("media-lightbox")?.classList.contains("hidden")) {
+              vidEl.src = bu;
+            }
+          }).catch(() => {});
+        }
+      }
+    } else {
+      if (vidEl) { vidEl.pause(); vidEl.classList.add("hidden"); }
+      if (imgEl) { imgEl.classList.remove("hidden"); imgEl.src = cur.url; }
+    }
+
     const isAlbum = state.items.length > 1;
     const counter = document.getElementById("lightbox-counter");
     if (counter) {
       counter.textContent = `${state.index + 1} / ${state.items.length}`;
       counter.classList.toggle("hidden", !isAlbum);
     }
-    document.getElementById("lb-prev-btn")?.classList.toggle("hidden", !isAlbum);
-    document.getElementById("lb-next-btn")?.classList.toggle("hidden", !isAlbum);
+    const saveLab = document.getElementById("lb-save-label");
+    if (saveLab) saveLab.textContent = isVid ? "Save Video" : "Save Photo";
     document.getElementById("lb-save-btn")?.classList.remove("hidden");
     document.getElementById("lb-save-all-btn")?.classList.toggle("hidden", !isAlbum);
     document.getElementById("lb-del-me-btn")?.classList.toggle("hidden", !state.onDeleteMe);
@@ -141,7 +199,7 @@ window.LuminaLightbox = (() => {
       state = { items: [{ url: srcOrOpts, name: "Lumina_Photo.jpg" }], index: 0, caption: "", canDeleteEveryone: false, onDeleteMe: null, onDeleteEveryone: null };
     } else {
       state = {
-        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Lumina_Photo.jpg" }],
+        items: Array.isArray(srcOrOpts.items) && srcOrOpts.items.length ? srcOrOpts.items : [{ url: srcOrOpts.url, name: srcOrOpts.name || "Lumina_Photo.jpg", type: srcOrOpts.type || "" }],
         index: Number(srcOrOpts.index) || 0,
         caption: srcOrOpts.caption || "",
         canDeleteEveryone: !!srcOrOpts.canDeleteEveryone,
@@ -152,9 +210,14 @@ window.LuminaLightbox = (() => {
     render();
     document.getElementById("media-lightbox").classList.remove("hidden");
   }
+
   function close() {
-    document.getElementById("media-lightbox").classList.add("hidden");
+    hideMenu();
+    const vidEl = document.getElementById("lightbox-video");
+    if (vidEl) vidEl.pause();
+    document.getElementById("media-lightbox")?.classList.add("hidden");
   }
+
   return { open, close };
 })();
 

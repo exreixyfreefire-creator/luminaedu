@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.2" />
+  <link rel="stylesheet" href="./css/style.css?v=5.3" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -1174,65 +1174,95 @@
     </div>
   </div>
 
-  <!-- PRE-SEND MEDIA / ALBUM / VIDEO TRIM / STICKER MODAL -->
-  <div id="media-caption-modal" class="modal-backdrop hidden" style="z-index:130;">
-    <div class="glass-card modal-card" style="max-width:470px;max-height:88vh;overflow-y:auto;">
-      <div class="modal-header">
-        <h3 id="mc-title"><i class="fa-solid fa-photo-film"></i> Send Media</h3>
-        <button class="icon-btn" id="close-media-caption-modal"><i class="fa-solid fa-xmark"></i></button>
+  <!-- WHATSAPP-STYLE FULL-SCREEN PRE-SEND MEDIA / ALBUM / VIDEO TRIM / STICKER EDITOR -->
+  <div id="media-caption-modal" class="wa-media-composer hidden" style="z-index:160;">
+    <div class="wa-mc-topbar">
+      <button type="button" class="wa-mc-circle-btn" id="close-media-caption-modal" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="wa-mc-tools">
+        <button type="button" class="wa-mc-circle-btn wa-hd-btn active hidden" id="wa-mc-hd-btn" title="Toggle High (HD) / Standard Quality">HD</button>
+        <button type="button" class="wa-mc-circle-btn hidden" id="wa-mc-crop-btn" title="Crop"><i class="fa-solid fa-crop-simple"></i></button>
+        <button type="button" class="wa-mc-circle-btn hidden" id="wa-mc-sticker-btn" title="Add Sticker"><i class="fa-regular fa-note-sticky"></i></button>
+        <button type="button" class="wa-mc-circle-btn hidden" id="wa-mc-text-btn" title="Add Text"><span style="font-weight:800;font-size:0.86rem;">Aa</span></button>
+        <button type="button" class="wa-mc-circle-btn hidden" id="wa-mc-undo-btn" title="Reset Edits on This Item"><i class="fa-solid fa-rotate-left"></i></button>
       </div>
-      <div id="mc-preview-grid" class="mc-preview-grid"></div>
+    </div>
 
-      <!-- Video / Video Sticker Trimmer -->
-      <div id="mc-trim-wrap" class="mc-trim-box hidden">
-        <video id="mc-trim-video" controls playsinline webkit-playsinline muted style="width:100%;max-height:220px;border-radius:12px;background:#000;display:block;margin-bottom:10px;"></video>
-        <div class="mc-trim-header">
-          <span><i class="fa-solid fa-scissors"></i> Trim Video</span>
-          <span id="mc-trim-time-label" style="font-weight:700;color:var(--accent);">0:00 — 0:00</span>
-        </div>
-        <div class="mc-trim-row">
-          <label>Start</label>
-          <input type="range" id="mc-trim-start" min="0" max="100" step="0.1" value="0" />
-          <span id="mc-trim-start-val">0:00</span>
-        </div>
-        <div class="mc-trim-row">
-          <label>End</label>
-          <input type="range" id="mc-trim-end" min="0" max="100" step="0.1" value="100" />
-          <span id="mc-trim-end-val">0:00</span>
+    <!-- WhatsApp Yellow Filmstrip Video Trimmer -->
+    <div id="wa-trim-wrap" class="wa-trim-wrap hidden">
+      <div class="wa-trim-track" id="wa-trim-track">
+        <div class="wa-trim-frames" id="wa-trim-frames"></div>
+        <div class="wa-trim-mask-left" id="wa-trim-mask-left"></div>
+        <div class="wa-trim-mask-right" id="wa-trim-mask-right"></div>
+        <div class="wa-trim-window" id="wa-trim-window">
+          <div class="wa-trim-handle left" id="wa-trim-handle-left"><i class="fa-solid fa-chevron-left"></i></div>
+          <div class="wa-trim-handle right" id="wa-trim-handle-right"><i class="fa-solid fa-chevron-right"></i></div>
         </div>
       </div>
+      <div class="wa-trim-meta-row">
+        <button type="button" class="wa-trim-pill" id="wa-trim-mute-btn" title="Preview Sound"><i class="fa-solid fa-volume-high"></i></button>
+        <span class="wa-trim-pill" id="wa-trim-info-pill">0:00 • 0.0 MB</span>
+        <span class="wa-trim-pill hidden" id="wa-trim-sticker-badge" style="background:rgba(37,211,102,0.22);color:#25d366;">Video Sticker</span>
+      </div>
+    </div>
 
-      <!-- Quality Selector (Standard vs High / Original — applies to whole Album too) -->
-      <div id="mc-quality-wrap" class="mc-quality-wrap hidden">
-        <div class="muted" style="font-size:0.76rem;margin-bottom:6px;font-weight:600;" id="mc-quality-hint">Upload Quality</div>
-        <div class="mc-quality-toggle">
-          <button type="button" class="mc-q-btn" data-mc-quality="standard"><i class="fa-solid fa-bolt"></i> Standard Quality</button>
-          <button type="button" class="mc-q-btn active" data-mc-quality="high"><i class="fa-solid fa-gem"></i> High Quality (Original)</button>
+    <!-- Main Full-Screen Stage -->
+    <div class="wa-mc-stage" id="wa-mc-stage">
+      <div id="wa-mc-canvas-wrap" class="wa-mc-canvas-wrap">
+        <canvas id="wa-mc-photo-canvas" class="hidden"></canvas>
+        <div id="wa-mc-video-wrap" class="wa-mc-video-wrap hidden">
+          <video id="mc-trim-video" playsinline webkit-playsinline preload="auto"></video>
+          <button type="button" class="wa-mc-play-overlay" id="wa-mc-play-btn"><i class="fa-solid fa-play"></i></button>
         </div>
+        <div id="wa-mc-doc-card" class="wa-mc-doc-card hidden"></div>
+        <div id="wa-mc-overlay-layer" class="wa-mc-overlay-layer"></div>
       </div>
 
-      <div id="mc-caption-wrap" class="input-group" style="margin-top:12px;margin-bottom:12px;">
+      <!-- Inline Text Adder Bar -->
+      <div id="wa-text-editor-bar" class="wa-float-bar hidden">
+        <input type="text" id="wa-text-input" placeholder="Type text on photo..." autocomplete="off" />
+        <input type="color" id="wa-text-color" value="#ffffff" title="Text Color" style="width:34px;height:34px;border:none;border-radius:50%;background:none;cursor:pointer;" />
+        <button type="button" class="btn-primary sm" id="wa-text-add-confirm">Add</button>
+        <button type="button" class="icon-btn" id="wa-text-add-cancel"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+
+      <!-- Inline Sticker Picker Bar -->
+      <div id="wa-sticker-picker-bar" class="wa-float-bar hidden" style="flex-wrap:wrap;max-height:110px;overflow-y:auto;"></div>
+    </div>
+
+    <!-- Album Thumbnail Strip -->
+    <div id="wa-album-strip" class="wa-album-strip hidden"></div>
+
+    <!-- Bottom Caption & Send Bar -->
+    <div class="wa-mc-bottom">
+      <div id="mc-caption-wrap" class="wa-mc-caption-pill">
         <input type="text" id="mc-caption-input" placeholder="Add a caption..." autocomplete="off" />
       </div>
-      <button type="button" class="btn-primary full-width" id="mc-send-btn"><i class="fa-solid fa-paper-plane"></i> Send</button>
+      <div class="wa-mc-send-row">
+        <span class="wa-mc-quality-pill" id="wa-mc-quality-label">High Quality (Original)</span>
+        <button type="button" class="wa-mc-send-fab" id="mc-send-btn" aria-label="Send"><i class="fa-solid fa-paper-plane"></i></button>
+      </div>
     </div>
   </div>
 
-  <!-- FULLSCREEN MEDIA / ALBUM LIGHTBOX WITH TOP-RIGHT TOOLBAR -->
-  <div id="media-lightbox" class="modal-backdrop hidden" style="z-index:170;background:rgba(0,0,0,0.95);flex-direction:column;">
+  <!-- FULLSCREEN MEDIA / ALBUM LIGHTBOX (CLEAN: ONLY CLOSE & 3-DOT MENU + SWIPE) -->
+  <div id="media-lightbox" class="modal-backdrop hidden" style="z-index:170;background:rgba(0,0,0,0.96);flex-direction:column;">
     <div class="lightbox-topbar">
+      <button type="button" class="wa-mc-circle-btn" id="close-media-lightbox" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
       <span id="lightbox-counter" class="lightbox-counter hidden">1 / 1</span>
-      <div class="lightbox-toolbar">
-        <button type="button" class="lb-tool-btn hidden" id="lb-save-btn" title="Save Photo"><i class="fa-solid fa-download"></i> <span id="lb-save-label">Save Photo</span></button>
-        <button type="button" class="lb-tool-btn hidden" id="lb-save-all-btn" title="Save All Photos"><i class="fa-solid fa-images"></i> <span>Save All</span></button>
-        <button type="button" class="lb-tool-btn danger hidden" id="lb-del-me-btn" title="Delete for Me"><i class="fa-solid fa-trash-can"></i> <span>Delete for Me</span></button>
-        <button type="button" class="lb-tool-btn danger hidden" id="lb-del-all-btn" title="Delete for Everyone"><i class="fa-solid fa-trash"></i> <span>Delete for Everyone</span></button>
-        <button type="button" class="icon-btn" id="close-media-lightbox" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="lb-more-wrap">
+        <button type="button" class="wa-mc-circle-btn" id="lb-more-btn" aria-label="More options"><i class="fa-solid fa-ellipsis-vertical"></i></button>
+        <div id="lb-more-menu" class="lb-more-menu hidden">
+          <button type="button" class="lb-menu-item hidden" id="lb-save-btn"><i class="fa-solid fa-download"></i> <span id="lb-save-label">Save Photo</span></button>
+          <button type="button" class="lb-menu-item hidden" id="lb-save-all-btn"><i class="fa-solid fa-images"></i> <span>Save All</span></button>
+          <button type="button" class="lb-menu-item danger hidden" id="lb-del-me-btn"><i class="fa-solid fa-trash-can"></i> <span>Delete for Me</span></button>
+          <button type="button" class="lb-menu-item danger hidden" id="lb-del-all-btn"><i class="fa-solid fa-trash"></i> <span>Delete for Everyone</span></button>
+        </div>
       </div>
     </div>
-    <button type="button" class="lb-nav-btn prev hidden" id="lb-prev-btn"><i class="fa-solid fa-chevron-left"></i></button>
-    <img id="lightbox-img" src="" alt="Zoomed Media" style="max-width:94vw;max-height:76vh;object-fit:contain;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.8);" />
-    <button type="button" class="lb-nav-btn next hidden" id="lb-next-btn"><i class="fa-solid fa-chevron-right"></i></button>
+    <div id="lightbox-swipe-area" class="lightbox-swipe-area">
+      <img id="lightbox-img" src="" alt="Zoomed Media" style="max-width:96vw;max-height:80vh;object-fit:contain;border-radius:12px;" />
+      <video id="lightbox-video" controls playsinline webkit-playsinline class="hidden" style="max-width:96vw;max-height:80vh;border-radius:12px;background:#000;"></video>
+    </div>
     <div id="lightbox-caption" class="lightbox-caption hidden"></div>
   </div>
 
@@ -1246,12 +1276,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.2"></script>
-  <script src="./js/syllabus-data.js?v=5.2"></script>
-  <script src="./js/pdf-viewer.js?v=5.2"></script>
-  <script src="./js/video-player.js?v=5.2"></script>
-  <script src="./js/chat-engine.js?v=5.2"></script>
-  <script src="./js/admin-panel.js?v=5.2"></script>
-  <script src="./js/app.js?v=5.2"></script>
+  <script src="./js/firebase-config.js?v=5.3"></script>
+  <script src="./js/syllabus-data.js?v=5.3"></script>
+  <script src="./js/pdf-viewer.js?v=5.3"></script>
+  <script src="./js/video-player.js?v=5.3"></script>
+  <script src="./js/chat-engine.js?v=5.3"></script>
+  <script src="./js/admin-panel.js?v=5.3"></script>
+  <script src="./js/app.js?v=5.3"></script>
 </body>
 </html>

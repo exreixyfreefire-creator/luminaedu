@@ -1170,7 +1170,7 @@ window.LuminaChat = (() => {
       grid.innerHTML = favoriteStickers.map((s, idx) => `
         <button type="button" class="sticker-fav-item" data-fav-idx="${idx}" title="Tap to send • Hold to remove">
           ${s.type === "video"
-            ? `<video src="${s.url}#t=0.001" muted loop autoplay playsinline webkit-playsinline preload="metadata"></video>`
+            ? `<video data-blob-video="${s.url}" muted loop autoplay playsinline webkit-playsinline preload="auto"></video>`
             : `<img src="${s.url}" alt="Sticker" />`}
         </button>
       `).join("");
@@ -1203,6 +1203,7 @@ window.LuminaChat = (() => {
           sendMessage({ text: "", isSticker: true, stickerUrl: st.url, stickerType: st.type || "image" });
         });
       });
+      hydrateBlobVideos(grid);
       return;
     }
 
@@ -1696,6 +1697,42 @@ window.LuminaChat = (() => {
   }
 
   // ---- BULLETPROOF CUSTOM VOICE NOTE PLAYER (Fetches as Blob -> Zero iOS Safari Error!) ----
+  function hydrateBlobVideos(container) {
+    if (!container) return;
+    container.querySelectorAll("video[data-blob-video]").forEach((vid) => {
+      const url = vid.dataset.blobVideo;
+      if (!url) return;
+      const applySrc = (src) => {
+        if (vid.src === src) return;
+        vid.src = src;
+        vid.load();
+        if (vid.hasAttribute("autoplay")) {
+          vid.muted = true;
+          vid.play().catch(() => {});
+        }
+      };
+      if (url.startsWith("blob:") || url.startsWith("data:")) {
+        applySrc(url);
+        return;
+      }
+      if (activeBlobCache[url]) {
+        applySrc(activeBlobCache[url]);
+        return;
+      }
+      fetch(url)
+        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error("fetch failed"))))
+        .then((blob) => {
+          const typed = blob.type && blob.type.startsWith("video/") ? blob : new Blob([blob], { type: "video/mp4" });
+          const blobUrl = URL.createObjectURL(typed);
+          activeBlobCache[url] = blobUrl;
+          applySrc(blobUrl);
+        })
+        .catch(() => {
+          applySrc(url + "#t=0.001");
+        });
+    });
+  }
+
   async function playCustomVoiceNote(btn, url) {
     const barFill = btn.parentElement.querySelector(".vn-progress-fill");
     const timeLabel = btn.parentElement.querySelector(".vn-time");
@@ -1789,7 +1826,7 @@ window.LuminaChat = (() => {
         if (m.stickerType === "video") {
           mediaHtml = `
             <div class="media-sticker-wrap">
-              <video src="${m.stickerUrl}#t=0.001" autoplay loop muted playsinline webkit-playsinline preload="auto"></video>
+              <video data-blob-video="${m.stickerUrl}" autoplay loop muted playsinline webkit-playsinline preload="auto"></video>
               <button type="button" class="sticker-mute-btn" data-toggle-stk-mute="1" title="Unmute / Mute"><i class="fa-solid fa-volume-xmark"></i></button>
             </div>`;
         } else {
@@ -1823,15 +1860,21 @@ window.LuminaChat = (() => {
           mediaHtml = `<img src="${m.attachmentUrl}" class="clickable-zoom" data-open-photo-msg="${m.id}" style="max-width:240px;border-radius:12px;margin-top:6px;display:block;cursor:zoom-in;" />`;
         } else if (m.attachmentType?.startsWith("video/")) {
           mediaHtml = `
-            <div style="margin-top:6px;">
-              <video controls playsinline src="${m.attachmentUrl}" style="max-width:250px;border-radius:12px;display:block;"></video>
-              <button type="button" class="btn-glass sm" data-direct-save="${m.attachmentUrl}" data-save-name="${escapeHtml(m.attachmentName || "Lumina_Video.mp4")}" data-save-kind="video" style="margin-top:5px;font-size:0.74rem;padding:4px 10px;"><i class="fa-solid fa-download"></i> Save Video</button>
+            <div style="margin-top:6px;position:relative;cursor:pointer;" data-open-video-msg="${m.id}">
+              <video data-blob-video="${m.attachmentUrl}" muted playsinline webkit-playsinline preload="metadata" style="max-width:250px;max-height:260px;border-radius:12px;display:block;background:#000;"></video>
+              <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+                <span style="width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,0.58);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.1rem;"><i class="fa-solid fa-play"></i></span>
+              </div>
             </div>`;
-        } else if (m.attachmentType?.startsWith("audio/")) {
+        } else if (m.attachmentType?.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(m.attachmentName || "")) {
           mediaHtml = `
             <div class="chat-music-card">
-              <div style="font-size:0.78rem;font-weight:700;display:flex;align-items:center;gap:6px;"><i class="fa-solid fa-music" style="color:var(--accent);"></i> <span>${escapeHtml(m.attachmentName || "Music")}</span></div>
-              <audio controls src="${m.attachmentUrl}"></audio>
+              <div style="font-size:0.8rem;font-weight:700;display:flex;align-items:center;gap:6px;"><i class="fa-solid fa-music" style="color:var(--accent);"></i> <span style="word-break:break-word;">${escapeHtml(m.attachmentName || "Music")}</span></div>
+              <div class="chat-music-player">
+                <button type="button" class="vn-play-btn" data-play-voice="${m.attachmentUrl}"><i class="fa-solid fa-play"></i></button>
+                <div class="vn-track"><div class="vn-progress-fill"></div></div>
+                <span class="vn-time">0:00</span>
+              </div>
               <button type="button" class="btn-glass sm" data-direct-save="${m.attachmentUrl}" data-save-name="${escapeHtml(m.attachmentName || "Lumina_Music.mp3")}" data-save-kind="music" style="font-size:0.74rem;padding:4px 10px;align-self:flex-start;"><i class="fa-solid fa-download"></i> Save Music</button>
             </div>`;
         } else if (m.attachmentType === "application/pdf" || (m.attachmentName || "").toLowerCase().endsWith(".pdf")) {
@@ -1963,6 +2006,29 @@ window.LuminaChat = (() => {
         openMsgInLightbox(mObj, 0);
       });
     });
+    listEl.querySelectorAll("[data-open-video-msg]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const mObj = msgs.find((x) => x.id === el.dataset.openVideoMsg);
+        if (!mObj) return;
+        const isMine = mObj.senderId === myUid;
+        window.LuminaLightbox?.open({
+          items: [{ url: mObj.attachmentUrl, blobUrl: activeBlobCache[mObj.attachmentUrl] || "", name: mObj.attachmentName || "Lumina_Video.mp4", type: mObj.attachmentType || "video/mp4" }],
+          index: 0,
+          caption: mObj.text || "",
+          canDeleteEveryone: isMine,
+          onDeleteMe: () => {
+            hiddenMsgIds[mObj.id] = true;
+            localStorage.setItem(lsKey("lumina_hidden_msgs"), JSON.stringify(hiddenMsgIds));
+            renderMessages(roomId, false);
+            renderChatList();
+            window.LuminaToast?.("Deleted for me");
+          },
+          onDeleteEveryone: () => deleteMessage(roomId, mObj)
+        });
+      });
+    });
+    hydrateBlobVideos(listEl);
     listEl.querySelectorAll("[data-open-album-msg]").forEach((el) => {
       el.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2315,6 +2381,15 @@ window.LuminaChat = (() => {
     }
   }
 
+  let composerItems = []; // [{ file, kind, objUrl, imgEl, cropIdx, texts: [{text,color,x,y}], stickers: [{emoji,x,y}], trimStart, trimEnd, duration }]
+  let composerActiveIdx = 0;
+  const CROP_RATIOS = [
+    { label: "Original", ratio: null },
+    { label: "1:1 Square", ratio: 1 },
+    { label: "4:5 Portrait", ratio: 4 / 5 },
+    { label: "16:9 Wide", ratio: 16 / 9 }
+  ];
+
   function cleanupTrimPreview() {
     const vid = document.getElementById("mc-trim-video");
     if (vid) {
@@ -2322,64 +2397,463 @@ window.LuminaChat = (() => {
       vid.removeAttribute("src");
       vid.load();
     }
+    composerItems.forEach((it) => {
+      if (it.objUrl) { try { URL.revokeObjectURL(it.objUrl); } catch {} }
+    });
+    composerItems = [];
+    composerActiveIdx = 0;
     if (pendingTrimObjectUrl) {
       try { URL.revokeObjectURL(pendingTrimObjectUrl); } catch {}
       pendingTrimObjectUrl = null;
     }
   }
 
-  function updateTrimLabels() {
-    const sVal = document.getElementById("mc-trim-start-val");
-    const eVal = document.getElementById("mc-trim-end-val");
-    const tLab = document.getElementById("mc-trim-time-label");
-    if (sVal) sVal.textContent = fmtSecTime(pendingTrimStart);
-    if (eVal) eVal.textContent = fmtSecTime(pendingTrimEnd);
-    const dur = Math.max(0, pendingTrimEnd - pendingTrimStart);
-    if (tLab) tLab.textContent = `${fmtSecTime(pendingTrimStart)} — ${fmtSecTime(pendingTrimEnd)} (${dur.toFixed(1)}s)`;
+  function updateWaTrimUI() {
+    const item = composerItems[composerActiveIdx];
+    if (!item || item.kind !== "video") return;
+    const dur = Math.max(0.1, item.duration || 1);
+    const leftPct = Math.max(0, Math.min(95, (item.trimStart / dur) * 100));
+    const rightPct = Math.max(0, Math.min(95, ((dur - item.trimEnd) / dur) * 100));
+    const maskL = document.getElementById("wa-trim-mask-left");
+    const maskR = document.getElementById("wa-trim-mask-right");
+    const win = document.getElementById("wa-trim-window");
+    if (maskL) maskL.style.width = `${leftPct}%`;
+    if (maskR) maskR.style.width = `${rightPct}%`;
+    if (win) { win.style.left = `${leftPct}%`; win.style.right = `${rightPct}%`; }
+
+    const selDur = Math.max(0.5, item.trimEnd - item.trimStart);
+    const estMb = ((item.file.size * (selDur / dur)) / (1024 * 1024)).toFixed(1);
+    const pill = document.getElementById("wa-trim-info-pill");
+    if (pill) pill.textContent = `${fmtSecTime(selDur)} • ${estMb} MB`;
+  }
+
+  function extractFilmstripFrames(videoUrl, duration) {
+    const framesEl = document.getElementById("wa-trim-frames");
+    if (!framesEl) return;
+    framesEl.innerHTML = "";
+    const count = 8;
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.src = videoUrl;
+    const c = document.createElement("canvas");
+    c.width = 96;
+    c.height = 64;
+    const ctx = c.getContext("2d");
+    let idx = 0;
+
+    const captureNext = () => {
+      if (idx >= count || !composerItems.length) {
+        v.removeAttribute("src");
+        v.load();
+        return;
+      }
+      const t = Math.min(Math.max(0.05, (duration * idx) / count), Math.max(0.1, duration - 0.1));
+      v.currentTime = t;
+    };
+    v.onseeked = () => {
+      try {
+        ctx.drawImage(v, 0, 0, c.width, c.height);
+        const img = document.createElement("img");
+        img.src = c.toDataURL("image/jpeg", 0.55);
+        framesEl.appendChild(img);
+      } catch {}
+      idx++;
+      captureNext();
+    };
+    v.onloadeddata = () => captureNext();
+  }
+
+  function drawPhotoEditorCanvas(item) {
+    const canvas = document.getElementById("wa-mc-photo-canvas");
+    if (!canvas || !item || !item.imgEl) return;
+    const img = item.imgEl;
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+    const ratio = CROP_RATIOS[item.cropIdx || 0]?.ratio || null;
+
+    let sx = 0, sy = 0, sw = iw, sh = ih;
+    if (ratio) {
+      if (iw / ih > ratio) {
+        sw = ih * ratio;
+        sx = (iw - sw) / 2;
+      } else {
+        sh = iw / ratio;
+        sy = (ih - sh) / 2;
+      }
+    }
+
+    const maxPreview = 900;
+    let cw = sw, ch = sh;
+    if (cw > maxPreview || ch > maxPreview) {
+      if (cw >= ch) { ch = Math.round((ch * maxPreview) / cw); cw = maxPreview; }
+      else { cw = Math.round((cw * maxPreview) / ch); ch = maxPreview; }
+    }
+    canvas.width = Math.max(1, Math.round(cw));
+    canvas.height = Math.max(1, Math.round(ch));
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+    // Render draggable DOM overlays synced to this photo
+    renderComposerOverlays(item);
+  }
+
+  function renderComposerOverlays(item) {
+    const layer = document.getElementById("wa-mc-overlay-layer");
+    if (!layer) return;
+    layer.innerHTML = "";
+    if (!item || item.kind !== "image") return;
+
+    const makeDraggable = (el, obj) => {
+      let dragging = false;
+      const moveAt = (clientX, clientY) => {
+        const rect = layer.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        obj.x = Math.max(0.08, Math.min(0.92, (clientX - rect.left) / rect.width));
+        obj.y = Math.max(0.08, Math.min(0.92, (clientY - rect.top) / rect.height));
+        el.style.left = `${obj.x * 100}%`;
+        el.style.top = `${obj.y * 100}%`;
+      };
+      el.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        dragging = true;
+        el.setPointerCapture?.(e.pointerId);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        moveAt(e.clientX, e.clientY);
+      });
+      el.addEventListener("pointerup", () => { dragging = false; });
+    };
+
+    (item.texts || []).forEach((t) => {
+      const el = document.createElement("div");
+      el.className = "wa-drag-overlay-item";
+      el.style.left = `${t.x * 100}%`;
+      el.style.top = `${t.y * 100}%`;
+      el.style.color = t.color || "#ffffff";
+      el.style.fontSize = "1.35rem";
+      el.textContent = t.text;
+      makeDraggable(el, t);
+      layer.appendChild(el);
+    });
+
+    (item.stickers || []).forEach((st) => {
+      const el = document.createElement("div");
+      el.className = "wa-drag-overlay-item";
+      el.style.left = `${st.x * 100}%`;
+      el.style.top = `${st.y * 100}%`;
+      el.style.fontSize = "2.6rem";
+      el.textContent = st.emoji;
+      makeDraggable(el, st);
+      layer.appendChild(el);
+    });
+  }
+
+  function bakeEditedPhotoFile(item, quality = "high") {
+    const hasEdits = (item.cropIdx || 0) > 0 || (item.texts && item.texts.length > 0) || (item.stickers && item.stickers.length > 0);
+    if (!hasEdits) {
+      return quality === "standard" ? compressPhotoToStandard(item.file) : Promise.resolve(item.file);
+    }
+    return new Promise((resolve) => {
+      const img = item.imgEl;
+      if (!img) return resolve(item.file);
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const ratio = CROP_RATIOS[item.cropIdx || 0]?.ratio || null;
+      let sx = 0, sy = 0, sw = iw, sh = ih;
+      if (ratio) {
+        if (iw / ih > ratio) { sw = ih * ratio; sx = (iw - sw) / 2; }
+        else { sh = iw / ratio; sy = (ih - sh) / 2; }
+      }
+      let outW = sw, outH = sh;
+      if (quality === "standard") {
+        const maxDim = 1600;
+        if (outW > maxDim || outH > maxDim) {
+          if (outW >= outH) { outH = Math.round((outH * maxDim) / outW); outW = maxDim; }
+          else { outW = Math.round((outW * maxDim) / outH); outH = maxDim; }
+        }
+      }
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(outW));
+      c.height = Math.max(1, Math.round(outH));
+      const ctx = c.getContext("2d");
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const textPx = Math.max(24, Math.round(c.width * 0.065));
+      (item.texts || []).forEach((t) => {
+        ctx.font = `800 ${textPx}px system-ui, -apple-system, sans-serif`;
+        ctx.shadowColor = "rgba(0,0,0,0.85)";
+        ctx.shadowBlur = Math.round(textPx * 0.25);
+        ctx.fillStyle = t.color || "#ffffff";
+        ctx.fillText(t.text, t.x * c.width, t.y * c.height);
+      });
+      const stkPx = Math.max(44, Math.round(c.width * 0.13));
+      (item.stickers || []).forEach((st) => {
+        ctx.shadowBlur = 0;
+        ctx.font = `${stkPx}px system-ui, apple color emoji, segoe ui emoji, sans-serif`;
+        ctx.fillText(st.emoji, st.x * c.width, st.y * c.height);
+      });
+
+      const q = quality === "high" ? 0.95 : 0.80;
+      c.toBlob((blob) => {
+        if (!blob) return resolve(item.file);
+        const baseName = (item.file.name || "photo").replace(/\.[^.]+$/, "");
+        resolve(new File([blob], `${baseName}.jpg`, { type: "image/jpeg" }));
+      }, "image/jpeg", q);
+    });
+  }
+
+  function renderComposerActiveItem() {
+    const item = composerItems[composerActiveIdx];
+    if (!item) return;
+
+    const photoCanvas = document.getElementById("wa-mc-photo-canvas");
+    const vidWrap = document.getElementById("wa-mc-video-wrap");
+    const vidEl = document.getElementById("mc-trim-video");
+    const docCard = document.getElementById("wa-mc-doc-card");
+    const trimWrap = document.getElementById("wa-trim-wrap");
+    const cropBtn = document.getElementById("wa-mc-crop-btn");
+    const stkBtn = document.getElementById("wa-mc-sticker-btn");
+    const txtBtn = document.getElementById("wa-mc-text-btn");
+    const undoBtn = document.getElementById("wa-mc-undo-btn");
+    const playBtn = document.getElementById("wa-mc-play-btn");
+    const stickerBadge = document.getElementById("wa-trim-sticker-badge");
+
+    document.getElementById("wa-text-editor-bar")?.classList.add("hidden");
+    document.getElementById("wa-sticker-picker-bar")?.classList.add("hidden");
+
+    if (item.kind === "image") {
+      vidWrap?.classList.add("hidden");
+      if (vidEl) vidEl.pause();
+      docCard?.classList.add("hidden");
+      trimWrap?.classList.add("hidden");
+      photoCanvas?.classList.remove("hidden");
+      cropBtn?.classList.remove("hidden");
+      stkBtn?.classList.remove("hidden");
+      txtBtn?.classList.remove("hidden");
+      undoBtn?.classList.remove("hidden");
+
+      if (!item.imgEl) {
+        const img = new Image();
+        img.onload = () => {
+          item.imgEl = img;
+          drawPhotoEditorCanvas(item);
+        };
+        img.src = item.objUrl;
+      } else {
+        drawPhotoEditorCanvas(item);
+      }
+    } else if (item.kind === "video") {
+      photoCanvas?.classList.add("hidden");
+      docCard?.classList.add("hidden");
+      cropBtn?.classList.add("hidden");
+      stkBtn?.classList.add("hidden");
+      txtBtn?.classList.add("hidden");
+      undoBtn?.classList.add("hidden");
+      document.getElementById("wa-mc-overlay-layer").innerHTML = "";
+      vidWrap?.classList.remove("hidden");
+      trimWrap?.classList.remove("hidden");
+      stickerBadge?.classList.toggle("hidden", pendingMediaMode !== "sticker");
+
+      if (vidEl) {
+        vidEl.pause();
+        vidEl.src = item.objUrl;
+        vidEl.muted = false;
+        if (playBtn) playBtn.innerHTML = '<i class="fa-solid fa-play"></i>';
+        vidEl.onloadedmetadata = () => {
+          const dur = Number.isFinite(vidEl.duration) && vidEl.duration > 0 ? vidEl.duration : 10;
+          if (!item.duration) {
+            item.duration = dur;
+            item.trimStart = 0;
+            item.trimEnd = dur;
+          }
+          updateWaTrimUI();
+          extractFilmstripFrames(item.objUrl, dur);
+        };
+        vidEl.ontimeupdate = () => {
+          if (item.trimEnd > 0 && vidEl.currentTime >= item.trimEnd) {
+            vidEl.pause();
+            vidEl.currentTime = item.trimStart || 0;
+            if (playBtn) playBtn.innerHTML = '<i class="fa-solid fa-play"></i>';
+          }
+        };
+      }
+    } else {
+      photoCanvas?.classList.add("hidden");
+      vidWrap?.classList.add("hidden");
+      trimWrap?.classList.add("hidden");
+      cropBtn?.classList.add("hidden");
+      stkBtn?.classList.add("hidden");
+      txtBtn?.classList.add("hidden");
+      undoBtn?.classList.add("hidden");
+      document.getElementById("wa-mc-overlay-layer").innerHTML = "";
+      if (docCard) {
+        const isAud = item.file.type.startsWith("audio/") || /\.(mp3|m4a|wav|ogg|aac)$/i.test(item.file.name || "");
+        const icon = isAud ? "fa-music" : "fa-file-lines";
+        const mb = (item.file.size / (1024 * 1024)).toFixed(2);
+        docCard.innerHTML = `<i class="fa-solid ${icon}" style="font-size:2.4rem;color:#25d366;display:block;margin-bottom:10px;"></i><div style="font-weight:700;font-size:0.95rem;word-break:break-word;">${escapeHtml(item.file.name)}</div><div class="muted" style="font-size:0.8rem;margin-top:4px;">${mb} MB • Lossless Original</div>`;
+        docCard.classList.remove("hidden");
+      }
+    }
+
+    // Highlight active thumbnail in album strip
+    document.querySelectorAll(".wa-album-thumb").forEach((el, i) => {
+      el.classList.toggle("active", i === composerActiveIdx);
+    });
   }
 
   function bindMediaCaptionModal() {
     if (window._luminaMediaCapBound) return;
     window._luminaMediaCapBound = true;
 
-    document.querySelectorAll("[data-mc-quality]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        pendingMediaQuality = btn.dataset.mcQuality || "high";
-        document.querySelectorAll("[data-mc-quality]").forEach((b) => b.classList.toggle("active", b === btn));
-        const sendBtn = document.getElementById("mc-send-btn");
-        if (sendBtn && pendingMediaMode !== "sticker") {
-          sendBtn.innerHTML = pendingMediaQuality === "high"
-            ? '<i class="fa-solid fa-paper-plane"></i> Send High Quality (Original)'
-            : '<i class="fa-solid fa-paper-plane"></i> Send Standard Quality';
+    const updateQualityBadge = () => {
+      const hdBtn = document.getElementById("wa-mc-hd-btn");
+      const qLab = document.getElementById("wa-mc-quality-label");
+      const isHigh = pendingMediaQuality === "high";
+      hdBtn?.classList.toggle("active", isHigh);
+      if (qLab) {
+        if (pendingMediaMode === "sticker") {
+          qLab.textContent = "Video Sticker (Fast H.264 + Sound)";
+        } else if (composerItems.length > 1) {
+          qLab.textContent = isHigh ? `Album: High Quality (Original) • ${composerItems.length} items` : `Album: Standard Quality • ${composerItems.length} items`;
+        } else {
+          qLab.textContent = isHigh ? "High Quality (Original)" : "Standard Quality";
         }
+      }
+    };
+
+    document.getElementById("wa-mc-hd-btn")?.addEventListener("click", () => {
+      pendingMediaQuality = pendingMediaQuality === "high" ? "standard" : "high";
+      updateQualityBadge();
+      window.LuminaToast?.(pendingMediaQuality === "high" ? "High Quality (Original) selected for all media" : "Standard Quality selected");
+    });
+
+    document.getElementById("wa-mc-crop-btn")?.addEventListener("click", () => {
+      const item = composerItems[composerActiveIdx];
+      if (!item || item.kind !== "image") return;
+      item.cropIdx = ((item.cropIdx || 0) + 1) % CROP_RATIOS.length;
+      drawPhotoEditorCanvas(item);
+      window.LuminaToast?.(`Crop: ${CROP_RATIOS[item.cropIdx].label}`);
+    });
+
+    document.getElementById("wa-mc-text-btn")?.addEventListener("click", () => {
+      document.getElementById("wa-sticker-picker-bar")?.classList.add("hidden");
+      const bar = document.getElementById("wa-text-editor-bar");
+      bar?.classList.toggle("hidden");
+      if (bar && !bar.classList.contains("hidden")) document.getElementById("wa-text-input")?.focus();
+    });
+
+    document.getElementById("wa-text-add-cancel")?.addEventListener("click", () => {
+      document.getElementById("wa-text-editor-bar")?.classList.add("hidden");
+    });
+
+    document.getElementById("wa-text-add-confirm")?.addEventListener("click", () => {
+      const item = composerItems[composerActiveIdx];
+      const txt = (document.getElementById("wa-text-input")?.value || "").trim();
+      const color = document.getElementById("wa-text-color")?.value || "#ffffff";
+      document.getElementById("wa-text-editor-bar")?.classList.add("hidden");
+      if (!item || item.kind !== "image" || !txt) return;
+      document.getElementById("wa-text-input").value = "";
+      item.texts = item.texts || [];
+      item.texts.push({ text: txt, color, x: 0.5, y: 0.5 });
+      renderComposerOverlays(item);
+    });
+
+    document.getElementById("wa-mc-sticker-btn")?.addEventListener("click", () => {
+      document.getElementById("wa-text-editor-bar")?.classList.add("hidden");
+      const bar = document.getElementById("wa-sticker-picker-bar");
+      if (!bar) return;
+      if (bar.classList.contains("hidden")) {
+        bar.innerHTML = STICKERS.map((em) => `<button type="button" class="sticker-btn" data-add-photo-stk="${em}" style="font-size:1.45rem;padding:4px;">${em}</button>`).join("");
+        bar.querySelectorAll("[data-add-photo-stk]").forEach((b) => {
+          b.addEventListener("click", () => {
+            const item = composerItems[composerActiveIdx];
+            bar.classList.add("hidden");
+            if (!item || item.kind !== "image") return;
+            item.stickers = item.stickers || [];
+            item.stickers.push({ emoji: b.dataset.addPhotoStk, x: 0.5, y: 0.5 });
+            renderComposerOverlays(item);
+          });
+        });
+        bar.classList.remove("hidden");
+      } else {
+        bar.classList.add("hidden");
+      }
+    });
+
+    document.getElementById("wa-mc-undo-btn")?.addEventListener("click", () => {
+      const item = composerItems[composerActiveIdx];
+      if (!item || item.kind !== "image") return;
+      item.cropIdx = 0;
+      item.texts = [];
+      item.stickers = [];
+      drawPhotoEditorCanvas(item);
+      window.LuminaToast?.("Edits reset for this photo");
+    });
+
+    // Video preview play/pause & mute
+    document.getElementById("wa-mc-play-btn")?.addEventListener("click", () => {
+      const vid = document.getElementById("mc-trim-video");
+      const btn = document.getElementById("wa-mc-play-btn");
+      const item = composerItems[composerActiveIdx];
+      if (!vid || !item) return;
+      if (vid.paused) {
+        if (vid.currentTime < (item.trimStart || 0) || vid.currentTime >= (item.trimEnd || vid.duration)) {
+          vid.currentTime = item.trimStart || 0;
+        }
+        vid.play().catch(() => {});
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+      } else {
+        vid.pause();
+        if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+      }
+    });
+
+    document.getElementById("wa-trim-mute-btn")?.addEventListener("click", (e) => {
+      const vid = document.getElementById("mc-trim-video");
+      if (!vid) return;
+      vid.muted = !vid.muted;
+      e.currentTarget.innerHTML = vid.muted
+        ? '<i class="fa-solid fa-volume-xmark"></i>'
+        : '<i class="fa-solid fa-volume-high"></i>';
+    });
+
+    // WhatsApp Yellow Filmstrip Drag Handles
+    const track = document.getElementById("wa-trim-track");
+    const bindTrimHandle = (handleId, side) => {
+      const h = document.getElementById(handleId);
+      if (!h || !track) return;
+      let dragging = false;
+      h.addEventListener("pointerdown", (e) => {
+        e.stopPropagation();
+        dragging = true;
+        h.setPointerCapture?.(e.pointerId);
       });
-    });
-
-    const startSlider = document.getElementById("mc-trim-start");
-    const endSlider = document.getElementById("mc-trim-end");
-    const trimVid = document.getElementById("mc-trim-video");
-
-    startSlider?.addEventListener("input", () => {
-      let s = parseFloat(startSlider.value) || 0;
-      if (s >= pendingTrimEnd - 0.5) {
-        s = Math.max(0, pendingTrimEnd - 0.5);
-        startSlider.value = String(s);
-      }
-      pendingTrimStart = s;
-      updateTrimLabels();
-      if (trimVid) trimVid.currentTime = s;
-    });
-
-    endSlider?.addEventListener("input", () => {
-      let en = parseFloat(endSlider.value) || pendingTrimDuration;
-      if (en <= pendingTrimStart + 0.5) {
-        en = Math.min(pendingTrimDuration, pendingTrimStart + 0.5);
-        endSlider.value = String(en);
-      }
-      pendingTrimEnd = en;
-      updateTrimLabels();
-      if (trimVid) trimVid.currentTime = en;
-    });
+      h.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        const item = composerItems[composerActiveIdx];
+        if (!item || item.kind !== "video" || !item.duration) return;
+        const rect = track.getBoundingClientRect();
+        const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const t = frac * item.duration;
+        const vid = document.getElementById("mc-trim-video");
+        if (side === "left") {
+          item.trimStart = Math.max(0, Math.min(t, item.trimEnd - 0.5));
+          if (vid) vid.currentTime = item.trimStart;
+        } else {
+          item.trimEnd = Math.min(item.duration, Math.max(t, item.trimStart + 0.5));
+          if (vid) vid.currentTime = item.trimEnd;
+        }
+        updateWaTrimUI();
+      });
+      h.addEventListener("pointerup", () => { dragging = false; });
+    };
+    bindTrimHandle("wa-trim-handle-left", "left");
+    bindTrimHandle("wa-trim-handle-right", "right");
 
     document.getElementById("close-media-caption-modal")?.addEventListener("click", () => {
       cleanupTrimPreview();
@@ -2387,27 +2861,59 @@ window.LuminaChat = (() => {
       document.getElementById("media-caption-modal")?.classList.add("hidden");
     });
 
-    document.getElementById("mc-send-btn")?.addEventListener("click", () => {
+    document.getElementById("mc-send-btn")?.addEventListener("click", async () => {
       const caption = (document.getElementById("mc-caption-input")?.value || "").trim();
-      const files = [...pendingMediaFiles];
       const mode = pendingMediaMode;
       const quality = pendingMediaQuality;
-      const isTrimmed = pendingTrimDuration > 0 && (pendingTrimStart > 0.2 || pendingTrimEnd < pendingTrimDuration - 0.2);
-      const startSec = (mode === "sticker" || isTrimmed) ? pendingTrimStart : null;
-      const endSec = (mode === "sticker" || isTrimmed) ? pendingTrimEnd : null;
       const lockedRoomId = activeRoomId;
-
-      cleanupTrimPreview();
-      pendingMediaFiles = [];
+      const itemsSnapshot = [...composerItems];
       document.getElementById("media-caption-modal")?.classList.add("hidden");
 
-      if (!files.length || !lockedRoomId) return;
-      if (mode === "sticker") {
-        createAndSendSticker(files[0], true, startSec, endSec, lockedRoomId);
-      } else {
-        uploadAndSendMediaFiles(files, caption, { quality, startSec, endSec, targetRoomId: lockedRoomId });
+      if (!itemsSnapshot.length || !lockedRoomId) {
+        cleanupTrimPreview();
+        return;
       }
+
+      if (mode === "sticker") {
+        const it = itemsSnapshot[0];
+        const isTrimmed = it.duration > 0 && (it.trimStart > 0.1 || it.trimEnd < it.duration - 0.1);
+        const startSec = isTrimmed ? it.trimStart : 0;
+        const endSec = isTrimmed ? it.trimEnd : it.duration || null;
+        const fileToSend = it.file;
+        cleanupTrimPreview();
+        createAndSendSticker(fileToSend, true, startSec, endSec, lockedRoomId);
+        return;
+      }
+
+      // Bake per-item photo edits (each photo keeps its own crop/text/stickers; global quality applies to ALL!)
+      const finalFiles = [];
+      let singleStart = null;
+      let singleEnd = null;
+      for (let i = 0; i < itemsSnapshot.length; i++) {
+        const it = itemsSnapshot[i];
+        if (it.kind === "image") {
+          finalFiles.push(await bakeEditedPhotoFile(it, quality));
+        } else {
+          finalFiles.push(it.file);
+          if (itemsSnapshot.length === 1 && it.kind === "video" && it.duration > 0) {
+            if (it.trimStart > 0.2 || it.trimEnd < it.duration - 0.2) {
+              singleStart = it.trimStart;
+              singleEnd = it.trimEnd;
+            }
+          }
+        }
+      }
+      cleanupTrimPreview();
+      uploadAndSendMediaFiles(finalFiles, caption, {
+        quality,
+        startSec: singleStart,
+        endSec: singleEnd,
+        targetRoomId: lockedRoomId,
+        alreadyProcessedImages: true
+      });
     });
+
+    window._luminaUpdateComposerQualityBadge = updateQualityBadge;
   }
 
   function openMediaCaptionModal(files, mode = "media") {
@@ -2416,95 +2922,61 @@ window.LuminaChat = (() => {
     pendingMediaFiles = files;
     pendingMediaMode = mode;
     pendingMediaQuality = "high";
-    pendingTrimStart = 0;
-    pendingTrimEnd = 0;
-    pendingTrimDuration = 0;
-
-    const grid = document.getElementById("mc-preview-grid");
-    const capWrap = document.getElementById("mc-caption-wrap");
-    const capInput = document.getElementById("mc-caption-input");
-    const titleEl = document.getElementById("mc-title");
-    const trimWrap = document.getElementById("mc-trim-wrap");
-    const trimVid = document.getElementById("mc-trim-video");
-    const startSlider = document.getElementById("mc-trim-start");
-    const endSlider = document.getElementById("mc-trim-end");
-    const qualityWrap = document.getElementById("mc-quality-wrap");
-    const qualityHint = document.getElementById("mc-quality-hint");
-    const sendBtn = document.getElementById("mc-send-btn");
-
-    if (capInput) capInput.value = "";
-    document.querySelectorAll("[data-mc-quality]").forEach((b) => {
-      b.classList.toggle("active", b.dataset.mcQuality === "high");
-    });
 
     const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name || "");
     const isImageFile = (f) => f.type.startsWith("image/");
-    const singleVideo = files.length === 1 && isVideoFile(files[0]);
-    const hasPhotoOrVideo = files.some((f) => isImageFile(f) || isVideoFile(f));
-    const allImages = files.every(isImageFile);
 
-    if (mode === "sticker" && singleVideo) {
-      if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-scissors"></i> Trim &amp; Create Video Sticker`;
-      capWrap?.classList.add("hidden");
-      qualityWrap?.classList.add("hidden");
-      if (grid) grid.innerHTML = "";
-      trimWrap?.classList.remove("hidden");
-      if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> Create &amp; Send Video Sticker`;
-    } else {
-      capWrap?.classList.remove("hidden");
-      if (titleEl) {
-        if (allImages && files.length > 1) {
-          titleEl.innerHTML = `<i class="fa-solid fa-images"></i> Send Album (${files.length} items)`;
-        } else if (singleVideo) {
-          titleEl.innerHTML = `<i class="fa-solid fa-film"></i> Trim &amp; Send Video`;
-        } else {
-          titleEl.innerHTML = `<i class="fa-solid fa-paperclip"></i> Send Media (${files.length})`;
-        }
-      }
-      if (hasPhotoOrVideo) {
-        qualityWrap?.classList.remove("hidden");
-        if (qualityHint) {
-          qualityHint.textContent = files.length > 1
-            ? "Album Quality (applies to ALL items in this album)"
-            : "Upload Quality";
-        }
-        if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Send High Quality (Original)`;
-      } else {
-        qualityWrap?.classList.add("hidden");
-        if (sendBtn) sendBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Send Original File`;
-      }
+    composerItems = files.map((f) => ({
+      file: f,
+      kind: isImageFile(f) ? "image" : (isVideoFile(f) ? "video" : "other"),
+      objUrl: URL.createObjectURL(f),
+      imgEl: null,
+      cropIdx: 0,
+      texts: [],
+      stickers: [],
+      trimStart: 0,
+      trimEnd: 0,
+      duration: 0
+    }));
+    composerActiveIdx = 0;
 
-      if (singleVideo) {
-        if (grid) grid.innerHTML = "";
-        trimWrap?.classList.remove("hidden");
+    const capInput = document.getElementById("mc-caption-input");
+    const capWrap = document.getElementById("mc-caption-wrap");
+    const hdBtn = document.getElementById("wa-mc-hd-btn");
+    const strip = document.getElementById("wa-album-strip");
+
+    if (capInput) capInput.value = "";
+    capWrap?.classList.toggle("hidden", mode === "sticker");
+
+    const hasPhotoOrVideo = composerItems.some((it) => it.kind === "image" || it.kind === "video");
+    hdBtn?.classList.toggle("hidden", mode === "sticker" || !hasPhotoOrVideo);
+
+    if (strip) {
+      if (composerItems.length > 1) {
+        strip.innerHTML = composerItems.map((it, idx) => `
+          <div class="wa-album-thumb ${idx === 0 ? "active" : ""}" data-composer-idx="${idx}">
+            ${it.kind === "image"
+              ? `<img src="${it.objUrl}" alt="" />`
+              : (it.kind === "video"
+                ? `<video src="${it.objUrl}#t=0.001" muted playsinline></video>`
+                : `<i class="fa-solid fa-file" style="color:#fff;"></i>`)}
+          </div>
+        `).join("");
+        strip.querySelectorAll("[data-composer-idx]").forEach((el) => {
+          el.addEventListener("click", () => {
+            composerActiveIdx = Number(el.dataset.composerIdx) || 0;
+            renderComposerActiveItem();
+          });
+        });
+        strip.classList.remove("hidden");
       } else {
-        trimWrap?.classList.add("hidden");
-        if (grid) {
-          grid.innerHTML = files.slice(0, 8).map((f) => {
-            const u = URL.createObjectURL(f);
-            if (isImageFile(f)) return `<img src="${u}" alt="" />`;
-            if (isVideoFile(f)) return `<video src="${u}#t=0.001" muted playsinline webkit-playsinline></video>`;
-            const icon = f.type.startsWith("audio/") ? "fa-music" : "fa-file";
-            return `<div class="glass-card" style="padding:10px;text-align:center;font-size:0.74rem;"><i class="fa-solid ${icon}" style="font-size:1.3rem;color:var(--accent);display:block;margin-bottom:4px;"></i>${escapeHtml(f.name)}</div>`;
-          }).join("");
-        }
+        strip.innerHTML = "";
+        strip.classList.add("hidden");
       }
     }
 
-    if (singleVideo && trimVid) {
-      pendingTrimObjectUrl = URL.createObjectURL(files[0]);
-      trimVid.src = pendingTrimObjectUrl;
-      trimVid.onloadedmetadata = () => {
-        const dur = Number.isFinite(trimVid.duration) && trimVid.duration > 0 ? trimVid.duration : 10;
-        pendingTrimDuration = dur;
-        pendingTrimStart = 0;
-        pendingTrimEnd = dur;
-        if (startSlider) { startSlider.min = "0"; startSlider.max = String(dur); startSlider.step = "0.1"; startSlider.value = "0"; }
-        if (endSlider) { endSlider.min = "0"; endSlider.max = String(dur); endSlider.step = "0.1"; endSlider.value = String(dur); }
-        updateTrimLabels();
-      };
-    }
-
+    window._luminaUpdateComposerQualityBadge?.();
+    renderComposerActiveItem();
     document.getElementById("media-caption-modal")?.classList.remove("hidden");
   }
 
@@ -2542,7 +3014,7 @@ window.LuminaChat = (() => {
         updateAlbumPct();
         for (let i = 0; i < files.length; i++) {
           const orig = files[i];
-          const toSend = quality === "standard" ? await compressPhotoToStandard(orig) : orig;
+          const toSend = (quality === "standard" && !options.alreadyProcessedImages) ? await compressPhotoToStandard(orig) : orig;
           const url = await uploadFileToR2WithProgress(toSend, "chat_albums", { mode: "raw" }, (p) => {
             pcts[i] = p;
             updateAlbumPct();
@@ -2562,7 +3034,7 @@ window.LuminaChat = (() => {
           const orig = files[i];
           const isImg = isImageFile(orig);
           const isVid = isVideoFile(orig);
-          const toSend = (isImg && quality === "standard") ? await compressPhotoToStandard(orig) : orig;
+          const toSend = (isImg && quality === "standard" && !options.alreadyProcessedImages) ? await compressPhotoToStandard(orig) : orig;
           const vidMode = isVid ? (quality === "standard" ? "video_standard" : "video_high") : "raw";
           const useTrim = isVid && files.length === 1;
           if (labelEl) labelEl.textContent = `Uploading ${orig.name} (${i + 1}/${files.length})... 0%`;

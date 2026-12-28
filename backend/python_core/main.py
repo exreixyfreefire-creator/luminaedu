@@ -158,10 +158,10 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
 
     if mode == "sticker":
         cmd = [
-            "ffmpeg", "-y", *trim_args, "-i", str(src),
-            "-vf", "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+            "ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src),
+            "-vf", "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,fps=24,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-max_muxing_queue_size", "1024",
             "-movflags", "+faststart", str(out_path)
         ]
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
@@ -169,14 +169,15 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
 
     if mode == "video_high":
         if trim_args:
-            cmd_copy = ["ffmpeg", "-y", *trim_args, "-i", str(src), "-c", "copy", "-movflags", "+faststart", str(out_path)]
+            cmd_copy = ["ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src), "-c", "copy", "-movflags", "+faststart", str(out_path)]
             res = subprocess.run(cmd_copy, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
             if res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0:
                 return True
             cmd_hq = [
-                "ffmpeg", "-y", *trim_args, "-i", str(src),
+                "ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src),
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out_path)
+                "-c:a", "aac", "-b:a", "192k", "-max_muxing_queue_size", "1024",
+                "-movflags", "+faststart", str(out_path)
             ]
             res2 = subprocess.run(cmd_hq, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
             return res2.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
@@ -184,10 +185,11 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
 
     if mode == "video_standard":
         cmd_std = [
-            "ffmpeg", "-y", *trim_args, "-i", str(src),
+            "ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src),
             "-vf", "scale='min(1280,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
             "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out_path)
+            "-c:a", "aac", "-b:a", "128k", "-max_muxing_queue_size", "1024",
+            "-movflags", "+faststart", str(out_path)
         ]
         res = subprocess.run(cmd_std, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=360)
         return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
