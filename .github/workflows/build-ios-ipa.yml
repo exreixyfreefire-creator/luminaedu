@@ -1,0 +1,71 @@
+name: 3. Build iOS App (.ipa)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    name: Build Lumina Edu LK iOS IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Prepare Capacitor 7 iOS Project
+        run: |
+          mkdir -p www
+          cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
+          npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          cat << 'CAPEOF' > capacitor.config.json
+          {
+            "appId": "lk.lumina.app",
+            "appName": "Lumina Edu LK",
+            "webDir": "www",
+            "server": {
+              "url": "https://exreixyfreefire-creator.github.io/luminaedu/",
+              "cleartext": false,
+              "iosScheme": "https",
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "lumina-edu-lk-core.onrender.com",
+                "*.firebaseapp.com",
+                "*.googleapis.com",
+                "accounts.google.com",
+                "*.google.com"
+              ]
+            },
+            "ios": {
+              "overrideUserAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            }
+          }
+          CAPEOF
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build Unsigned iOS IPA
+        run: |
+          cd ios/App
+          if [ -d "App.xcworkspace" ]; then
+            xcodebuild -workspace App.xcworkspace -scheme App -configuration Release \
+              -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR="$PWD/build" clean build
+          else
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+              -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR="$PWD/build" clean build
+          fi
+          mkdir -p Payload
+          cp -r "$PWD/build/App.app" Payload/
+          zip -qr Lumina-Edu-LK-iOS.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumina-Edu-LK-iOS-IPA
+          path: ios/App/Lumina-Edu-LK-iOS.ipa
