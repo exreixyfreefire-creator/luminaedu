@@ -537,3 +537,47 @@ async def ingest_smart_quote_blocks_endpoint(req: SmartQuoteBlocksRequest):
 
     asyncio.create_task(_run())
     return {"job_id": job_id, "status": "running"}
+
+
+# ==============================================================================
+# NATIVE DESKTOP / MOBILE GOOGLE SIGN-IN RELAY (1-Time Ephemeral Handoff)
+# ==============================================================================
+NATIVE_AUTH_RELAY: dict = {}
+
+class NativeAuthRelayRequest(BaseModel):
+    sid: str
+    id_token: Optional[str] = None
+    access_token: Optional[str] = None
+
+def _prune_native_auth_relay():
+    now = time.time()
+    expired = [k for k, v in NATIVE_AUTH_RELAY.items() if now - v.get("ts", 0) > 150]
+    for k in expired:
+        NATIVE_AUTH_RELAY.pop(k, None)
+
+@app.post("/api/auth/native-relay")
+async def post_native_auth_relay(req: NativeAuthRelayRequest):
+    _prune_native_auth_relay()
+    sid = (req.sid or "").strip()
+    if not sid or len(sid) < 8 or len(sid) > 96:
+        raise HTTPException(status_code=400, detail="Invalid session id")
+    if not req.id_token and not req.access_token:
+        raise HTTPException(status_code=400, detail="Missing Google OAuth token")
+    NATIVE_AUTH_RELAY[sid] = {
+        "id_token": req.id_token,
+        "access_token": req.access_token,
+        "ts": time.time(),
+    }
+    return {"ok": True}
+
+@app.get("/api/auth/native-relay/{sid}")
+async def get_native_auth_relay(sid: str):
+    _prune_native_auth_relay()
+    item = NATIVE_AUTH_RELAY.pop(sid, None)
+    if not item:
+        return {"status": "pending"}
+    return {
+        "status": "ready",
+        "id_token": item.get("id_token"),
+        "access_token": item.get("access_token"),
+    }

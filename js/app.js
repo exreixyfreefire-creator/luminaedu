@@ -1730,6 +1730,49 @@ window.LuminaApp = (() => {
       sessionStorage.setItem("lumina_just_logged_in", "1");
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
+      // Native Desktop App (Electron): Use real Chrome/Edge OAuth handoff so Google NEVER says "browser may not be secure"
+      if (window.LuminaNative?.isElectron && typeof window.LuminaNative.openExternal === "function") {
+        const sid = "nat_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
+        const relayBase = "https://lumina-edu-lk-core.onrender.com/api/auth/native-relay";
+        const authUrl = `https://exreixyfreefire-creator.github.io/luminaedu/?native_login=${encodeURIComponent(sid)}`;
+        if (gLabel) gLabel.textContent = "Complete sign-in in browser...";
+        if (errBox) errBox.classList.add("hidden");
+        window.LuminaNative.openExternal(authUrl);
+        try {
+          let tokenData = null;
+          const deadline = Date.now() + 120000;
+          while (Date.now() < deadline) {
+            await new Promise((r) => setTimeout(r, 1200));
+            try {
+              const resp = await fetch(`${relayBase}/${encodeURIComponent(sid)}`, { cache: "no-store" });
+              if (resp.ok) {
+                const json = await resp.json();
+                if (json && json.status === "ready" && (json.id_token || json.access_token)) {
+                  tokenData = json;
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+          if (!tokenData) throw new Error("Sign-in timed out. Please try again.");
+          const cred = firebase.auth.GoogleAuthProvider.credential(tokenData.id_token || null, tokenData.access_token || null);
+          await window.LuminaFirebase.auth.signInWithCredential(cred);
+          window.LuminaNative?.focusApp?.();
+        } catch (nErr) {
+          sessionStorage.removeItem("lumina_just_logged_in");
+          window.LuminaFirebase.setAuthFlowMode("");
+          if (errBox) {
+            errBox.textContent = nErr?.message || "Native Google sign-in failed. Please try again.";
+            errBox.classList.remove("hidden");
+          }
+        } finally {
+          googleAuthBusy = false;
+          if (gBtn) gBtn.disabled = false;
+          if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
+        }
+        return;
+      }
+
       const startedAt = Date.now();
       try {
         await window.LuminaFirebase.auth.signInWithPopup(provider);
@@ -1902,4 +1945,73 @@ window.LuminaApp = (() => {
     showSwitchSuccessPopup,
     pushModalHistory: pushNavHistory
   };
+})();
+
+// ---- v7.2 Native App Browser OAuth Handoff (?native_login=sid) ----
+(function initNativeLoginHandoff() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const sid = params.get("native_login");
+    if (!sid || window.LuminaNative?.isElectron) return;
+    const renderHandoffOverlay = () => {
+      if (document.getElementById("lumina-native-handoff")) return;
+      const ov = document.createElement("div");
+      ov.id = "lumina-native-handoff";
+      ov.style.cssText = "position:fixed;inset:0;z-index:999999;background:radial-gradient(circle at top,#0b1d3a,#040814 75%);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,sans-serif;color:#f8fafc;";
+      ov.innerHTML = `
+        <div style="width:100%;max-width:400px;background:rgba(15,23,42,0.86);border:1px solid rgba(56,189,248,0.35);border-radius:26px;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,0.6);backdrop-filter:blur(20px);">
+          <img src="./assets/lumina-logo.png" alt="Lumina Edu LK" style="width:68px;height:68px;border-radius:18px;margin-bottom:14px;box-shadow:0 10px 28px rgba(56,189,248,0.35);" />
+          <h2 style="margin:0 0 8px;font-size:1.35rem;">Lumina Edu LK App Sign-In</h2>
+          <p id="nh-status" style="margin:0 0 20px;font-size:0.9rem;color:#cbd5e1;line-height:1.5;">
+            ඔයාගේ Google account එක select කරලා Lumina Edu LK Desktop App එකට ආරක්ෂිතව log වෙන්න.
+          </p>
+          <button id="nh-google-btn" type="button" style="width:100%;padding:13px 18px;border-radius:999px;border:none;background:linear-gradient(135deg,#0ea5e9,#2563eb);color:#fff;font-weight:700;font-size:0.95rem;cursor:pointer;box-shadow:0 10px 26px rgba(14,165,233,0.4);">
+            Continue with Google
+          </button>
+        </div>
+      `;
+      document.body.appendChild(ov);
+      const btn = document.getElementById("nh-google-btn");
+      const status = document.getElementById("nh-status");
+      btn.onclick = async () => {
+        btn.disabled = true;
+        btn.textContent = "Signing in...";
+        try {
+          if (!window.LuminaFirebase?.auth) window.LuminaFirebase?.init?.();
+          const provider = new firebase.auth.GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: "select_account" });
+          const res = await window.LuminaFirebase.auth.signInWithPopup(provider);
+          const idToken = res?.credential?.idToken || null;
+          const accessToken = res?.credential?.accessToken || null;
+          if (!idToken && !accessToken) throw new Error("Could not read Google credential.");
+          btn.textContent = "Connecting to App...";
+          let r = null;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            try {
+              r = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/native-relay", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sid, id_token: idToken, access_token: accessToken }),
+              });
+              if (r.ok) break;
+            } catch (_) {}
+            btn.textContent = `Waking server (${attempt + 2}/4)...`;
+            await new Promise((res) => setTimeout(res, 2500));
+          }
+          if (!r || !r.ok) throw new Error("Could not reach Lumina server. Please try again.");
+          status.innerHTML = `<span style="color:#4ade80;font-weight:700;">✅ Successfully signed in!</span><br/>දැන් මේ tab එක close කරලා Lumina Edu LK App එකට යන්න.`;
+          btn.textContent = "Done — Close Tab";
+          btn.disabled = false;
+          btn.onclick = () => window.close();
+          setTimeout(() => { try { window.close(); } catch (_) {} }, 1800);
+        } catch (err) {
+          status.innerHTML = `<span style="color:#fca5a5;">${String(err?.message || err)}</span>`;
+          btn.disabled = false;
+          btn.textContent = "Try Again with Google";
+        }
+      };
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", renderHandoffOverlay);
+    else renderHandoffOverlay();
+  } catch (_) {}
 })();
