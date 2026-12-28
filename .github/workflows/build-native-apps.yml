@@ -25,13 +25,36 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Prepare Web Bundle & Capacitor Android
+      - name: Prepare Native HTTPS Bundle & Capacitor Android
         run: |
           mkdir -p www
           cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
-          npx cap init "LUMINA Edu LK" "lk.lumina.app" --web-dir=www
+          cat << 'CAPEOF' > capacitor.config.json
+          {
+            "appId": "lk.lumina.app",
+            "appName": "Lumina Edu LK",
+            "webDir": "www",
+            "server": {
+              "url": "https://exreixyfreefire-creator.github.io/luminaedu/",
+              "cleartext": false,
+              "androidScheme": "https",
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "lumina-edu-lk-core.onrender.com",
+                "*.firebaseapp.com",
+                "*.googleapis.com",
+                "accounts.google.com",
+                "*.google.com"
+              ]
+            },
+            "android": {
+              "allowMixedContent": true,
+              "overrideUserAgent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+            }
+          }
+          CAPEOF
           npx cap add android
           npx cap sync android
 
@@ -59,13 +82,35 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Prepare Web Bundle & Capacitor iOS
+      - name: Prepare Native HTTPS Bundle & Capacitor iOS
         run: |
           mkdir -p www
           cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
           npm init -y
           npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
-          npx cap init "LUMINA Edu LK" "lk.lumina.app" --web-dir=www
+          cat << 'CAPEOF' > capacitor.config.json
+          {
+            "appId": "lk.lumina.app",
+            "appName": "Lumina Edu LK",
+            "webDir": "www",
+            "server": {
+              "url": "https://exreixyfreefire-creator.github.io/luminaedu/",
+              "cleartext": false,
+              "iosScheme": "https",
+              "allowNavigation": [
+                "exreixyfreefire-creator.github.io",
+                "lumina-edu-lk-core.onrender.com",
+                "*.firebaseapp.com",
+                "*.googleapis.com",
+                "accounts.google.com",
+                "*.google.com"
+              ]
+            },
+            "ios": {
+              "overrideUserAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+            }
+          }
+          CAPEOF
           npx cap add ios
           npx cap sync ios
 
@@ -103,31 +148,103 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Prepare Electron Windows Wrapper
+      - name: Prepare Electron Windows Native Shell (In-App HTTPS + Zero URL Bar)
         run: |
           mkdir win_app
           Copy-Item index.html, manifest.json, firebase-messaging-sw.js -Destination win_app\
           Copy-Item assets, css, js -Destination win_app\ -Recurse
           @'
-          const { app, BrowserWindow } = require('electron');
+          const { app, BrowserWindow, shell } = require('electron');
           const path = require('path');
-          app.whenReady().then(() => {
+
+          const LIVE_URL = 'https://exreixyfreefire-creator.github.io/luminaedu/';
+          const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+          app.userAgentFallback = CHROME_UA;
+
+          function isAuthOrAppUrl(url) {
+            return /exreixyfreefire-creator\.github\.io|firebaseapp\.com|accounts\.google\.com|googleapis\.com|lumina-edu-lk-core\.onrender\.com|gstatic\.com/i.test(url || '');
+          }
+
+          function createMainWindow() {
             const win = new BrowserWindow({
-              width: 1200,
-              height: 820,
-              title: 'LUMINA Edu LK',
+              width: 1220,
+              height: 830,
+              minWidth: 420,
+              minHeight: 640,
+              title: 'Lumina Edu LK',
+              backgroundColor: '#040814',
               icon: path.join(__dirname, 'assets/icon-512.png'),
               autoHideMenuBar: true,
-              webPreferences: { contextIsolation: true }
+              webPreferences: {
+                contextIsolation: true,
+                nodeIntegration: false,
+                sandbox: true
+              }
             });
-            win.loadFile(path.join(__dirname, 'index.html'));
-          });
+
+            win.setMenuBarVisibility(false);
+            win.on('page-title-updated', (e) => {
+              e.preventDefault();
+              win.setTitle('Lumina Edu LK');
+            });
+
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (isAuthOrAppUrl(url)) {
+                return {
+                  action: 'allow',
+                  overrideBrowserWindowOptions: {
+                    width: 480,
+                    height: 660,
+                    parent: win,
+                    modal: true,
+                    title: 'Lumina Edu LK',
+                    backgroundColor: '#040814',
+                    icon: path.join(__dirname, 'assets/icon-512.png'),
+                    autoHideMenuBar: true,
+                    minimizable: false,
+                    maximizable: false,
+                    webPreferences: {
+                      contextIsolation: true,
+                      nodeIntegration: false,
+                      sandbox: true
+                    }
+                  }
+                };
+              }
+              if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+              return { action: 'deny' };
+            });
+
+            win.webContents.on('did-create-window', (childWin) => {
+              childWin.setMenuBarVisibility(false);
+              childWin.on('page-title-updated', (e) => {
+                e.preventDefault();
+                childWin.setTitle('Lumina Edu LK');
+              });
+            });
+
+            win.webContents.on('did-fail-load', (_ev, code) => {
+              if (code === -3) return;
+              const offlineHtml = `
+                <html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#040814;color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;padding:24px;">
+                  <h2 style="margin:0 0 10px;color:#38bdf8;">Lumina Edu LK</h2>
+                  <p style="margin:0 0 18px;opacity:.82;max-width:360px;">Internet connection එක check කරලා නැවත try කරන්න. Auto reconnect වෙමින් පවතී...</p>
+                  <button onclick="location.href='${LIVE_URL}'" style="padding:10px 22px;border-radius:999px;border:none;background:#0ea5e9;color:#fff;font-weight:700;cursor:pointer;">Retry Now</button>
+                  <script>setInterval(()=>{ if(navigator.onLine) location.href='${LIVE_URL}'; }, 4000);</script>
+                </body></html>`;
+              win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offlineHtml));
+            });
+
+            win.loadURL(LIVE_URL, { userAgent: CHROME_UA });
+          }
+
+          app.whenReady().then(createMainWindow);
           app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
           '@ | Set-Content win_app\electron-main.js
           @'
           {
             "name": "lumina-edu-lk",
-            "version": "7.0.0",
+            "version": "7.1.0",
             "main": "electron-main.js",
             "scripts": { "dist": "electron-builder --win portable" },
             "build": {
