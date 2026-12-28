@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=7.4" />
+  <link rel="stylesheet" href="./css/style.css?v=7.7" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -1163,25 +1163,69 @@
     </div>
   </div>
 
-  <!-- MESSAGE INFO MODAL (Swipe-Left / Info: Sent, Delivered, Read Timestamps) -->
-  <div id="msg-info-modal" class="modal-backdrop hidden">
-    <div class="glass-card auth-card">
-      <div class="modal-header">
-        <h3>Message Info</h3>
-        <button class="icon-btn" id="close-msg-info"><i class="fa-solid fa-xmark"></i></button>
+  <!-- MESSAGE INFO MODAL (WhatsApp-style Group Read By / Delivered To + DM Details) -->
+  <div id="msg-info-modal" class="modal-backdrop hidden msg-info-backdrop">
+    <div class="glass-card msg-info-card">
+      <div class="msg-info-topbar">
+        <button type="button" class="icon-btn msg-info-back-btn" id="close-msg-info" aria-label="Close Message Info">
+          <i class="fa-solid fa-chevron-left"></i>
+        </button>
+        <h3>Message info</h3>
+        <span style="width:38px;"></span>
       </div>
-      <div class="ios-context-preview-bubble" id="msg-info-preview" style="width:100%;margin-bottom:14px;"></div>
-      <div class="msg-info-row">
-        <span><i class="fa-solid fa-check-double" style="color:#38bdf8;margin-right:8px;"></i>Read / Seen</span>
-        <strong id="msg-info-seen">—</strong>
+
+      <div class="msg-info-preview-stage">
+        <div class="msg-info-date-pill" id="msg-info-date-pill">Today</div>
+        <div class="msg-info-bubble-wrap">
+          <div class="msg-info-bubble">
+            <div class="msg-info-bubble-text" id="msg-info-preview"></div>
+            <div class="msg-info-bubble-meta">
+              <span id="msg-info-bubble-time"></span>
+              <span id="msg-info-bubble-tick"></span>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="msg-info-row">
-        <span><i class="fa-solid fa-check-double" style="color:var(--text-secondary);margin-right:8px;"></i>Delivered</span>
-        <strong id="msg-info-delivered">—</strong>
-      </div>
-      <div class="msg-info-row">
-        <span><i class="fa-solid fa-check" style="color:var(--text-secondary);margin-right:8px;"></i>Sent</span>
-        <strong id="msg-info-sent">—</strong>
+
+      <div class="msg-info-scroll">
+        <!-- Group / Channel per-member sections -->
+        <div id="msg-info-group-sections" class="hidden">
+          <div class="msg-info-section">
+            <div class="msg-info-section-title">
+              <i class="fa-solid fa-check-double" style="color:#38bdf8;"></i>
+              <span>READ BY</span>
+              <span class="msg-info-count-pill" id="msg-info-read-count">0</span>
+            </div>
+            <div class="msg-info-receipt-card" id="msg-info-read-list"></div>
+          </div>
+
+          <div class="msg-info-section">
+            <div class="msg-info-section-title">
+              <i class="fa-solid fa-check-double" style="color:var(--text-secondary);"></i>
+              <span>DELIVERED TO</span>
+              <span class="msg-info-count-pill" id="msg-info-delivered-count">0</span>
+            </div>
+            <div class="msg-info-receipt-card" id="msg-info-delivered-list"></div>
+          </div>
+
+          <div id="msg-info-legacy-note" class="msg-info-legacy-note hidden"></div>
+        </div>
+
+        <!-- 1-to-1 DM summary rows -->
+        <div id="msg-info-dm-sections">
+          <div class="msg-info-row">
+            <span><i class="fa-solid fa-check-double" style="color:#38bdf8;margin-right:8px;"></i>Read / Seen</span>
+            <strong id="msg-info-seen">—</strong>
+          </div>
+          <div class="msg-info-row">
+            <span><i class="fa-solid fa-check-double" style="color:var(--text-secondary);margin-right:8px;"></i>Delivered</span>
+            <strong id="msg-info-delivered">—</strong>
+          </div>
+          <div class="msg-info-row">
+            <span><i class="fa-solid fa-check" style="color:var(--text-secondary);margin-right:8px;"></i>Sent</span>
+            <strong id="msg-info-sent">—</strong>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1508,9 +1552,9 @@
   <script src="./js/video-player.js?v=7.6"></script>
   <script src="./js/image-cropper.js?v=7.4"></script>
   <script src="./js/fx-engine.js?v=7.4"></script>
-  <script src="./js/chat-engine.js?v=7.4"></script>
+  <script src="./js/chat-engine.js?v=7.7"></script>
   <script src="./js/admin-panel.js?v=7.6"></script>
-  <script src="./js/app.js?v=7.6"></script>
+  <script src="./js/app.js?v=7.7"></script>
   <script src="./js/lumina-ai.js?v=7.4"></script>
 </body>
 </html>

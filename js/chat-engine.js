@@ -323,13 +323,25 @@ window.LuminaChat = (() => {
       messagesByRoom[roomId] = list;
       scheduleCacheSave();
 
-      // Mark delivered / seen strictly for this room
+      // Mark per-member deliveredBy / seenBy (plus legacy deliveredAt / seenAt) strictly for this room
+      const nowReceiptTs = Date.now();
       serverList.forEach((m) => {
-        if (m.senderId && m.senderId !== activeUid && !m.deliveredAt) {
-          db.ref(`messages/${roomId}/${m.id}/deliveredAt`).set(Date.now()).catch(() => {});
-        }
-        if (activeRoomId === roomId && m.senderId && m.senderId !== activeUid && !m.seenAt && shouldSendReadReceipts()) {
-          db.ref(`messages/${roomId}/${m.id}/seenAt`).set(Date.now()).catch(() => {});
+        if (!m.senderId || m.senderId === activeUid) return;
+        const alreadyDeliveredMe = !!(m.deliveredBy && m.deliveredBy[activeUid]);
+        const alreadySeenMe = !!(m.seenBy && m.seenBy[activeUid]);
+        const shouldMarkSeen = activeRoomId === roomId && shouldSendReadReceipts() && !alreadySeenMe;
+        if (!alreadyDeliveredMe || shouldMarkSeen || !m.deliveredAt || (activeRoomId === roomId && shouldSendReadReceipts() && !m.seenAt)) {
+          const rUpdates = {};
+          if (!alreadyDeliveredMe) rUpdates[`deliveredBy/${activeUid}`] = nowReceiptTs;
+          if (!m.deliveredAt) rUpdates.deliveredAt = nowReceiptTs;
+          if (shouldMarkSeen) {
+            rUpdates[`seenBy/${activeUid}`] = nowReceiptTs;
+            rUpdates[`deliveredBy/${activeUid}`] = (m.deliveredBy && m.deliveredBy[activeUid]) || nowReceiptTs;
+            if (!m.seenAt) rUpdates.seenAt = nowReceiptTs;
+          }
+          if (Object.keys(rUpdates).length) {
+            db.ref(`messages/${roomId}/${m.id}`).update(rUpdates).catch(() => {});
+          }
         }
       });
 
@@ -805,35 +817,51 @@ window.LuminaChat = (() => {
       window.LuminaToast?.("Only Group / Channel Admins can edit details.");
       return;
     }
+    const saveBtn = document.getElementById("ri-save-btn");
     const newName = document.getElementById("ri-edit-name").value.trim();
     const newDesc = document.getElementById("ri-edit-desc").value.trim();
     const dpFile = document.getElementById("ri-edit-dp-file")?.files?.[0];
     const coverFile = document.getElementById("ri-edit-cover-file")?.files?.[0];
 
-    const updates = {};
-    if (newName) updates.name = newName;
-    updates.description = newDesc;
-    updates.pinnedText = newDesc;
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Saving...`;
+    }
+    try {
+      const updates = {};
+      if (newName) updates.name = newName;
+      updates.description = newDesc;
+      updates.pinnedText = newDesc;
 
-    if (dpFile) {
-      window.LuminaToast?.("Uploading profile photo...");
-      updates.dp = await uploadFileToR2(dpFile, "group_avatars");
-    }
-    if (coverFile) {
-      window.LuminaToast?.("Uploading cover photo...");
-      updates.cover = await uploadFileToR2(coverFile, "group_covers");
-    }
+      if (dpFile) {
+        window.LuminaToast?.("Uploading profile photo...");
+        updates.dp = await uploadFileToR2(dpFile, "group_avatars");
+      }
+      if (coverFile) {
+        window.LuminaToast?.("Uploading cover photo...");
+        updates.cover = await uploadFileToR2(coverFile, "group_covers");
+      }
 
-    rooms[editingRoomId] = { ...rooms[editingRoomId], ...updates };
-    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      await window.LuminaFirebase.db.ref(`rooms/${editingRoomId}`).update(updates).catch(() => {});
+      rooms[editingRoomId] = { ...rooms[editingRoomId], ...updates };
+      if (updates.dp && document.getElementById("ri-dp")) document.getElementById("ri-dp").src = updates.dp;
+      if (updates.cover && document.getElementById("ri-cover")) document.getElementById("ri-cover").src = updates.cover;
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`rooms/${editingRoomId}`).update(updates);
+      }
+      if (document.getElementById("ri-edit-dp-file")) document.getElementById("ri-edit-dp-file").value = "";
+      if (document.getElementById("ri-edit-cover-file")) document.getElementById("ri-edit-cover-file").value = "";
+      refreshActiveRoomHeader();
+      renderChatList();
+      document.getElementById("room-info-modal").classList.add("hidden");
+      window.LuminaToast?.("Channel / Group info updated!");
+    } catch (err) {
+      window.LuminaToast?.(`Failed to update info: ${err?.message || "Please retry"}`);
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.innerHTML = `<i class="fa-solid fa-floppy-disk"></i> Save Changes`;
+      }
     }
-    if (document.getElementById("ri-edit-dp-file")) document.getElementById("ri-edit-dp-file").value = "";
-    if (document.getElementById("ri-edit-cover-file")) document.getElementById("ri-edit-cover-file").value = "";
-    refreshActiveRoomHeader();
-    renderChatList();
-    document.getElementById("room-info-modal").classList.add("hidden");
-    window.LuminaToast?.("Channel / Group info updated!");
   }
 
   function bindUI() {
@@ -923,6 +951,7 @@ window.LuminaChat = (() => {
       e.target.value = "";
       if (!rawFile || !activeRoomId) return;
       let file = rawFile;
+      let readyDataUrl = null;
       if (window.LuminaCropper?.open) {
         const cropped = await window.LuminaCropper.open({
           file: rawFile,
@@ -930,10 +959,11 @@ window.LuminaChat = (() => {
           title: "Move and scale wallpaper",
         });
         if (!cropped) return;
-        file = cropped;
+        file = cropped instanceof Blob ? cropped : (cropped.file || rawFile);
+        readyDataUrl = cropped?.dataUrl || null;
       }
       try {
-        const dataUrl = await new Promise((resolve, reject) => {
+        const dataUrl = readyDataUrl || await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
           reader.onerror = reject;
@@ -1098,8 +1128,9 @@ window.LuminaChat = (() => {
       if (rId) deleteChatRoom(rId);
     });
 
-    document.getElementById("close-msg-info")?.addEventListener("click", () => {
-      document.getElementById("msg-info-modal").classList.add("hidden");
+    document.getElementById("close-msg-info")?.addEventListener("click", closeMessageInfoModal);
+    document.getElementById("msg-info-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "msg-info-modal") closeMessageInfoModal();
     });
     document.getElementById("close-forward-modal")?.addEventListener("click", () => {
       document.getElementById("forward-modal").classList.add("hidden");
@@ -1386,13 +1417,205 @@ window.LuminaChat = (() => {
     document.getElementById("msg-context-overlay").classList.add("hidden");
   }
 
+  let activeMsgInfoRef = null;
+  let activeMsgInfoCb = null;
+
+  function formatReceiptDatePill(ts) {
+    if (!ts) return "Today";
+    const d = new Date(ts);
+    const now = new Date();
+    const todayStr = now.toDateString();
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === todayStr) return "Today";
+    if (d.toDateString() === yest.toDateString()) return "Yesterday";
+    return d.toLocaleDateString([], { day: "numeric", month: "short", year: d.getFullYear() !== now.getFullYear() ? "numeric" : undefined });
+  }
+
+  function formatReceiptTime(ts) {
+    if (!ts) return "";
+    const d = new Date(ts);
+    const now = new Date();
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === now.toDateString()) return `today ${hh}:${mm}`;
+    if (d.toDateString() === yest.toDateString()) return `yesterday ${hh}:${mm}`;
+    const dm = d.toLocaleDateString([], { day: "numeric", month: "short" });
+    return `${dm} ${hh}:${mm}`;
+  }
+
+  function getReceiptAvatarHtml(uid) {
+    const u = usersDirectory[uid] || {};
+    const dp = u.dp || "";
+    const hasCustomDp = dp && !dp.includes("lumina-logo.png");
+    if (hasCustomDp) {
+      return `<img class="msg-info-avatar" src="${escapeHtml(dp)}" alt="" />`;
+    }
+    const palettes = [
+      ["rgba(244,63,94,0.22)", "#fb7185"],
+      ["rgba(245,158,11,0.22)", "#fbbf24"],
+      ["rgba(20,184,166,0.22)", "#2dd4bf"],
+      ["rgba(99,102,241,0.24)", "#a5b4fc"],
+      ["rgba(236,72,153,0.22)", "#f472b6"],
+      ["rgba(56,189,248,0.22)", "#7dd3fc"]
+    ];
+    let hash = 0;
+    const s = String(uid || "u");
+    for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+    const [bg, fg] = palettes[hash % palettes.length];
+    return `<span class="msg-info-avatar-ph" style="background:${bg};color:${fg};"><i class="fa-solid fa-user"></i></span>`;
+  }
+
+  function getReceiptDisplayName(uid) {
+    if (uid === window.LuminaFirebase.profile?.uid) return "You";
+    const u = usersDirectory[uid];
+    if (u?.name) return u.name;
+    if (u?.username) return `@${u.username}`;
+    return "Lumina User";
+  }
+
+  function renderReceiptEntries(container, entries, emptyText) {
+    if (!container) return;
+    if (!entries.length) {
+      container.innerHTML = `<div class="msg-info-empty-row">${escapeHtml(emptyText)}</div>`;
+      return;
+    }
+    container.innerHTML = entries.map(({ uid, ts }) => `
+      <div class="msg-info-member-row">
+        ${getReceiptAvatarHtml(uid)}
+        <span class="msg-info-member-name">${escapeHtml(getReceiptDisplayName(uid))}</span>
+        <span class="msg-info-member-time">${escapeHtml(formatReceiptTime(ts))}</span>
+      </div>
+    `).join("");
+  }
+
+  function populateMessageInfoUI(msg, roomId) {
+    const room = rooms[roomId] || rooms[activeRoomId] || {};
+    const isGroupLike = room.type === "group" || room.type === "channel";
+    const fmtLegacy = (ts) => (ts ? new Date(ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Pending");
+
+    const previewText = msg.stickerUrl
+      ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
+      : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media"));
+
+    const datePill = document.getElementById("msg-info-date-pill");
+    const previewEl = document.getElementById("msg-info-preview");
+    const bubbleTimeEl = document.getElementById("msg-info-bubble-time");
+    const bubbleTickEl = document.getElementById("msg-info-bubble-tick");
+    if (datePill) datePill.textContent = formatReceiptDatePill(msg.ts);
+    if (previewEl) previewEl.textContent = previewText;
+    if (bubbleTimeEl && msg.ts) {
+      const d = new Date(msg.ts);
+      bubbleTimeEl.textContent = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+    if (bubbleTickEl) bubbleTickEl.innerHTML = renderTickIcon(msg, room);
+
+    const groupSec = document.getElementById("msg-info-group-sections");
+    const dmSec = document.getElementById("msg-info-dm-sections");
+
+    if (isGroupLike) {
+      groupSec?.classList.remove("hidden");
+      dmSec?.classList.add("hidden");
+
+      const seenMap = msg.seenBy && typeof msg.seenBy === "object" ? msg.seenBy : {};
+      const deliveredMap = msg.deliveredBy && typeof msg.deliveredBy === "object" ? msg.deliveredBy : {};
+      const senderId = msg.senderId || "";
+
+      const readEntries = Object.entries(seenMap)
+        .filter(([uid, ts]) => uid && uid !== senderId && Number(ts) > 0)
+        .map(([uid, ts]) => ({ uid, ts: Number(ts) }))
+        .sort((a, b) => b.ts - a.ts);
+      const readUidSet = new Set(readEntries.map((x) => x.uid));
+
+      const deliveredEntries = Object.entries(deliveredMap)
+        .filter(([uid, ts]) => uid && uid !== senderId && !readUidSet.has(uid) && Number(ts) > 0)
+        .map(([uid, ts]) => ({ uid, ts: Number(ts) }))
+        .sort((a, b) => b.ts - a.ts);
+
+      const readCountEl = document.getElementById("msg-info-read-count");
+      const delCountEl = document.getElementById("msg-info-delivered-count");
+      if (readCountEl) readCountEl.textContent = String(readEntries.length);
+      if (delCountEl) delCountEl.textContent = String(deliveredEntries.length);
+
+      renderReceiptEntries(
+        document.getElementById("msg-info-read-list"),
+        readEntries,
+        msg.seenAt && !readEntries.length ? `Read ${formatReceiptTime(msg.seenAt)}` : "No one has read this yet"
+      );
+      renderReceiptEntries(
+        document.getElementById("msg-info-delivered-list"),
+        deliveredEntries,
+        readEntries.length > 0 ? "Everyone who received it has read it" : (msg.deliveredAt ? `Delivered ${formatReceiptTime(msg.deliveredAt)}` : "Waiting for delivery...")
+      );
+
+      const legacyNote = document.getElementById("msg-info-legacy-note");
+      if (legacyNote) {
+        if (!readEntries.length && !deliveredEntries.length && (msg.seenAt || msg.deliveredAt)) {
+          legacyNote.textContent = "This message was sent before per-member receipts were enabled.";
+          legacyNote.classList.remove("hidden");
+        } else {
+          legacyNote.classList.add("hidden");
+        }
+      }
+
+      // Lazy-fetch any missing member profiles so names/DPs populate accurately
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        const missingUids = [...readEntries, ...deliveredEntries]
+          .map((e) => e.uid)
+          .filter((uid) => !usersDirectory[uid]);
+        if (missingUids.length) {
+          Promise.all(missingUids.map(async (uid) => {
+            try {
+              const snap = await window.LuminaFirebase.db.ref(`users/${uid}`).once("value");
+              if (snap.val()) usersDirectory[uid] = { ...snap.val(), uid };
+            } catch {}
+          })).then(() => {
+            if (!document.getElementById("msg-info-modal")?.classList.contains("hidden")) {
+              renderReceiptEntries(document.getElementById("msg-info-read-list"), readEntries, "No one has read this yet");
+              renderReceiptEntries(document.getElementById("msg-info-delivered-list"), deliveredEntries, readEntries.length > 0 ? "Everyone who received it has read it" : "Waiting for delivery...");
+            }
+          });
+        }
+      }
+    } else {
+      groupSec?.classList.add("hidden");
+      dmSec?.classList.remove("hidden");
+      const otherUid = getOtherUserIdInDM(room);
+      const dmSeenTs = (otherUid && msg.seenBy?.[otherUid]) || msg.seenAt || null;
+      const dmDelTs = (otherUid && msg.deliveredBy?.[otherUid]) || msg.deliveredAt || null;
+      document.getElementById("msg-info-sent").textContent = fmtLegacy(msg.ts);
+      document.getElementById("msg-info-delivered").textContent = dmDelTs ? fmtLegacy(dmDelTs) : "Not delivered yet";
+      document.getElementById("msg-info-seen").textContent = dmSeenTs ? fmtLegacy(dmSeenTs) : "Not read yet";
+    }
+  }
+
+  function closeMessageInfoModal() {
+    if (activeMsgInfoRef && activeMsgInfoCb) {
+      try { activeMsgInfoRef.off("value", activeMsgInfoCb); } catch {}
+    }
+    activeMsgInfoRef = null;
+    activeMsgInfoCb = null;
+    document.getElementById("msg-info-modal")?.classList.add("hidden");
+  }
+
   function openMessageInfoModal(msg) {
-    const fmt = (ts) => (ts ? new Date(ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "Pending");
-    document.getElementById("msg-info-preview").textContent = msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media");
-    document.getElementById("msg-info-sent").textContent = fmt(msg.ts);
-    document.getElementById("msg-info-delivered").textContent = msg.deliveredAt ? fmt(msg.deliveredAt) : "Not delivered yet";
-    document.getElementById("msg-info-seen").textContent = msg.seenAt ? fmt(msg.seenAt) : "Not read yet";
-    document.getElementById("msg-info-modal").classList.remove("hidden");
+    closeMessageInfoModal();
+    const roomId = activeRoomId;
+    if (!msg || !roomId) return;
+    populateMessageInfoUI(msg, roomId);
+    document.getElementById("msg-info-modal")?.classList.remove("hidden");
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && msg.id) {
+      const ref = window.LuminaFirebase.db.ref(`messages/${roomId}/${msg.id}`);
+      const cb = (snap) => {
+        const val = snap.val();
+        if (val) populateMessageInfoUI({ ...msg, ...val, id: msg.id }, roomId);
+      };
+      activeMsgInfoRef = ref;
+      activeMsgInfoCb = cb;
+      ref.on("value", cb, () => {});
+    }
   }
 
   function openForwardModal(msg) {
@@ -1684,7 +1907,12 @@ window.LuminaChat = (() => {
     const msgs = getVisibleMessages(roomId);
     const lastRead = lastReadByRoom[roomId] || 0;
     const myUid = window.LuminaFirebase.profile?.uid;
-    const realUnread = msgs.filter((m) => !m.seenAt && (m.ts || 0) > lastRead && m.senderId !== myUid).length;
+    const isGroupLike = rooms[roomId]?.type === "group" || rooms[roomId]?.type === "channel";
+    const realUnread = msgs.filter((m) => {
+      if (m.senderId === myUid || (m.ts || 0) <= lastRead) return false;
+      const seenByMe = !!(myUid && m.seenBy && m.seenBy[myUid]);
+      return isGroupLike ? !seenByMe : (!seenByMe && !m.seenAt);
+    }).length;
     return manualUnreadRooms[roomId] ? Math.max(1, realUnread) : realUnread;
   }
 
@@ -1702,12 +1930,20 @@ window.LuminaChat = (() => {
     }
     if (myUid && shouldSendReadReceipts() && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       const db = window.LuminaFirebase.db;
+      const nowTs = Date.now();
       msgs.forEach((m) => {
-        if (m.senderId && m.senderId !== myUid && !m.seenAt) {
-          db.ref(`messages/${roomId}/${m.id}`).update({
-            deliveredAt: m.deliveredAt || Date.now(),
-            seenAt: Date.now()
-          }).catch(() => {});
+        if (!m.senderId || m.senderId === myUid) return;
+        const seenByMe = !!(m.seenBy && m.seenBy[myUid]);
+        const deliveredByMe = !!(m.deliveredBy && m.deliveredBy[myUid]);
+        if (!seenByMe || !deliveredByMe || !m.seenAt) {
+          const upd = {};
+          if (!deliveredByMe) upd[`deliveredBy/${myUid}`] = nowTs;
+          if (!seenByMe) upd[`seenBy/${myUid}`] = nowTs;
+          if (!m.deliveredAt) upd.deliveredAt = nowTs;
+          if (!m.seenAt) upd.seenAt = nowTs;
+          if (Object.keys(upd).length) {
+            db.ref(`messages/${roomId}/${m.id}`).update(upd).catch(() => {});
+          }
         }
       });
     }
@@ -1928,9 +2164,28 @@ window.LuminaChat = (() => {
     btn.innerHTML = isMuted ? `<i class="fa-solid fa-bell-slash"></i>` : `<i class="fa-solid fa-bell"></i>`;
   }
 
-  function renderTickIcon(m) {
-    if (m.seenAt) return '<i class="fa-solid fa-check-double" title="Seen" style="color:#38bdf8;"></i>';
-    if (m.deliveredAt) return '<i class="fa-solid fa-check-double" title="Delivered" style="color:rgba(255,255,255,0.62);"></i>';
+  function renderTickIcon(m, roomOverride = null) {
+    const room = roomOverride || rooms[activeRoomId];
+    if (room && room.type === "group" && room.members && typeof room.members === "object") {
+      const otherMembers = Object.keys(room.members).filter((uid) => uid !== m.senderId && room.members[uid]);
+      const seenCount = m.seenBy ? otherMembers.filter((uid) => !!m.seenBy[uid]).length : 0;
+      const deliveredCount = m.deliveredBy
+        ? otherMembers.filter((uid) => !!m.deliveredBy[uid] || !!m.seenBy?.[uid]).length
+        : 0;
+      if (otherMembers.length > 0 && seenCount >= otherMembers.length) {
+        return '<i class="fa-solid fa-check-double" title="Seen by everyone" style="color:#38bdf8;"></i>';
+      }
+      if (deliveredCount > 0 || m.deliveredAt || m.seenAt) {
+        return '<i class="fa-solid fa-check-double" title="Delivered" style="color:rgba(255,255,255,0.65);"></i>';
+      }
+      return '<i class="fa-solid fa-check" title="Sent" style="color:rgba(255,255,255,0.52);"></i>';
+    }
+    if (m.seenAt || (m.seenBy && Object.keys(m.seenBy).some((u) => u !== m.senderId))) {
+      return '<i class="fa-solid fa-check-double" title="Seen" style="color:#38bdf8;"></i>';
+    }
+    if (m.deliveredAt || (m.deliveredBy && Object.keys(m.deliveredBy).some((u) => u !== m.senderId))) {
+      return '<i class="fa-solid fa-check-double" title="Delivered" style="color:rgba(255,255,255,0.62);"></i>';
+    }
     return '<i class="fa-solid fa-check" title="Sent" style="color:rgba(255,255,255,0.52);"></i>';
   }
 
@@ -2159,6 +2414,7 @@ window.LuminaChat = (() => {
 
       htmlParts.push(`
         <div class="msg-row ${mine ? "mine" : ""}">
+          <span class="msg-swipe-reply-icon" aria-hidden="true"><i class="fa-solid fa-reply"></i></span>
           ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/lumina-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
           <div class="msg-bubble" data-msg-id="${m.id}">
             ${m.forwarded ? '<div class="forwarded-tag"><i class="fa-solid fa-share"></i> Forwarded</div>' : ""}
@@ -2313,30 +2569,101 @@ window.LuminaChat = (() => {
     listEl.querySelectorAll(".msg-bubble").forEach((el) => {
       const msgObj = msgs.find((x) => x.id === el.dataset.msgId);
       if (!msgObj) return;
+      const rowEl = el.closest(".msg-row");
+      const replyIcon = rowEl?.querySelector(".msg-swipe-reply-icon");
 
       let holdTimer = null;
       let startX = 0;
       let startY = 0;
+      let gestureMode = ""; // "" | "vertical" | "right" | "left"
+      let lastDx = 0;
+      let vibratedRight = false;
+
+      const resetSwipeVisual = () => {
+        el.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+        el.style.transform = "";
+        if (replyIcon) {
+          replyIcon.style.transition = "opacity 0.18s ease, transform 0.2s ease";
+          replyIcon.style.opacity = "0";
+          replyIcon.style.transform = "translateY(-50%) scale(0.55)";
+          replyIcon.classList.remove("ready");
+        }
+        setTimeout(() => {
+          el.style.transition = "";
+          if (replyIcon) replyIcon.style.transition = "";
+        }, 240);
+      };
 
       el.addEventListener("touchstart", (e) => {
+        if (e.touches.length !== 1) return;
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
+        gestureMode = "";
+        lastDx = 0;
+        vibratedRight = false;
+        el.style.transition = "";
         holdTimer = setTimeout(() => openMsgContextMenu(msgObj), 420);
       }, { passive: true });
 
       el.addEventListener("touchmove", (e) => {
+        if (e.touches.length !== 1) return;
         const dx = e.touches[0].clientX - startX;
         const dy = Math.abs(e.touches[0].clientY - startY);
         if (Math.abs(dx) > 10 || dy > 10) clearTimeout(holdTimer);
-        if (dx < -12 && dy < 30) el.style.transform = `translateX(${Math.max(dx, -64)}px)`;
+
+        if (!gestureMode) {
+          if (dy > 12 && dy >= Math.abs(dx)) {
+            gestureMode = "vertical";
+            return;
+          }
+          if (dx > 10 && dx > dy * 1.15 && !msgObj.deletedForEveryone) {
+            gestureMode = "right";
+          } else if (dx < -10 && Math.abs(dx) > dy * 1.15) {
+            gestureMode = "left";
+          }
+        }
+        if (gestureMode === "vertical") return;
+
+        lastDx = dx;
+        if (gestureMode === "right") {
+          e.stopPropagation();
+          const shift = Math.min(Math.max(dx * 0.78, 0), 72);
+          el.style.transform = `translateX(${shift}px)`;
+          const pct = Math.min(1, shift / 42);
+          if (replyIcon) {
+            replyIcon.style.opacity = String(pct);
+            replyIcon.style.transform = `translateY(-50%) scale(${(0.55 + pct * 0.45).toFixed(2)})`;
+            replyIcon.classList.toggle("ready", shift >= 42);
+          }
+          if (shift >= 42 && !vibratedRight) {
+            vibratedRight = true;
+            try { navigator.vibrate?.(12); } catch {}
+          }
+        } else if (gestureMode === "left") {
+          const shift = Math.max(Math.min(dx * 0.78, 0), -64);
+          el.style.transform = `translateX(${shift}px)`;
+        }
       }, { passive: true });
 
       el.addEventListener("touchend", (e) => {
         clearTimeout(holdTimer);
         const dx = e.changedTouches[0].clientX - startX;
         const dy = Math.abs(e.changedTouches[0].clientY - startY);
-        el.style.transform = "";
-        if (dx < -55 && dy < 40) openMessageInfoModal(msgObj);
+        const mode = gestureMode;
+        gestureMode = "";
+        resetSwipeVisual();
+        if (mode === "right" && dx >= 50 && dy < 48 && !msgObj.deletedForEveryone) {
+          e.stopPropagation();
+          startReplyTo(msgObj);
+        } else if (mode === "left" && dx <= -50 && dy < 48) {
+          openMessageInfoModal(msgObj);
+        }
+      });
+
+      el.addEventListener("touchcancel", () => {
+        clearTimeout(holdTimer);
+        gestureMode = "";
+        resetSwipeVisual();
       });
 
       el.addEventListener("contextmenu", (e) => {
@@ -2613,14 +2940,22 @@ window.LuminaChat = (() => {
     });
   }
 
-  async function uploadFileToR2(file, folder = "chat_media") {
+  async function uploadFileToR2(fileOrObj, folder = "chat_media") {
+    const actualFile = fileOrObj instanceof Blob ? fileOrObj : (fileOrObj?.file || fileOrObj);
+    const presetDataUrl = !(fileOrObj instanceof Blob) ? fileOrObj?.dataUrl : null;
+    if (!(actualFile instanceof Blob)) {
+      if (presetDataUrl) return presetDataUrl;
+      throw new Error("Invalid file selected");
+    }
     try {
-      return await uploadFileToR2WithProgress(file, folder);
+      return await uploadFileToR2WithProgress(actualFile, folder);
     } catch {
-      return await new Promise((resolve) => {
+      if (presetDataUrl) return presetDataUrl;
+      return await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(file);
+        reader.onerror = reject;
+        reader.readAsDataURL(actualFile);
       });
     }
   }
@@ -4124,6 +4459,7 @@ window.LuminaChat = (() => {
     closeRoom,
     isRoomOpen: () => !!activeRoomId,
     renderChatList,
+    closeMessageInfoModal,
     uploadFileToR2,
     getUsersDirectory: () => usersDirectory
   };
