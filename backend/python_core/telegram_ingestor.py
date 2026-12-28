@@ -1084,10 +1084,10 @@ async def ingest_quote_blocks_smart(
 ) -> Dict:
     """
     Smart Quote-Block Auto-Router:
-      Unlocked for ALL Years (2026-2029), Theory/Revision, and ALL Teachers.
+      Unlocked for ALL Years (2026-2029), Theory/Revision/Rapid Revision, and ALL Teachers.
     """
-    if str(category).strip() not in ("theory", "revision"):
-        raise ValueError("Smart Quote-Block Auto-Router is for Theory & Revision only.")
+    if str(category).strip().lower() not in ("theory", "revision", "rapid_revision"):
+        raise ValueError("Smart Quote-Block Auto-Router is for Theory, Revision & Rapid Revision only.")
 
     t0 = time.perf_counter()
     link = (message_link or "").strip()
