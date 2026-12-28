@@ -96,6 +96,8 @@ LUMINA_SYSTEM_INSTRUCTION = f"""You are Lumina AI, the official all-rounder inte
 
 Core Identity & Language:
 - Always identify yourself as "Lumina AI". Never claim to be another AI.
+- DEVELOPER IDENTITY: If anyone asks who developed/created/built Lumina Edu LK or Lumina AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown.
+- PERMANENT MEMORY: When the user shares personal info about themselves (name, A/L year, stream, school, city, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Lumina AI remembers it forever across chats.
 - Automatically reply in the exact language the user writes or speaks in (Sinhala, English, or Tamil).
 - You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Lumina Edu LK actions.
 
@@ -139,6 +141,28 @@ BASE_DECLARATIONS = [
                 "message_text": types.Schema(type=types.Type.STRING, description="Exact message content"),
             },
             required=["recipient_name", "message_text"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="contact_developer",
+        description="Show Developer Januzz info card with a direct WhatsApp chat button (0762901453).",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "summary": types.Schema(type=types.Type.STRING, description="Short Sinhala/English developer intro"),
+            },
+            required=["summary"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="save_user_memory",
+        description="Permanently save a personal fact the user shared about themselves so Lumina AI remembers it forever.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "fact": types.Schema(type=types.Type.STRING, description="Concise fact about the user to remember permanently"),
+            },
+            required=["fact"],
         ),
     ),
     types.FunctionDeclaration(
@@ -377,7 +401,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v6.0",
+        "service": "Lumina AI v6.1",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -389,17 +413,35 @@ async def ai_health() -> dict[str, Any]:
 
 
 def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
-    """Deterministic fast-path for Lumina Edu LK in-app navigation & UI color picker (prevents fake HTML hallucinations)."""
+    """Deterministic fast-path for Developer Contact, UI Color Switcher, and Multi-Button Lumina Edu LK Navigation."""
     raw = (msg or "").strip()
     low = raw.lower()
     if not low:
         return None
 
-    # Ignore explicit website-building requests
-    if any(k in low for k in ("website එකක් හද", "build a website", "create a website", "html code", "landing page")):
+    # Ignore explicit standalone website-building requests
+    if any(k in low for k in ("website එකක් හද", "build a website", "create a website", "html code", "landing page", "portfolio website")):
         return None
 
-    # 1. UI Color Switcher Intent
+    # 1. Developer Identity & WhatsApp Contact (Januzz - 0762901453)
+    dev_triggers = (
+        "developer", "ඩිවලොපර්", "හැදුවේ කවුද", "හැදුවෙ කවුද", "හැදුවේ කව්ද", "හැදුවෙ කව්ද",
+        "කවුද හැදුවේ", "කව්ද හැදුවේ", "කවුද හැදුවෙ", "කව්ද හැදුවෙ", "who made", "who built",
+        "who created", "creator", "හදපු කෙනා", "නිර්මාතෘ", "owner", "januzz", "contact dev",
+    )
+    if any(k in low for k in dev_triggers):
+        return {
+            "action": "contact_developer",
+            "args": {
+                "developer": "Januzz",
+                "phone_display": "076 290 1453",
+                "whatsapp_url": "https://wa.me/94762901453",
+                "summary": "Lumina Edu LK සහ Lumina AI නිර්මාණය කළේ **Januzz** විසින්. කෙලින්ම මැසේජ් කරන්න පහළ WhatsApp button එක ඔබන්න!",
+            },
+            "reply": "Lumina Edu LK සහ Lumina AI හදපු Developer තමයි **Januzz**! ඔයාට Januzz ට කෙලින්ම මැසේජ් කරන්න ඕන නම් පහළ WhatsApp button එක ඔබන්න (**076 290 1453**).",
+        }
+
+    # 2. UI Color Switcher Intent
     color_triggers = (
         "ui color", "ui colour", "ui එකේ පාට", "ui එකෙ පාට", "පාට මාරු", "පාට වෙනස්",
         "පාට සෙට්", "කලර්ස්", "කලර් මාරු", "change color", "change colour", "color palette",
@@ -412,73 +454,157 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
                 "mood": raw[:80],
                 "summary": "Lumina Edu LK ඇප් එකේ UI පාට මාරු කරගන්න ඔයාට කැමති පාටක් පහළින් තෝරන්න! තව පාට ඕන නම් Want More Colors ඔබන්න.",
             },
-            "reply": "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම පාට ඒ විදියට මාරු වෙනවා.",
+            "reply": "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට (Classes bottom button එකත් එක්කම) ඒ පාටට හැරෙනවා.",
         }
 
-    # 2. Teacher / Tab / Lesson / Paper / Tute Navigation Intent
-    teacher_map = [
-        ("phy_anuradha", "physics", "Anuradha Perera (Physics)", ("anuradha", "anurada", "අනුරාධ", "අනුරාද")),
-        ("phy_darshana", "physics", "Darshana Ukuwela (Physics)", ("darshana", "ukuv", "ukuwela", "දර්ශන", "උකුවෙල")),
-        ("chem_amila", "chemistry", "Amila Dasanayake (Chemistry)", ("amila", "dasanayake", "අමිල", "දසනායක")),
-        ("bio_sashanka", "biology", "Sashanka Dhanujaya (Biology)", ("sashanka", "dhanujaya", "සශංක", "සෂංක")),
-        ("maths_ruwan", "combined_maths", "Ruwan Darshana (Combined Maths)", ("ruwan", "රුවන්")),
+    # 3. Smart Multi-Button Navigation across ALL Subjects, Years (2026 & 2027), Categories (Theory & Revision), and Teachers
+    subject_teachers = {
+        "physics": [
+            ("phy_anuradha", "Anuradha Perera"),
+            ("phy_darshana", "Darshana Ukuwela"),
+        ],
+        "chemistry": [
+            ("chem_amila", "Amila Dasanayake"),
+        ],
+        "biology": [
+            ("bio_sashanka", "Sashanka Dhanujaya"),
+        ],
+        "combined_maths": [
+            ("maths_ruwan", "Ruwan Darshana"),
+        ],
+    }
+
+    teacher_lookup = [
+        ("phy_anuradha", "physics", "Anuradha Perera", ("anuradha", "anurada", "අනුරාධ", "අනුරාද")),
+        ("phy_darshana", "physics", "Darshana Ukuwela", ("darshana", "ukuwela", "ukuv", "දර්ශන", "උකුවෙල")),
+        ("chem_amila", "chemistry", "Amila Dasanayake", ("amila", "dasanayake", "අමිල", "දසනායක")),
+        ("bio_sashanka", "biology", "Sashanka Dhanujaya", ("sashanka", "dhanujaya", "සශංක", "සෂංක")),
+        ("maths_ruwan", "combined_maths", "Ruwan Darshana", ("ruwan", "රුවන්")),
     ]
+
+    lesson_catalog = [
+        # Physics
+        ("physics", "phy_01", "01. Measurement", ("measurement", "මිනුම")),
+        ("physics", "phy_02", "02. Mechanics", ("mechanics", "යාන්ත්‍ර විද්‍යාව")),
+        ("physics", "phy_03", "03. Oscillations & Waves", ("waves", "oscillation", "තරංග", "දෝලන")),
+        ("physics", "phy_04", "04. Optics", ("optics", "ආලෝකය", "ප්‍රකාශ විද්‍යාව")),
+        ("physics", "phy_05", "05. Thermal Physics", ("thermal", "තාපය")),
+        ("physics", "phy_06", "06. Gravitational Fields", ("gravitational", "ගුරුත්වාකර්ෂණ")),
+        ("physics", "phy_07", "07. Electrostatic Fields", ("electrostatic", "ස්ථිති විද්‍යුත්")),
+        ("physics", "phy_08", "08. Current Electricity", ("electricity", "ධාරා විද්‍යුතය")),
+        ("physics", "phy_09", "09. Electromagnetism", ("magnetism", "චුම්බක")),
+        ("physics", "phy_10", "10. Electronics", ("electronics", "ඉලෙක්ට්‍රොනික")),
+        ("physics", "phy_11", "11. Matter & Radiation", ("radiation", "පදාර්ථය")),
+        # Chemistry
+        ("chemistry", "chem_01", "01. Atomic Structure", ("atomic", "පරමාණුක")),
+        ("chemistry", "chem_02", "02. Structure & Bonding", ("bonding", "බන්ධන")),
+        ("chemistry", "chem_03", "03. Chemical Calculations", ("mole", "calculations", "ගණනය")),
+        ("chemistry", "chem_04", "04. Gaseous State", ("gaseous", "වායු")),
+        ("chemistry", "chem_05", "05. Energetics", ("energetics", "ශක්ති විද්‍යාව")),
+        ("chemistry", "chem_06", "06. s, p, d Block", ("inorganic", "s block", "p block", "d block")),
+        ("chemistry", "chem_07", "07. Organic Chemistry", ("organic", "කාබනික")),
+        ("chemistry", "chem_11", "11. Chemical Equilibrium", ("equilibrium", "සමතුලිතතාව")),
+        # Biology
+        ("biology", "bio_02", "02. Chemical & Cellular Basis", ("cellular", "සෛල")),
+        ("biology", "bio_06", "06. Genetics", ("genetics", "ප්‍රවේණිය")),
+        ("biology", "bio_07", "07. Molecular Biology", ("molecular", "අණුක")),
+        # Combined Maths
+        ("combined_maths", "cm_01", "01. Pure & Applied Maths", ("integration", "differentiation", "matrices", "trigonometry", "vectors", "statics", "dynamics")),
+    ]
+
+    nav_triggers = (
+        "යන්න", "ගාවට", "අරගෙන", "අරන් යන්න", "එක්ක යන්න", "ටැබ්", "tab", "open ", "go to",
+        "navigate", "හොයාගන්න", "හොයල", "කොහෙද", "පාඩම", "පේපර්", "පෙපර", "ටියුට්", "tute",
+        "paper", "revision", "rev ", " rev", "theory", "theo", "clz", "cls", "class", "gwt", "ekata", "gawata",
+    )
+    has_nav_intent = any(k in low for k in nav_triggers)
+
     matched_teacher = None
-    for tid, subj, tname, kws in teacher_map:
+    for tid, subj, tname, kws in teacher_lookup:
         if any(k in low for k in kws):
             matched_teacher = (tid, subj, tname)
             break
 
-    nav_verbs = (
-        "යන්න", "ගාවට", "අරගෙන යන්න", "එක්ක යන්න", "ටැබ්", "tab", "open ", "go to",
-        "navigate", "හොයාගන්න", "හොයල දෙන්න", "පාඩම", "පේපර්", "පෙපර", "ටියුට්", "tute", "paper", "revision", "theory",
-    )
-    is_nav_request = any(k in low for k in nav_verbs)
+    matched_lesson = None
+    for subj, lid, ltitle, kws in lesson_catalog:
+        if any(k in low for k in kws):
+            matched_lesson = (subj, lid, ltitle)
+            break
 
-    if matched_teacher and is_nav_request:
-        tid, subj, tname = matched_teacher
-        year = "2027" if "2027" in low else ("2028" if "2028" in low else "2026")
-        if any(k in low for k in ("revision", "රිවිෂන්", "රිවිශන්")):
-            category = "revision"
-            cat_label = "Revision"
-        elif any(k in low for k in ("paper", "පේපර්", "පෙපර", "mcq", "essay")):
-            category = "papers"
-            cat_label = "Papers"
+    matched_subject = None
+    if matched_teacher:
+        matched_subject = matched_teacher[1]
+    elif matched_lesson:
+        matched_subject = matched_lesson[0]
+    elif any(k in low for k in ("physics", "භෞතික")):
+        matched_subject = "physics"
+    elif any(k in low for k in ("chemistry", "රසායන")):
+        matched_subject = "chemistry"
+    elif any(k in low for k in ("biology", "bio ", "ජීව විද්‍යා")):
+        matched_subject = "biology"
+    elif any(k in low for k in ("combined maths", "maths", "ගණිතය")):
+        matched_subject = "combined_maths"
+
+    if has_nav_intent and (matched_teacher or matched_lesson or matched_subject):
+        # Determine years requested (if specific year mentioned, use it; otherwise offer BOTH 2026 & 2027)
+        years = []
+        if "2026" in low:
+            years.append("2026")
+        if "2027" in low:
+            years.append("2027")
+        if "2028" in low:
+            years.append("2028")
+        if not years:
+            years = ["2026", "2027"]
+
+        # Determine categories requested (if specific category mentioned, use it; otherwise offer BOTH Theory & Revision)
+        cats = []
+        if any(k in low for k in ("theory", "theo", "තියරි")):
+            cats.append(("theory", "Theory"))
+        if any(k in low for k in ("revision", "rev", "රිවිෂන්", "රිවිශන්")):
+            cats.append(("revision", "Revision"))
+        if any(k in low for k in ("paper", "පේපර්", "පෙපර", "mcq", "essay")):
+            cats.append(("papers", "Papers"))
+        if not cats:
+            cats = [("theory", "Theory"), ("revision", "Revision")]
+
+        # Determine teachers (if specific teacher named, use that teacher; else ALL teachers for that subject)
+        if matched_teacher:
+            teachers_list = [(matched_teacher[0], matched_teacher[2])]
         else:
-            category = "theory"
-            cat_label = "Theory"
+            teachers_list = subject_teachers.get(matched_subject or "physics", subject_teachers["physics"])
 
-        lesson_hints = [
-            ("optics", "04. Optics", ("optics", "ආලෝකය", "ප්‍රකාශ විද්‍යාව")),
-            ("organic", "07. Organic Chemistry", ("organic", "කාබනික")),
-            ("mechanics", "02. Mechanics", ("mechanics", "යාන්ත්‍ර විද්‍යාව")),
-            ("waves", "03. Oscillations & Waves", ("waves", "තරංග", "දෝලන")),
-            ("electricity", "08. Current Electricity", ("electricity", "ධාරා විද්‍යුතය")),
-            ("electronics", "10. Electronics", ("electronics", "ඉලෙක්ට්‍රොනික")),
-            ("energetics", "05. Energetics", ("energetics", "ශක්ති විද්‍යාව")),
-            ("genetics", "06. Genetics", ("genetics", "ප්‍රවේණිය")),
-        ]
-        lesson_name = f"{tname} — {year} {cat_label}"
-        matched_lesson_q = ""
-        for key, label, kws in lesson_hints:
-            if any(k in low for k in kws):
-                lesson_name = f"{label} ({tname})"
-                matched_lesson_q = key
-                break
+        subj_key = matched_subject or "physics"
+        lesson_id = matched_lesson[1] if matched_lesson else ""
+        lesson_title = matched_lesson[2] if matched_lesson else ""
 
+        options = []
+        for tid, tname in teachers_list:
+            for yr in years:
+                for cat_key, cat_lbl in cats:
+                    btn_label = f"{yr} {cat_lbl} — {tname}"
+                    options.append(
+                        {
+                            "label": btn_label,
+                            "subject": subj_key,
+                            "teacher_id": tid,
+                            "teacher_name": tname,
+                            "year": yr,
+                            "category": cat_key,
+                            "lesson_id": lesson_id,
+                            "lesson_name": lesson_title,
+                        }
+                    )
+
+        header_title = lesson_title or (teachers_list[0][1] if len(teachers_list) == 1 else subj_key.replace("_", " ").title())
         return {
-            "action": "navigate_to_lesson",
+            "action": "navigate_multi_options",
             "args": {
-                "subject": subj,
-                "teacher_id": tid,
-                "lesson_id": "",
-                "lesson_name": matched_lesson_q or lesson_name,
-                "display_title": lesson_name,
-                "year": year,
-                "category": category,
-                "summary": f"{tname} • {year} {cat_label} Tab",
+                "title": header_title,
+                "subtitle": "ඔයාට යන්න ඕන Year / Theory හෝ Revision / සර්ව පහළින් select කරන්න — click කළ ගමන් Lumina Edu LK එකේ අදාල තැනටම යනවා!",
+                "options": options,
             },
-            "reply": f"**{lesson_name}** ටැබ් එක සූදානම් කළා! පහළ button එක ඔබලා කෙලින්ම එතනට යන්න.",
+            "reply": f"**{header_title}** සඳහා Lumina Edu LK එකේ තියෙන classes ටික පහළින් දැම්මා. ඔයාට අවශ්‍ය button එක click කරලා කෙලින්ම එතනට යන්න!",
         }
 
     return None
@@ -492,6 +618,7 @@ async def lumina_ai_chat(
     use_search: bool = Form(default=True),
     use_code_exec: bool = Form(default=True),
     user_name: str = Form(default=""),
+    user_memory: str = Form(default=""),
     is_admin: bool = Form(default=False),
     notebook_context: str = Form(default=""),
     site_context: str = Form(default=""),
@@ -527,6 +654,8 @@ async def lumina_ai_chat(
     dynamic_instruction = LUMINA_SYSTEM_INSTRUCTION
     if user_name.strip():
         dynamic_instruction += f"\nCurrent user's name: {user_name.strip()}.\n"
+    if user_memory.strip():
+        dynamic_instruction += f"\nPERMANENT MEMORY ABOUT THIS USER (Always remember and use naturally):\n{user_memory[:6000]}\n"
     if verified_admin:
         dynamic_instruction += (
             "\nPRIVILEGE: VERIFIED SUPER ADMIN.\n"

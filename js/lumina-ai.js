@@ -14,11 +14,20 @@
   if (window.LuminaAI) return;
 
   const API_BASE = "https://lumina-edu-lk-core.onrender.com";
-  const STORE_CHATS = "lumina_ai_sessions_v57";
-  const STORE_NOTEBOOKS = "lumina_ai_notebooks_v57";
-  const STORE_LIBRARY = "lumina_ai_library_v57";
-  const STORE_SCHEDULED = "lumina_ai_scheduled_v57";
-  const STORE_PREFS = "lumina_ai_prefs_v57";
+  function getActiveUid() {
+    return (
+      window.LuminaFirebase?.profile?.uid ||
+      window.firebase?.auth?.()?.currentUser?.uid ||
+      localStorage.getItem("lumina_last_uid") ||
+      "guest"
+    );
+  }
+  const keyChats = () => `lumina_ai_sessions_v61_${getActiveUid()}`;
+  const keyNotebooks = () => `lumina_ai_notebooks_v61_${getActiveUid()}`;
+  const keyLibrary = () => `lumina_ai_library_v61_${getActiveUid()}`;
+  const keyScheduled = () => `lumina_ai_scheduled_v61_${getActiveUid()}`;
+  const keyPrefs = () => `lumina_ai_prefs_v61_${getActiveUid()}`;
+  const keyMemory = () => `lumina_ai_memory_v61_${getActiveUid()}`;
 
   const KATEX_CSS = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css";
   const KATEX_JS = "https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js";
@@ -1044,11 +1053,11 @@
     styleEl.textContent = STYLES;
     document.head.appendChild(styleEl);
 
-    let sessions = readJson(STORE_CHATS, []);
-    let notebooks = readJson(STORE_NOTEBOOKS, []);
-    let libraryItems = readJson(STORE_LIBRARY, []);
-    let scheduledItems = readJson(STORE_SCHEDULED, []);
-    let prefs = readJson(STORE_PREFS, {
+    let sessions = readJson(keyChats(), []);
+    let notebooks = readJson(keyNotebooks(), []);
+    let libraryItems = readJson(keyLibrary(), []);
+    let scheduledItems = readJson(keyScheduled(), []);
+    let prefs = readJson(keyPrefs(), {
       speedMode: "balanced",
       useSearch: true,
       useCodeExec: true,
@@ -1070,7 +1079,7 @@
       const s = { id, title: "New Chat", workspaceMode, messages: [], draft: "", updatedAt: Date.now() };
       sessions.unshift(s);
       activeChatId = id;
-      saveJson(STORE_CHATS, sessions.slice(0, 60));
+      saveJson(keyChats(), sessions.slice(0, 60));
       return s;
     }
 
@@ -1361,7 +1370,7 @@
     function persistCurrentDraft() {
       const s = getActiveSession();
       s.draft = inputEl.value;
-      saveJson(STORE_CHATS, sessions.slice(0, 60));
+      saveJson(keyChats(), sessions.slice(0, 60));
     }
 
     inputEl.addEventListener("input", () => {
@@ -1442,7 +1451,7 @@
         btn.onclick = (e) => {
           e.stopPropagation();
           sessions = sessions.filter((x) => x.id !== btn.dataset.delChat);
-          saveJson(STORE_CHATS, sessions);
+          saveJson(keyChats(), sessions);
           if (activeChatId === btn.dataset.delChat) { activeChatId = sessions[0]?.id || null; renderChatMessages(); }
           renderDrawerLists();
         };
@@ -1520,7 +1529,7 @@
         const s = getActiveSession();
         if (msgIndex !== null && msgIndex >= 0) {
           s.messages = s.messages.slice(0, msgIndex);
-          saveJson(STORE_CHATS, sessions);
+          saveJson(keyChats(), sessions);
           renderChatMessages();
         }
         inputEl.value = text;
@@ -1627,7 +1636,7 @@
         let existing = notebooks.find((n) => n.title.toLowerCase() === title.trim().toLowerCase());
         if (existing) { existing.content = `${existing.content}\n\n---\n${rawText}`; existing.updatedAt = Date.now(); }
         else notebooks.unshift({ id: `nb_${Date.now()}`, title: title.trim(), content: rawText, updatedAt: Date.now() });
-        saveJson(STORE_NOTEBOOKS, notebooks);
+        saveJson(keyNotebooks(), notebooks);
         nbBtn.textContent = "✓ Saved!";
         setTimeout(() => (nbBtn.textContent = "📓 Save to Notebook"), 1400);
       };
@@ -1666,27 +1675,87 @@
       { id: "cyber_violet", name: "Cyber Violet", accent: "#7c3aed", accent2: "#06b6d4", bg: "#0a0718", elev: "rgba(22, 16, 48, 0.78)" },
     ];
 
-    function applyUserAppColor(palette) {
+    function applyUserAppColor(palette, opts = {}) {
+      const { silent = false, skipFirebase = false } = opts;
       const rootEl = document.documentElement;
+      const uid = getActiveUid();
+      const vars = [
+        "--accent", "--accent-2", "--accent-grad",
+        "--bg-base", "--bg-elevated", "--glass-border",
+        "--nav-active-bg", "--nav-active-glow",
+      ];
       if (!palette) {
-        ["--accent", "--accent-2", "--accent-grad", "--bg-base", "--bg-elevated", "--glass-border"].forEach((v) =>
-          rootEl.style.removeProperty(v)
-        );
+        vars.forEach((v) => rootEl.style.removeProperty(v));
         localStorage.removeItem(getUserColorKey());
-        window.LuminaToast?.("Lumina Edu UI පාට Default එකට මාරු කළා!");
+        if (!skipFirebase && uid && uid !== "guest" && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+          window.LuminaFirebase.db.ref(`users/${uid}/uiCustomColor`).remove().catch(() => {});
+        }
+        if (!silent) window.LuminaToast?.("Lumina Edu UI පාට Default එකට මාරු කළා!");
         return;
       }
+      const grad = `linear-gradient(135deg, ${palette.accent} 0%, ${palette.accent2} 100%)`;
       rootEl.style.setProperty("--accent", palette.accent);
       rootEl.style.setProperty("--accent-2", palette.accent2);
-      rootEl.style.setProperty("--accent-grad", `linear-gradient(135deg, ${palette.accent} 0%, ${palette.accent2} 100%)`);
+      rootEl.style.setProperty("--accent-grad", grad);
       rootEl.style.setProperty("--bg-base", palette.bg);
       rootEl.style.setProperty("--bg-elevated", palette.elev);
       rootEl.style.setProperty("--glass-border", `${palette.accent}44`);
+      rootEl.style.setProperty("--nav-active-bg", `linear-gradient(135deg, ${palette.accent}d9, ${palette.accent2}e6)`);
+      rootEl.style.setProperty("--nav-active-glow", `${palette.accent}66`);
+      const homeFill = document.getElementById("home-theme-circle-fill");
+      if (homeFill) homeFill.style.background = grad;
       document.querySelectorAll(".orb-1").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent}55, transparent 70%)`));
       document.querySelectorAll(".orb-2").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent2}55, transparent 70%)`));
       localStorage.setItem(getUserColorKey(), JSON.stringify(palette));
-      window.LuminaToast?.(`🎨 Lumina Edu UI පාට ${palette.name} වලට මාරු කළා!`);
+      if (!skipFirebase && uid && uid !== "guest" && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        window.LuminaFirebase.db.ref(`users/${uid}/uiCustomColor`).set(palette).catch(() => {});
+      }
+      if (!silent) window.LuminaToast?.(`🎨 Lumina Edu UI පාට ${palette.name} වලට මාරු කළා!`);
     }
+
+    function reapplySavedColor() {
+      try {
+        const savedCol = JSON.parse(localStorage.getItem(getUserColorKey()) || "null");
+        if (savedCol && savedCol.accent) {
+          applyUserAppColor(savedCol, { silent: true, skipFirebase: true });
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    let userMemories = readJson(keyMemory(), []);
+    function saveMemoryFact(fact) {
+      const clean = String(fact || "").trim();
+      if (!clean) return;
+      if (!userMemories.some((m) => m.toLowerCase() === clean.toLowerCase())) {
+        userMemories.push(clean);
+        if (userMemories.length > 80) userMemories = userMemories.slice(-80);
+        saveJson(keyMemory(), userMemories);
+        const uid = getActiveUid();
+        if (uid && uid !== "guest" && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+          window.LuminaFirebase.db.ref(`users/${uid}/luminaMemory`).set(userMemories).catch(() => {});
+        }
+      }
+    }
+
+    function syncUserCloudState() {
+      const uid = getActiveUid();
+      if (!uid || uid === "guest" || !window.LuminaFirebase?.isLive || !window.LuminaFirebase?.db) return;
+      window.LuminaFirebase.db.ref(`users/${uid}/uiCustomColor`).once("value").then((snap) => {
+        const val = snap.val();
+        if (val && val.accent) applyUserAppColor(val, { silent: true, skipFirebase: true });
+      }).catch(() => {});
+      window.LuminaFirebase.db.ref(`users/${uid}/luminaMemory`).once("value").then((snap) => {
+        const val = snap.val();
+        if (Array.isArray(val) && val.length) {
+          const merged = Array.from(new Set([...val, ...userMemories]));
+          userMemories = merged.slice(-80);
+          saveJson(keyMemory(), userMemories);
+        }
+      }).catch(() => {});
+    }
+    setTimeout(syncUserCloudState, 1200);
 
     try {
       const savedCol = JSON.parse(localStorage.getItem(getUserColorKey()) || "null");
@@ -1698,7 +1767,47 @@
       const card = document.createElement("div");
       card.className = "lai-action-card";
 
-      if (action === "suggest_ui_colors") {
+      if (action === "save_user_memory") {
+        if (args.fact) saveMemoryFact(args.fact);
+        card.innerHTML = `
+          <div class="lai-action-title">🧠 Saved to Permanent Memory</div>
+          <div class="lai-action-sub">${esc(args.fact || "ඔයාගේ තොරතුර සදහටම මතක තියාගත්තා!")}</div>`;
+      } else if (action === "contact_developer") {
+        const waUrl = args.whatsapp_url || "https://wa.me/94762901453";
+        card.innerHTML = `
+          <div class="lai-action-title">👨‍💻 Developer — ${esc(args.developer || "Januzz")}</div>
+          <div class="lai-action-sub">WhatsApp: ${esc(args.phone_display || "076 290 1453")}</div>
+          <div class="lai-action-row">
+            <a class="lai-action-cta" href="${esc(waUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;background:linear-gradient(135deg,#22c55e,#16a34a);">💬 Chat on WhatsApp (076 290 1453)</a>
+          </div>`;
+      } else if (action === "navigate_multi_options") {
+        const opts = Array.isArray(args.options) ? args.options : [];
+        card.innerHTML = `
+          <div class="lai-action-title">📚 ${esc(args.title || "Lumina Edu LK Classes")}</div>
+          <div class="lai-action-sub">${esc(args.subtitle || "ඔයාට යන්න ඕන Class එක පහළින් click කරන්න:")}</div>
+          <div class="lai-color-grid"></div>`;
+        const grid = card.querySelector(".lai-color-grid");
+        opts.forEach((opt) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "lai-action-cta";
+          b.style.padding = "8px 13px";
+          b.style.fontSize = "12.5px";
+          b.textContent = `🚀 ${opt.label || `${opt.year} ${opt.category}`}`;
+          b.onclick = () => {
+            closeShell();
+            window.LuminaApp?.navigateToLesson?.({
+              subject: opt.subject,
+              teacherId: opt.teacher_id,
+              lessonId: opt.lesson_id || null,
+              lessonName: opt.lesson_name || "",
+              year: opt.year || "2026",
+              category: opt.category || "theory",
+            });
+          };
+          grid.appendChild(b);
+        });
+      } else if (action === "suggest_ui_colors") {
         let shownCount = 5;
         card.innerHTML = `
           <div class="lai-action-title">🎨 Lumina Edu LK — UI Color Switcher</div>
@@ -1935,12 +2044,12 @@
           notebooks.unshift({ id, title, content, updatedAt: Date.now() });
           return id;
         };
-        body.querySelector("#lai-nb-save").onclick = () => { saveCurrent(); saveJson(STORE_NOTEBOOKS, notebooks); submodal.classList.remove("open"); };
-        body.querySelector("#lai-nb-attach").onclick = () => { activeNotebookId = saveCurrent(); saveJson(STORE_NOTEBOOKS, notebooks); renderActiveChips(); submodal.classList.remove("open"); };
+        body.querySelector("#lai-nb-save").onclick = () => { saveCurrent(); saveJson(keyNotebooks(), notebooks); submodal.classList.remove("open"); };
+        body.querySelector("#lai-nb-attach").onclick = () => { activeNotebookId = saveCurrent(); saveJson(keyNotebooks(), notebooks); renderActiveChips(); submodal.classList.remove("open"); };
         body.querySelector("#lai-nb-del")?.addEventListener("click", () => {
           notebooks = notebooks.filter((x) => x.id !== nb.id);
           if (activeNotebookId === nb.id) activeNotebookId = null;
-          saveJson(STORE_NOTEBOOKS, notebooks); renderActiveChips(); submodal.classList.remove("open");
+          saveJson(keyNotebooks(), notebooks); renderActiveChips(); submodal.classList.remove("open");
         });
       });
     }
@@ -2006,9 +2115,9 @@
             ${scheduledItems.map((it, i) => `<div style="display:flex;justify-content:space-between;padding:10px 12px;margin-bottom:7px;border-radius:12px;background:rgba(255,255,255,0.06);"><span>${esc(it.text)}</span><button class="lai-del-chat" data-sd="${i}">✕</button></div>`).join("")}`;
           body.querySelector("#lai-sc-add").onclick = () => {
             const v = body.querySelector("#lai-sc-in").value.trim();
-            if (v) { scheduledItems.unshift({ text: v }); saveJson(STORE_SCHEDULED, scheduledItems); render(); }
+            if (v) { scheduledItems.unshift({ text: v }); saveJson(keyScheduled(), scheduledItems); render(); }
           };
-          body.querySelectorAll("[data-sd]").forEach((b) => (b.onclick = () => { scheduledItems.splice(Number(b.dataset.sd), 1); saveJson(STORE_SCHEDULED, scheduledItems); render(); }));
+          body.querySelectorAll("[data-sd]").forEach((b) => (b.onclick = () => { scheduledItems.splice(Number(b.dataset.sd), 1); saveJson(keyScheduled(), scheduledItems); render(); }));
         };
         render();
       });
@@ -2036,7 +2145,7 @@
           prefs.useSearch = body.querySelector("#lai-s-web").checked;
           prefs.useCodeExec = body.querySelector("#lai-s-code").checked;
           prefs.voiceLang = body.querySelector("#lai-s-vl").value;
-          saveJson(STORE_PREFS, prefs);
+          saveJson(keyPrefs(), prefs);
           updateVoiceLangLabel();
           submodal.classList.remove("open");
         };
@@ -2234,7 +2343,7 @@
           ? `✅ **${result.name || target.name}** වෙත ඔයාගේ Direct Message එක සාර්ථකව යැව්වා: "${text}"`
           : `❌ **${target.name}** වෙත මැසේජ් එක යවන්න බැරි උනා (${result?.error || "Chat not loaded yet"}).`;
         session.messages.push({ role: "model", text: replyText });
-        saveJson(STORE_CHATS, sessions.slice(0, 60));
+        saveJson(keyChats(), sessions.slice(0, 60));
         const turn = appendModelTurn(replyText);
         if (result?.ok) {
           const card = document.createElement("div");
@@ -2288,8 +2397,8 @@
           appendModelTurn("ඔන්න ඔයාගේ photo එක හැදුනා!", { imageUrl: data.data_url });
           session.messages.push({ role: "user", text }, { role: "model", text: "Photo generated", imageUrl: data.data_url });
           libraryItems.unshift({ type: "image", prompt: text, url: data.data_url, ts: Date.now() });
-          saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
-          saveJson(STORE_CHATS, sessions.slice(0, 60));
+          saveJson(keyLibrary(), libraryItems.slice(0, 40));
+          saveJson(keyChats(), sessions.slice(0, 60));
           notifyCompletion("Photo Ready", `"${text.slice(0, 38)}" සම්පූර්ණයි!`);
         } catch (err) {
           turn.spark.classList.remove("thinking");
@@ -2314,8 +2423,8 @@
           appendModelTurn("ඔන්න ඔයාගේ video එක හැදුනා!", { videoUrl: videoSrc });
           session.messages.push({ role: "user", text }, { role: "model", text: "Video generated", videoUrl: videoSrc });
           libraryItems.unshift({ type: "video", prompt: text, url: videoSrc, ts: Date.now() });
-          saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
-          saveJson(STORE_CHATS, sessions.slice(0, 60));
+          saveJson(keyLibrary(), libraryItems.slice(0, 40));
+          saveJson(keyChats(), sessions.slice(0, 60));
           notifyCompletion("Video Ready", `"${text.slice(0, 38)}" සම්පූර්ණයි!`);
         } catch (err) {
           turn.spark.classList.remove("thinking");
@@ -2333,6 +2442,7 @@
       fd.append("use_search", String(prefs.useSearch));
       fd.append("use_code_exec", String(prefs.useCodeExec));
       fd.append("user_name", profile.name);
+      if (userMemories.length) fd.append("user_memory", userMemories.map((m) => `- ${m}`).join("\n"));
       fd.append("is_admin", String(profile.isAdmin));
       fd.append("site_context", JSON.stringify({
         rooms: (window.LuminaChat?.getRoomsSummary?.() || []).slice(0, 40),
@@ -2425,11 +2535,11 @@
         const builtHtml = extractHtmlBlock(targetText);
         if (builtHtml) {
           libraryItems.unshift({ type: "website", prompt: text, html: builtHtml, ts: Date.now() });
-          saveJson(STORE_LIBRARY, libraryItems.slice(0, 40));
+          saveJson(keyLibrary(), libraryItems.slice(0, 40));
         }
 
         session.messages.push({ role: "user", text: userLabel }, { role: "model", text: targetText });
-        saveJson(STORE_CHATS, sessions.slice(0, 60));
+        saveJson(keyChats(), sessions.slice(0, 60));
 
         notifyCompletion(
           workspaceMode === "task" ? "Task Completed" : "Reply Ready",
@@ -2476,7 +2586,7 @@
     document.getElementById("lai-model-cycle").onclick = () => {
       const order = ["balanced", "fast", "deep"];
       prefs.speedMode = order[(order.indexOf(prefs.speedMode) + 1) % order.length];
-      saveJson(STORE_PREFS, prefs);
+      saveJson(keyPrefs(), prefs);
       updateModelPill();
     };
     root.querySelectorAll("[data-ws]").forEach((btn) => {
@@ -2509,7 +2619,7 @@
     document.getElementById("lai-act-voice-lang").onclick = () => {
       const langs = ["si-LK", "en-US", "ta-LK"];
       prefs.voiceLang = langs[(langs.indexOf(prefs.voiceLang) + 1) % langs.length];
-      saveJson(STORE_PREFS, prefs);
+      saveJson(keyPrefs(), prefs);
       updateVoiceLangLabel();
     };
 
@@ -2539,7 +2649,7 @@
           directSaveFile(url, `lumina-ai-backup-${Date.now()}.json`, "file");
         };
         body.querySelector("#lai-clr-d").onclick = () => {
-          sessions.forEach((s) => (s.draft = "")); saveJson(STORE_CHATS, sessions); submodal.classList.remove("open");
+          sessions.forEach((s) => (s.draft = "")); saveJson(keyChats(), sessions); submodal.classList.remove("open");
         };
       });
     };
@@ -2548,9 +2658,54 @@
     sendBtn.onclick = handleSend;
     inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } });
 
+    let lastLoadedUid = getActiveUid();
+
+    function reloadForAccount(profile) {
+      const nextUid = profile?.uid || getActiveUid();
+      lastLoadedUid = nextUid;
+      if (nextUid && nextUid !== "guest") {
+        localStorage.setItem("lumina_last_uid", nextUid);
+      }
+      sessions = readJson(keyChats(), []);
+      notebooks = readJson(keyNotebooks(), []);
+      libraryItems = readJson(keyLibrary(), []);
+      scheduledItems = readJson(keyScheduled(), []);
+      prefs = readJson(keyPrefs(), {
+        speedMode: "balanced",
+        useSearch: true,
+        useCodeExec: true,
+        voiceLang: "si-LK",
+      });
+      userMemories = readJson(keyMemory(), []);
+      activeChatId = sessions[0]?.id || null;
+      pendingFiles = [];
+      activeNotebookId = null;
+      setActiveDmTarget(null);
+      refreshUserAvatar();
+      renderDrawerHistory();
+      renderChatMessages();
+
+      const hasLocalColor = reapplySavedColor();
+      if (!hasLocalColor) {
+        applyUserAppColor(null, { silent: true, skipFirebase: true });
+      }
+      syncUserCloudState();
+    }
+
+    const origOpenShell = openShell;
+    function safeOpenShell() {
+      const curUid = getActiveUid();
+      if (curUid !== lastLoadedUid) reloadForAccount({ uid: curUid });
+      origOpenShell();
+    }
+    fab.onclick = safeOpenShell;
+
     window.LuminaAI = {
-      open: openShell,
+      open: safeOpenShell,
       close: () => closeShell(false),
+      reloadForAccount,
+      reapplySavedColor,
+      clearSavedColorForThemePick: () => applyUserAppColor(null, { silent: true }),
       setChatViewActive: (active) => { manualChatHide = !!active; syncFabVisibility(); },
       refreshWelcome: () => { refreshUserAvatar(); if (!getActiveSession().messages.length) renderWelcome(); },
     };

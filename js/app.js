@@ -392,6 +392,11 @@ window.LuminaApp = (() => {
       html.dataset.theme = themeMeta.mode === "light" ? "light" : "dark";
     }
     syncHomeThemeCircle(id);
+    if (isUserPick) {
+      window.LuminaAI?.clearSavedColorForThemePick?.();
+    } else {
+      window.LuminaAI?.reapplySavedColor?.();
+    }
   }
 
   function initHomeThemePicker() {
@@ -541,6 +546,7 @@ window.LuminaApp = (() => {
   function onAccountSwitched(profile) {
     applyProfileToUI(profile);
     window.LuminaChat?.resetForAccount?.(profile);
+    window.LuminaAI?.reloadForAccount?.(profile);
     renderClassesStage();
     showSwitchSuccessPopup(profile);
   }
