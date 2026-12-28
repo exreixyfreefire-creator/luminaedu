@@ -52,37 +52,173 @@
       to { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
     }
 
-    /* Exclusive Lumina AI Floating Prism Button (Hidden in Chat) */
-    .lai-fab {
+    /* Exclusive Lumina AI Floating Logo Button + Label (Hidden on Splash & Chat) */
+    .lai-fab-wrap {
       position: fixed;
-      right: 18px;
-      bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+      right: 16px;
+      bottom: calc(84px + env(safe-area-inset-bottom, 0px));
       z-index: 9990;
-      width: 58px;
-      height: 58px;
-      border-radius: 50%;
-      border: 1.5px solid rgba(186, 230, 253, 0.6);
-      background: radial-gradient(circle at 26% 20%, rgba(56,189,248,0.95), rgba(99,102,241,0.9) 52%, rgba(217,70,239,0.88));
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.4), inset 0 1px 1px rgba(255,255,255,0.68);
-      color: #fff;
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: center;
-      cursor: pointer;
+      gap: 4px;
       will-change: transform, opacity;
-      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, visibility 0.2s ease;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, visibility 0.22s ease;
       animation: laiFloat 3.8s ease-in-out infinite;
     }
-    .lai-fab:hover { transform: scale(1.08); }
-    .lai-fab:active { transform: scale(0.94); }
-    .lai-fab.lai-hidden {
+    .lai-fab-wrap.lai-hidden {
       opacity: 0 !important;
       visibility: hidden !important;
       pointer-events: none !important;
       transform: translate3d(0, 18px, 0) scale(0.75) !important;
       animation: none !important;
+    }
+    .lai-fab {
+      width: 58px;
+      height: 58px;
+      padding: 4px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(56, 189, 248, 0.72);
+      background: radial-gradient(circle at 30% 25%, #071929, #020612 75%);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 10px 28px rgba(0, 180, 255, 0.42), inset 0 0 12px rgba(56, 189, 248, 0.3);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .lai-fab img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
+      display: block;
+    }
+    .lai-fab:hover { transform: scale(1.07); box-shadow: 0 12px 32px rgba(56, 189, 248, 0.6); }
+    .lai-fab:active { transform: scale(0.94); }
+    .lai-fab-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: #e0f2fe;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(5, 10, 22, 0.82);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    /* Interactive UI Color Switcher Card */
+    .lai-color-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .lai-color-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 13px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+    .lai-color-btn:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.42); background: rgba(255, 255, 255, 0.12); }
+    .lai-color-btn.selected { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35); }
+    .lai-color-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    /* @ Mention Autocomplete Popup & DM Pill */
+    .lai-mention-menu {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: calc(100% + 8px);
+      max-height: 230px;
+      overflow-y: auto;
+      border-radius: 18px;
+      background: rgba(12, 16, 28, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+      padding: 6px;
+      display: none;
+      z-index: 50;
+    }
+    .lai-mention-menu.open { display: block; animation: laiFadeUp 0.15s ease; }
+    .lai-mention-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      color: #f8fafc;
+      text-align: left;
+      cursor: pointer;
+    }
+    .lai-mention-item:hover { background: rgba(56, 189, 248, 0.16); }
+    .lai-mention-ava {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .lai-mention-ava img { width: 100%; height: 100%; object-fit: cover; }
+    .lai-dm-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 12px;
+      margin-bottom: 6px;
+      border-radius: 14px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      color: #e0f2fe;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .lai-dm-banner.open { display: flex; }
+    .lai-dm-banner button {
+      border: none;
+      background: rgba(255,255,255,0.14);
+      color: #fff;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 11px;
     }
 
     /* Full-Screen Lumina AI Shell */
@@ -473,6 +609,7 @@
 
     /* Bottom Dock */
     .lai-dock {
+      position: relative;
       flex-shrink: 0;
       max-width: 820px;
       width: 100%;
@@ -954,11 +1091,12 @@
         </div>
       </div>
 
-      <button class="lai-fab" id="lai-fab-btn" title="Open Lumina AI" aria-label="Open Lumina AI">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
-          <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z" fill="currentColor"/>
-        </svg>
-      </button>
+      <div class="lai-fab-wrap lai-hidden" id="lai-fab-wrap">
+        <button class="lai-fab" id="lai-fab-btn" title="Open Lumina AI" aria-label="Open Lumina AI">
+          <img src="./assets/lumina-ai-logo.png" alt="Lumina AI" />
+        </button>
+        <span class="lai-fab-label">Lumina AI</span>
+      </div>
 
       <div class="lai-shell" id="lai-shell" role="dialog" aria-label="Lumina AI">
         <header class="lai-topbar">
@@ -990,6 +1128,11 @@
 
           <div class="lai-attachments" id="lai-attachments"></div>
 
+          <div class="lai-mention-menu" id="lai-mention-menu"></div>
+          <div class="lai-dm-banner" id="lai-dm-banner">
+            <span id="lai-dm-banner-text">💬 Direct Message</span>
+            <button type="button" id="lai-dm-cancel" title="Cancel Direct Message">✕</button>
+          </div>
           <div class="lai-composer">
             <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
@@ -1109,13 +1252,6 @@
     // ------------------------------------------------------------------
     function isInsideChat() {
       if (manualChatHide) return true;
-      const splash = document.getElementById("lumina-splash");
-      if (splash) {
-        const style = window.getComputedStyle(splash);
-        if (style.display !== "none" && style.opacity !== "0" && !splash.classList.contains("fade-out") && !splash.classList.contains("hidden")) {
-          return true;
-        }
-      }
       if (document.body.classList.contains("in-chat-room")) return true;
       if (window.LuminaChat?.isRoomOpen?.()) return true;
       const msgView = document.getElementById("view-messages");
@@ -1123,18 +1259,38 @@
       return false;
     }
 
-    function syncFabVisibility() {
-      fab.classList.toggle("lai-hidden", shell.classList.contains("open") || isInsideChat());
+    const fabWrap = document.getElementById("lai-fab-wrap");
+
+    function isSplashOrAuthVisible() {
+      const splash = document.getElementById("lumina-splash");
+      if (splash && !splash.classList.contains("hidden") && !splash.classList.contains("fade-out")) {
+        const cs = window.getComputedStyle(splash);
+        if (cs.display !== "none" && cs.visibility !== "hidden" && parseFloat(cs.opacity || "1") > 0.05) {
+          return true;
+        }
+      }
+      const auth = document.getElementById("auth-screen");
+      if (auth && !auth.classList.contains("hidden")) {
+        const cs = window.getComputedStyle(auth);
+        if (cs.display !== "none" && cs.visibility !== "hidden") return true;
+      }
+      return false;
     }
-    const splashEl = document.getElementById("lumina-splash");
-    if (splashEl) {
-      new MutationObserver(syncFabVisibility).observe(splashEl, {
-        attributes: true, attributeFilter: ["class", "style"],
-      });
+
+    function syncFabVisibility() {
+      const hide = shell.classList.contains("open") || isInsideChat() || isSplashOrAuthVisible();
+      if (fabWrap) fabWrap.classList.toggle("lai-hidden", hide);
+      fab.classList.toggle("lai-hidden", hide);
     }
     new MutationObserver(syncFabVisibility).observe(document.body, {
-      attributes: true, subtree: true, attributeFilter: ["class"],
+      attributes: true, subtree: true, attributeFilter: ["class", "style"],
     });
+    let bootSyncTicks = 0;
+    const bootSyncIv = setInterval(() => {
+      syncFabVisibility();
+      bootSyncTicks += 1;
+      if (bootSyncTicks >= 28) clearInterval(bootSyncIv);
+    }, 250);
     syncFabVisibility();
 
     function refreshUserAvatar() {
@@ -1487,16 +1643,106 @@
     // ------------------------------------------------------------------
     // Action Cards (In-App + Admin Firebase Instant + Admin GitHub Surgical Edit)
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // User UI Color Palette Switcher (5 Colors + Want More Colors)
+    // ------------------------------------------------------------------
+    const STORE_USER_COLOR = "lumina_user_custom_color_v1";
+    const COLOR_PALETTES = [
+      { id: "electric_cyan", name: "Electric Cyan", accent: "#38bdf8", accent2: "#6366f1", bg: "#070b14", elev: "rgba(14, 24, 42, 0.78)" },
+      { id: "royal_amethyst", name: "Royal Amethyst", accent: "#a855f7", accent2: "#ec4899", bg: "#0d0718", elev: "rgba(28, 15, 48, 0.78)" },
+      { id: "emerald_aurora", name: "Emerald Aurora", accent: "#10b981", accent2: "#14b8a6", bg: "#051410", elev: "rgba(10, 34, 28, 0.78)" },
+      { id: "crimson_rose", name: "Crimson Rose", accent: "#f43f5e", accent2: "#fb7185", bg: "#17070c", elev: "rgba(42, 13, 22, 0.78)" },
+      { id: "golden_amber", name: "Golden Amber", accent: "#f59e0b", accent2: "#fb923c", bg: "#140d05", elev: "rgba(38, 25, 10, 0.78)" },
+      { id: "ocean_cobalt", name: "Ocean Cobalt", accent: "#3b82f6", accent2: "#06b6d4", bg: "#060d1c", elev: "rgba(12, 26, 52, 0.78)" },
+      { id: "neon_magenta", name: "Neon Magenta", accent: "#e879f9", accent2: "#8b5cf6", bg: "#140718", elev: "rgba(36, 14, 46, 0.78)" },
+      { id: "sunset_coral", name: "Sunset Coral", accent: "#fb7185", accent2: "#f97316", bg: "#170908", elev: "rgba(44, 18, 14, 0.78)" },
+      { id: "mint_jade", name: "Mint Jade", accent: "#34d399", accent2: "#22d3ee", bg: "#051412", elev: "rgba(10, 36, 32, 0.78)" },
+      { id: "midnight_indigo", name: "Midnight Indigo", accent: "#818cf8", accent2: "#4f46e5", bg: "#07081a", elev: "rgba(18, 20, 50, 0.78)" },
+      { id: "sakura_pink", name: "Sakura Pink", accent: "#f472b6", accent2: "#c084fc", bg: "#160812", elev: "rgba(42, 15, 34, 0.78)" },
+      { id: "lava_orange", name: "Lava Orange", accent: "#f97316", accent2: "#ef4444", bg: "#160805", elev: "rgba(42, 16, 10, 0.78)" },
+      { id: "arctic_silver", name: "Arctic Silver", accent: "#e2e8f0", accent2: "#94a3b8", bg: "#0a0e16", elev: "rgba(24, 30, 42, 0.8)" },
+      { id: "deep_forest", name: "Deep Forest", accent: "#22c55e", accent2: "#15803d", bg: "#051208", elev: "rgba(12, 34, 18, 0.78)" },
+      { id: "cyber_violet", name: "Cyber Violet", accent: "#7c3aed", accent2: "#06b6d4", bg: "#0a0718", elev: "rgba(22, 16, 48, 0.78)" },
+    ];
+
+    function applyUserAppColor(palette) {
+      const rootEl = document.documentElement;
+      if (!palette) {
+        ["--accent", "--accent-2", "--accent-grad", "--bg-base", "--bg-elevated", "--glass-border"].forEach((v) =>
+          rootEl.style.removeProperty(v)
+        );
+        localStorage.removeItem(STORE_USER_COLOR);
+        window.LuminaToast?.("Lumina Edu UI පාට Default එකට මාරු කළා!");
+        return;
+      }
+      rootEl.style.setProperty("--accent", palette.accent);
+      rootEl.style.setProperty("--accent-2", palette.accent2);
+      rootEl.style.setProperty("--accent-grad", `linear-gradient(135deg, ${palette.accent} 0%, ${palette.accent2} 100%)`);
+      rootEl.style.setProperty("--bg-base", palette.bg);
+      rootEl.style.setProperty("--bg-elevated", palette.elev);
+      rootEl.style.setProperty("--glass-border", `${palette.accent}44`);
+      document.querySelectorAll(".orb-1").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent}55, transparent 70%)`));
+      document.querySelectorAll(".orb-2").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent2}55, transparent 70%)`));
+      localStorage.setItem(STORE_USER_COLOR, JSON.stringify(palette));
+      window.LuminaToast?.(`🎨 Lumina Edu UI පාට ${palette.name} වලට මාරු කළා!`);
+    }
+
+    try {
+      const savedCol = JSON.parse(localStorage.getItem(STORE_USER_COLOR) || "null");
+      if (savedCol && savedCol.accent) applyUserAppColor(savedCol);
+    } catch {}
+
     function renderActionCard(body, payload) {
       const { action, args = {} } = payload;
       const card = document.createElement("div");
       card.className = "lai-action-card";
 
-      if (action === "navigate_to_lesson") {
+      if (action === "suggest_ui_colors") {
+        let shownCount = 5;
         card.innerHTML = `
-          <div class="lai-action-title">📚 ${esc(args.lesson_name || "Lumina Lesson")}</div>
+          <div class="lai-action-title">🎨 Lumina Edu LK — UI Color Switcher</div>
+          <div class="lai-action-sub">${esc(args.summary || "කැමති පාටක් උඩ click කළ ගමන් මුළු Lumina Edu LK ඇප් එකේම UI පාට මාරු වෙනවා!")}</div>
+          <div class="lai-color-grid"></div>
+          <div class="lai-action-row" style="margin-top:12px;">
+            <button type="button" class="lai-mini-btn lai-more-colors-btn" style="padding:7px 13px;">🎨 Want More Colors</button>
+            <button type="button" class="lai-mini-btn lai-reset-color-btn" style="padding:7px 13px;">↺ Default</button>
+            <button type="button" class="lai-action-cta lai-view-app-color-btn" style="padding:7px 14px;">👁️ View App</button>
+          </div>`;
+        const grid = card.querySelector(".lai-color-grid");
+        const moreBtn = card.querySelector(".lai-more-colors-btn");
+        const resetBtn = card.querySelector(".lai-reset-color-btn");
+        const viewBtn = card.querySelector(".lai-view-app-color-btn");
+
+        const renderButtons = () => {
+          const activeId = (() => { try { return JSON.parse(localStorage.getItem(STORE_USER_COLOR) || "null")?.id; } catch { return null; } })();
+          grid.innerHTML = "";
+          COLOR_PALETTES.slice(0, shownCount).forEach((pal) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `lai-color-btn${activeId === pal.id ? " selected" : ""}`;
+            b.innerHTML = `<span class="lai-color-dot" style="background:linear-gradient(135deg,${pal.accent},${pal.accent2});color:${pal.accent};"></span><span>${esc(pal.name)}${activeId === pal.id ? " ✓" : ""}</span>`;
+            b.onclick = () => {
+              applyUserAppColor(pal);
+              renderButtons();
+            };
+            grid.appendChild(b);
+          });
+          moreBtn.style.display = shownCount >= COLOR_PALETTES.length ? "none" : "inline-flex";
+        };
+        renderButtons();
+        moreBtn.onclick = () => {
+          shownCount = Math.min(COLOR_PALETTES.length, shownCount + 5);
+          renderButtons();
+          messagesEl.scrollTop = messagesEl.scrollHeight;
+        };
+        resetBtn.onclick = () => { applyUserAppColor(null); renderButtons(); };
+        viewBtn.onclick = () => closeShell();
+      } else if (action === "navigate_to_lesson") {
+        card.innerHTML = `
+          <div class="lai-action-title">📚 ${esc(args.display_title || args.lesson_name || "Lumina Class")}</div>
           <div class="lai-action-sub">${esc(args.summary || `${args.subject || ""} • ${args.year || "2026"} ${args.category || "theory"}`)}</div>
-          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open Lesson</button></div>`;
+          <div class="lai-action-row"><button class="lai-action-cta">🚀 Open in Lumina Edu</button></div>`;
         card.querySelector(".lai-action-cta").onclick = () => {
           closeShell();
           window.LuminaApp?.navigateToLesson?.({
@@ -1865,10 +2111,141 @@
     // ------------------------------------------------------------------
     // Smooth Word-by-Word Typing Queue + Send Handler
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // @ Mention Autocomplete & Direct Messaging from Lumina AI Input Bar
+    // ------------------------------------------------------------------
+    const mentionMenu = document.getElementById("lai-mention-menu");
+    const dmBanner = document.getElementById("lai-dm-banner");
+    const dmBannerText = document.getElementById("lai-dm-banner-text");
+    const dmCancelBtn = document.getElementById("lai-dm-cancel");
+    let activeDmTarget = null;
+
+    function getLuminaChatUsers() {
+      const map = new Map();
+      const myUid = window.LuminaFirebase?.profile?.uid || window.firebase?.auth?.()?.currentUser?.uid || "";
+      const dir = window.LuminaChat?.getUsersDirectory?.() || {};
+      Object.values(dir).forEach((u) => {
+        if (!u) return;
+        const uid = u.uid || u.id || "";
+        if (myUid && uid === myUid) return;
+        const name = u.name || u.displayName || u.username || "";
+        const username = u.username || name.toLowerCase().replace(/\s+/g, "");
+        if (!name && !username) return;
+        map.set(uid || username, { uid, name: name || username, username, avatar: u.avatar || u.photoURL || "" });
+      });
+      const roomsList = window.LuminaChat?.getRoomsSummary?.() || [];
+      roomsList.forEach((r) => {
+        if (!r || !r.name) return;
+        const key = `room_${r.id}`;
+        const exists = Array.from(map.values()).some((x) => x.name.toLowerCase() === r.name.toLowerCase());
+        if (!exists) {
+          map.set(key, { uid: "", roomId: r.id, name: r.name, username: r.name.toLowerCase().replace(/\s+/g, ""), avatar: "" });
+        }
+      });
+      return Array.from(map.values());
+    }
+
+    function setActiveDmTarget(userObj) {
+      activeDmTarget = userObj;
+      if (userObj) {
+        dmBannerText.textContent = `💬 Direct Message → ${userObj.name} (@${userObj.username})`;
+        dmBanner?.classList.add("open");
+        inputEl.placeholder = `${userObj.name} ට යවන මැසේජ් එක ටයිප් කරන්න...`;
+      } else {
+        dmBanner?.classList.remove("open");
+        updatePlaceholder();
+      }
+    }
+
+    dmCancelBtn?.addEventListener("click", () => setActiveDmTarget(null));
+
+    function updateMentionMenu() {
+      if (!mentionMenu) return;
+      const val = inputEl.value || "";
+      const cursor = inputEl.selectionStart ?? val.length;
+      const before = val.slice(0, cursor);
+      const match = before.match(/(?:^|\s)@([a-zA-Z0-9_\u0D80-\u0DFF.\-]*)$/);
+      if (!match) {
+        mentionMenu.classList.remove("open");
+        return;
+      }
+      const q = (match[1] || "").toLowerCase();
+      const users = getLuminaChatUsers().filter((u) =>
+        !q || u.name.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)
+      ).slice(0, 8);
+
+      if (!users.length) {
+        mentionMenu.innerHTML = `<div style="padding:10px 12px;font-size:12.5px;color:#94a3b8;">No matching Lumina Chat users found</div>`;
+        mentionMenu.classList.add("open");
+        return;
+      }
+
+      mentionMenu.innerHTML = users.map((u, i) => `
+        <button type="button" class="lai-mention-item" data-idx="${i}">
+          <div class="lai-mention-ava">${u.avatar ? `<img src="${esc(u.avatar)}" alt="" />` : esc((u.name || "U")[0].toUpperCase())}</div>
+          <div style="min-width:0;">
+            <div style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(u.name)}</div>
+            <div style="font-size:11.5px;color:#94a3b8;">@${esc(u.username)} · Lumina Chat</div>
+          </div>
+        </button>
+      `).join("");
+      mentionMenu.classList.add("open");
+
+      mentionMenu.querySelectorAll(".lai-mention-item").forEach((btn) => {
+        btn.onclick = () => {
+          const picked = users[Number(btn.dataset.idx)];
+          if (!picked) return;
+          const startIdx = before.lastIndexOf("@");
+          const remaining = (before.slice(0, startIdx) + val.slice(cursor)).trimStart();
+          inputEl.value = remaining;
+          mentionMenu.classList.remove("open");
+          setActiveDmTarget(picked);
+          inputEl.focus();
+        };
+      });
+    }
+
+    inputEl.addEventListener("input", updateMentionMenu);
+    inputEl.addEventListener("keyup", updateMentionMenu);
+    inputEl.addEventListener("blur", () => setTimeout(() => mentionMenu?.classList.remove("open"), 180));
+
     async function handleSend() {
       if (isStreaming) return;
       const text = inputEl.value.trim();
       if (!text && !pendingFiles.length) return;
+
+      if (activeDmTarget && text) {
+        const target = activeDmTarget;
+        const session = getActiveSession();
+        inputEl.value = "";
+        mentionMenu?.classList.remove("open");
+        setActiveDmTarget(null);
+
+        const userLabel = `@${target.username}: ${text}`;
+        session.messages.push({ role: "user", text: userLabel });
+        appendUserTurn(userLabel, session.messages.length - 1);
+
+        const result = await (window.LuminaChat?.sendDirectMessageToUser
+          ? window.LuminaChat.sendDirectMessageToUser(target, text)
+          : Promise.resolve({ ok: window.LuminaChat?.sendMessageByRecipient?.(target.name, text), name: target.name }));
+
+        const replyText = result?.ok
+          ? `✅ **${result.name || target.name}** වෙත ඔයාගේ Direct Message එක සාර්ථකව යැව්වා: "${text}"`
+          : `❌ **${target.name}** වෙත මැසේජ් එක යවන්න බැරි උනා (${result?.error || "Chat not loaded yet"}).`;
+        session.messages.push({ role: "model", text: replyText });
+        saveJson(STORE_CHATS, sessions.slice(0, 60));
+        const turn = appendModelTurn(replyText);
+        if (result?.ok) {
+          const card = document.createElement("div");
+          card.className = "lai-action-card";
+          card.innerHTML = `<div class="lai-action-title">💬 Sent to ${esc(result.name || target.name)}</div><div class="lai-action-row"><button class="lai-action-cta">Open Lumina Chat</button></div>`;
+          card.querySelector(".lai-action-cta").onclick = () => { closeShell(); window.LuminaApp?.switchView?.("messages"); };
+          turn.body.appendChild(card);
+        }
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return;
+      }
 
       if ("Notification" in window && Notification.permission === "default") {
         Notification.requestPermission().catch(() => {});

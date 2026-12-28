@@ -142,6 +142,18 @@ BASE_DECLARATIONS = [
         ),
     ),
     types.FunctionDeclaration(
+        name="suggest_ui_colors",
+        description="Show 5 interactive UI color theme buttons (with a 'Want More Colors' button) so the user can change the entire Lumina Edu LK app UI color in 1 click.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "mood": types.Schema(type=types.Type.STRING, description="Optional mood or color family requested by user"),
+                "summary": types.Schema(type=types.Type.STRING, description="Short Sinhala/English intro message"),
+            },
+            required=["summary"],
+        ),
+    ),
+    types.FunctionDeclaration(
         name="open_lumina_section",
         description="Navigate to a section in Lumina Edu LK: home, messages, status, or settings.",
         parameters=types.Schema(
@@ -365,7 +377,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v5.8",
+        "service": "Lumina AI v5.9",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -373,6 +385,103 @@ async def ai_health() -> dict[str, Any]:
         "api_key_configured": bool(os.getenv("GEMINI_API_KEY")),
         "github_admin_ready": bool(os.getenv("GITHUB_TOKEN")),
     }
+
+
+
+def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
+    """Deterministic fast-path for Lumina Edu LK in-app navigation & UI color picker (prevents fake HTML hallucinations)."""
+    raw = (msg or "").strip()
+    low = raw.lower()
+    if not low:
+        return None
+
+    # Ignore explicit website-building requests
+    if any(k in low for k in ("website එකක් හද", "build a website", "create a website", "html code", "landing page")):
+        return None
+
+    # 1. UI Color Switcher Intent
+    color_triggers = (
+        "ui color", "ui colour", "ui එකේ පාට", "ui එකෙ පාට", "පාට මාරු", "පාට වෙනස්",
+        "පාට සෙට්", "කලර්ස්", "කලර් මාරු", "change color", "change colour", "color palette",
+        "theme color", "app color", "ඇප් එකේ පාට", "ඇප් එකෙ පාට", "පාටක් දෙන්න", "පාටවල්",
+    )
+    if any(k in low for k in color_triggers):
+        return {
+            "action": "suggest_ui_colors",
+            "args": {
+                "mood": raw[:80],
+                "summary": "Lumina Edu LK ඇප් එකේ UI පාට මාරු කරගන්න ඔයාට කැමති පාටක් පහළින් තෝරන්න! තව පාට ඕන නම් Want More Colors ඔබන්න.",
+            },
+            "reply": "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම පාට ඒ විදියට මාරු වෙනවා.",
+        }
+
+    # 2. Teacher / Tab / Lesson / Paper / Tute Navigation Intent
+    teacher_map = [
+        ("phy_anuradha", "physics", "Anuradha Perera (Physics)", ("anuradha", "anurada", "අනුරාධ", "අනුරාද")),
+        ("phy_darshana", "physics", "Darshana Ukuwela (Physics)", ("darshana", "ukuv", "ukuwela", "දර්ශන", "උකුවෙල")),
+        ("chem_amila", "chemistry", "Amila Dasanayake (Chemistry)", ("amila", "dasanayake", "අමිල", "දසනායක")),
+        ("bio_sashanka", "biology", "Sashanka Dhanujaya (Biology)", ("sashanka", "dhanujaya", "සශංක", "සෂංක")),
+        ("maths_ruwan", "combined_maths", "Ruwan Darshana (Combined Maths)", ("ruwan", "රුවන්")),
+    ]
+    matched_teacher = None
+    for tid, subj, tname, kws in teacher_map:
+        if any(k in low for k in kws):
+            matched_teacher = (tid, subj, tname)
+            break
+
+    nav_verbs = (
+        "යන්න", "ගාවට", "අරගෙන යන්න", "එක්ක යන්න", "ටැබ්", "tab", "open ", "go to",
+        "navigate", "හොයාගන්න", "හොයල දෙන්න", "පාඩම", "පේපර්", "පෙපර", "ටියුට්", "tute", "paper", "revision", "theory",
+    )
+    is_nav_request = any(k in low for k in nav_verbs)
+
+    if matched_teacher and is_nav_request:
+        tid, subj, tname = matched_teacher
+        year = "2027" if "2027" in low else ("2028" if "2028" in low else "2026")
+        if any(k in low for k in ("revision", "රිවිෂන්", "රිවිශන්")):
+            category = "revision"
+            cat_label = "Revision"
+        elif any(k in low for k in ("paper", "පේපර්", "පෙපර", "mcq", "essay")):
+            category = "papers"
+            cat_label = "Papers"
+        else:
+            category = "theory"
+            cat_label = "Theory"
+
+        lesson_hints = [
+            ("optics", "04. Optics", ("optics", "ආලෝකය", "ප්‍රකාශ විද්‍යාව")),
+            ("organic", "07. Organic Chemistry", ("organic", "කාබනික")),
+            ("mechanics", "02. Mechanics", ("mechanics", "යාන්ත්‍ර විද්‍යාව")),
+            ("waves", "03. Oscillations & Waves", ("waves", "තරංග", "දෝලන")),
+            ("electricity", "08. Current Electricity", ("electricity", "ධාරා විද්‍යුතය")),
+            ("electronics", "10. Electronics", ("electronics", "ඉලෙක්ට්‍රොනික")),
+            ("energetics", "05. Energetics", ("energetics", "ශක්ති විද්‍යාව")),
+            ("genetics", "06. Genetics", ("genetics", "ප්‍රවේණිය")),
+        ]
+        lesson_name = f"{tname} — {year} {cat_label}"
+        matched_lesson_q = ""
+        for key, label, kws in lesson_hints:
+            if any(k in low for k in kws):
+                lesson_name = f"{label} ({tname})"
+                matched_lesson_q = key
+                break
+
+        return {
+            "action": "navigate_to_lesson",
+            "args": {
+                "subject": subj,
+                "teacher_id": tid,
+                "lesson_id": "",
+                "lesson_name": matched_lesson_q or lesson_name,
+                "display_title": lesson_name,
+                "year": year,
+                "category": category,
+                "summary": f"{tname} • {year} {cat_label} Tab",
+            },
+            "reply": f"**{lesson_name}** ටැබ් එක සූදානම් කළා! පහළ button එක ඔබලා කෙලින්ම එතනට යන්න.",
+        }
+
+    return None
 
 
 @router.post("/chat")
@@ -466,6 +575,14 @@ async def lumina_ai_chat(
         emitted_actions: List[dict[str, Any]] = []
 
         try:
+            direct_act = _detect_lumina_direct_action(message)
+            if direct_act and not files:
+                yield _sse_event("meta", {"model": "lumina-action-router", "mode": effective_mode, "workspace_mode": workspace_mode})
+                yield _sse_event("delta", {"text": direct_act["reply"]})
+                yield _sse_event("action", {"action": direct_act["action"], "args": direct_act["args"]})
+                yield _sse_event("done", {"status": "complete"})
+                return
+
             succeeded = False
             last_err: Optional[Exception] = None
 

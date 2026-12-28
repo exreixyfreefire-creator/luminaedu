@@ -1758,9 +1758,11 @@ window.LuminaApp = (() => {
       const hit = syl.find((l) => l.title.toLowerCase().includes(q) || l.id.toLowerCase() === q);
       if (hit) resolvedLessonId = hit.id;
     }
+    const cleanCat = String(category || "theory").toLowerCase();
+    const resolvedCategory = ["theory", "revision", "papers"].includes(cleanCat) ? cleanCat : "theory";
     navState = {
       year: year || "2026",
-      category: category || "theory",
+      category: resolvedCategory,
       teacherId: resolvedTeacherId,
       paperSubtype: null,
       lessonId: resolvedLessonId

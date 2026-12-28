@@ -3919,8 +3919,61 @@ window.LuminaChat = (() => {
     return true;
   }
 
+  async function sendDirectMessageToUser(userOrQuery, messageText) {
+    const txt = String(messageText || "").trim();
+    if (!txt) return { ok: false, error: "Empty message" };
+
+    const queryStr = typeof userOrQuery === "string"
+      ? userOrQuery
+      : (userOrQuery?.name || userOrQuery?.username || userOrQuery?.email || "");
+    const q = String(queryStr || "").trim().toLowerCase();
+    const targetUid = typeof userOrQuery === "object" ? (userOrQuery?.uid || userOrQuery?.id || "") : "";
+
+    const allRooms = Object.values(rooms || {});
+    let roomMatch = targetUid
+      ? allRooms.find((r) => r.type === "dm" && r.members && r.members[targetUid])
+      : null;
+    if (!roomMatch && q) {
+      roomMatch = allRooms.find((r) => getRoomDisplayInfo(r).name.toLowerCase() === q)
+        || allRooms.find((r) => getRoomDisplayInfo(r).name.toLowerCase().includes(q));
+    }
+
+    if (roomMatch) {
+      await sendMessage({ _targetRoomId: roomMatch.id, text: txt });
+      const dispName = getRoomDisplayInfo(roomMatch).name;
+      window.LuminaToast?.(`Message sent to ${dispName}!`);
+      return { ok: true, name: dispName, roomId: roomMatch.id };
+    }
+
+    const allUsers = Object.values(usersDirectory || {});
+    let userObj = targetUid ? allUsers.find((u) => (u.uid || u.id) === targetUid) : null;
+    if (!userObj && q) {
+      userObj = allUsers.find((u) =>
+        String(u.username || "").toLowerCase() === q ||
+        String(u.name || "").toLowerCase() === q ||
+        String(u.username || "").toLowerCase().includes(q) ||
+        String(u.name || "").toLowerCase().includes(q)
+      );
+    }
+    if (!userObj && typeof userOrQuery === "object" && userOrQuery?.uid) {
+      userObj = userOrQuery;
+    }
+    if (!userObj) return { ok: false, error: "User not found" };
+
+    try {
+      await openOrCreateDM(userObj);
+      await sendMessage({ text: txt });
+      const dispName = userObj.name || userObj.username || "User";
+      window.LuminaToast?.(`Direct message sent to ${dispName}!`);
+      return { ok: true, name: dispName, roomId: activeRoomId };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Failed to send DM" };
+    }
+  }
+
   return {
     getRoomsSummary,
+    sendDirectMessageToUser,
     sendMessageByRecipient,
     init,
     stopAllChatMedia,
