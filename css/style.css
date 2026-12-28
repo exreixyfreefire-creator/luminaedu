@@ -2281,3 +2281,70 @@ body.in-messages-view #view-messages.active {
 .notif-item-row:hover {
   background: rgba(255, 255, 255, 0.1);
 }
+
+
+/* =====================================================================
+   LUMINA EDU LK v7.0 — ULTRA-PREMIUM LIQUID GLASS & 60FPS TIERING
+   ===================================================================== */
+
+/* Enhanced Liquid Glass specular highlights & spring motion */
+.glass-card,
+.subject-card,
+.teacher-card,
+.lesson-card,
+.modal-card,
+.bottom-nav,
+.top-bar {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 32px rgba(0, 0, 0, 0.34);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.26s ease,
+              border-color 0.26s ease,
+              background-color 0.26s ease;
+}
+
+.subject-card:active,
+.teacher-card:active,
+.lesson-card:active,
+.icon-btn:active,
+.btn-primary:active {
+  transform: scale(0.965);
+}
+
+/* Per-Chat Custom Wallpaper with readable Liquid Glass scrim */
+.chat-messages-scroll.has-wallpaper {
+  position: relative;
+  background-image:
+    linear-gradient(180deg, rgba(4, 8, 20, 0.44), rgba(4, 8, 20, 0.56)),
+    var(--chat-wp-url);
+  background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-attachment: local;
+}
+.chat-messages-scroll.has-wallpaper .msg-bubble {
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+}
+
+/* Smart Performance Tiering for Low-Budget Android & Reduced-Motion Devices (60fps smooth) */
+html.low-end-device .glass-card,
+html.low-end-device .subject-card,
+html.low-end-device .teacher-card,
+html.low-end-device .lesson-card,
+html.low-end-device .modal-card,
+html.low-end-device .top-bar,
+html.low-end-device .bottom-nav,
+body.low-end-device .glass-card,
+body.low-end-device .bottom-nav {
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+html.low-end-device .ambient-orb,
+body.low-end-device .ambient-orb {
+  filter: blur(36px) !important;
+  animation: none !important;
+}

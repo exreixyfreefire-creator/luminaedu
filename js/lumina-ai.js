@@ -87,18 +87,21 @@
       height: 58px;
       padding: 4px;
       border-radius: 50%;
-      border: 1.5px solid rgba(56, 189, 248, 0.72);
-      background: radial-gradient(circle at 30% 25%, #071929, #020612 75%);
+      border: 1.5px solid color-mix(in srgb, var(--accent, #38bdf8) 82%, white);
+      background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--accent, #38bdf8) 28%, #071222), #020612 78%);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      box-shadow: 0 10px 28px rgba(0, 180, 255, 0.42), inset 0 0 12px rgba(56, 189, 248, 0.3);
+      box-shadow:
+        0 0 22px color-mix(in srgb, var(--accent, #38bdf8) 58%, transparent),
+        0 10px 28px color-mix(in srgb, var(--accent-2, var(--accent, #38bdf8)) 42%, transparent),
+        inset 0 0 14px color-mix(in srgb, var(--accent, #38bdf8) 38%, transparent);
       color: #fff;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
       overflow: hidden;
-      transition: transform 0.2s ease, box-shadow 0.2s ease;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease, border-color 0.3s ease;
     }
     .lai-fab img {
       width: 100%;
@@ -107,17 +110,22 @@
       border-radius: 50%;
       display: block;
     }
-    .lai-fab:hover { transform: scale(1.07); box-shadow: 0 12px 32px rgba(56, 189, 248, 0.6); }
-    .lai-fab:active { transform: scale(0.94); }
+    .lai-fab:hover {
+      transform: scale(1.08);
+      box-shadow:
+        0 0 30px color-mix(in srgb, var(--accent, #38bdf8) 82%, transparent),
+        0 12px 34px color-mix(in srgb, var(--accent-2, var(--accent, #38bdf8)) 55%, transparent);
+    }
+    .lai-fab:active { transform: scale(0.93); }
     .lai-fab-label {
       font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.3px;
-      color: #e0f2fe;
-      padding: 2px 8px;
+      color: #f8fafc;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: rgba(5, 10, 22, 0.82);
-      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(5, 10, 22, 0.84);
+      border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 55%, transparent);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
@@ -2557,10 +2565,43 @@
         );
       } catch (err) {
         streamFinished = true;
-        targetText = `Lumina AI Error: ${err.message}`;
-        displayedLen = targetText.length;
         turn.spark.classList.remove("thinking");
-        turn.body.textContent = targetText;
+        const errMsg = String(err?.message || err || "Unknown error");
+        const isBusy = /503|UNAVAILABLE|high demand|overloaded|429|quota|RESOURCE_EXHAUSTED|500|INTERNAL/i.test(errMsg);
+        const failedPrompt = text;
+        turn.body.innerHTML = "";
+        const card = document.createElement("div");
+        card.style.cssText = "background:rgba(239,68,68,0.10);border:1px solid rgba(248,113,113,0.34);border-radius:16px;padding:13px 15px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);";
+        card.innerHTML = `
+          <div style="font-weight:700;font-size:13.5px;color:#fca5a5;margin-bottom:6px;display:flex;align-items:center;gap:7px;">
+            <span>${isBusy ? "⚡ Model එකේ තාවකාලික Load එක වැඩියි" : "⚠️ Connection / Model Error"}</span>
+          </div>
+          <div style="font-size:12.5px;color:#e2e8f0;line-height:1.45;margin-bottom:11px;">
+            ${isBusy
+              ? "දැනට select කරලා තියෙන AI model එකේ high demand එකක් තියෙනවා. පහත button එකකින් වෙනත් model එකකට මාරු වෙලා 1-tap එකෙන් නැවත try කරන්න."
+              : escapeHtml(errMsg.slice(0, 220))}
+          </div>
+          <div class="lai-err-actions" style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" data-retry-mode="fast" style="padding:7px 12px;border-radius:999px;border:1px solid rgba(56,189,248,0.45);background:rgba(56,189,248,0.18);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">⚡ Switch to Fast &amp; Retry</button>
+            <button type="button" data-retry-mode="balanced" style="padding:7px 12px;border-radius:999px;border:1px solid rgba(168,85,247,0.45);background:rgba(168,85,247,0.18);color:#fff;font-size:12px;font-weight:600;cursor:pointer;">✦ Switch to Pro &amp; Retry</button>
+            <button type="button" data-retry-mode="same" style="padding:7px 12px;border-radius:999px;border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.08);color:#e2e8f0;font-size:12px;font-weight:600;cursor:pointer;">🔄 Retry</button>
+          </div>
+        `;
+        card.querySelectorAll("[data-retry-mode]").forEach((btn) => {
+          btn.onclick = () => {
+            const targetMode = btn.getAttribute("data-retry-mode");
+            if (targetMode && targetMode !== "same") {
+              prefs.speedMode = targetMode;
+              saveJson(keyPrefs(), prefs);
+              updateModelPill();
+              window.LuminaToast?.(`Switched to Lumina ${targetMode === "fast" ? "Fast" : "Pro"}`);
+            }
+            turn.wrap.remove();
+            inputEl.value = failedPrompt;
+            setTimeout(() => handleSend(), 40);
+          };
+        });
+        turn.body.appendChild(card);
       } finally {
         isStreaming = false;
         sendBtn.disabled = false;

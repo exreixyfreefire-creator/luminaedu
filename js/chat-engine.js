@@ -908,6 +908,45 @@ window.LuminaChat = (() => {
       toggleMuteRoom(activeRoomId);
     });
 
+    document.getElementById("chat-wallpaper-btn")?.addEventListener("click", () => {
+      if (!activeRoomId) return;
+      const existing = getRoomWallpaper(activeRoomId);
+      if (existing) {
+        openWallpaperActionSheet(activeRoomId);
+      } else {
+        document.getElementById("chat-wallpaper-file")?.click();
+      }
+    });
+
+    document.getElementById("chat-wallpaper-file")?.addEventListener("change", async (e) => {
+      const rawFile = e.target.files?.[0];
+      e.target.value = "";
+      if (!rawFile || !activeRoomId) return;
+      let file = rawFile;
+      if (window.LuminaCropper?.open) {
+        const cropped = await window.LuminaCropper.open({
+          file: rawFile,
+          shape: "wallpaper",
+          title: "Move and scale wallpaper",
+        });
+        if (!cropped) return;
+        file = cropped;
+      }
+      try {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
+        saveRoomWallpaper(activeRoomId, dataUrl);
+        applyRoomWallpaper(activeRoomId);
+        window.LuminaToast?.("Chat wallpaper updated!");
+      } catch (err) {
+        window.LuminaToast?.("Wallpaper save failed (image too large)");
+      }
+    });
+
     document.getElementById("chat-attach-btn")?.addEventListener("click", () => {
       document.getElementById("chat-file-input")?.click();
     });
@@ -1788,11 +1827,68 @@ window.LuminaChat = (() => {
     if (document.visibilityState === "hidden") stopAllChatMedia();
   });
 
+  function getWallpaperStorageKey(roomId) {
+    const uid = window.LuminaFirebase?.profile?.uid || "guest";
+    return `lumina_chat_wp_${uid}_${roomId}`;
+  }
+  function getRoomWallpaper(roomId) {
+    try { return localStorage.getItem(getWallpaperStorageKey(roomId)) || ""; } catch (_) { return ""; }
+  }
+  function saveRoomWallpaper(roomId, dataUrl) {
+    try {
+      if (dataUrl) localStorage.setItem(getWallpaperStorageKey(roomId), dataUrl);
+      else localStorage.removeItem(getWallpaperStorageKey(roomId));
+    } catch (_) {
+      window.LuminaToast?.("Storage full — clearing older cached wallpaper...");
+    }
+  }
+  function applyRoomWallpaper(roomId) {
+    const scroller = document.getElementById("chat-messages-scroll");
+    if (!scroller) return;
+    const wp = getRoomWallpaper(roomId);
+    if (wp) {
+      scroller.style.setProperty("--chat-wp-url", `url("${wp}")`);
+      scroller.classList.add("has-wallpaper");
+    } else {
+      scroller.style.removeProperty("--chat-wp-url");
+      scroller.classList.remove("has-wallpaper");
+    }
+  }
+  function openWallpaperActionSheet(roomId) {
+    let sheet = document.getElementById("lumina-wp-sheet");
+    if (sheet) sheet.remove();
+    sheet = document.createElement("div");
+    sheet.id = "lumina-wp-sheet";
+    sheet.style.cssText = "position:fixed;inset:0;z-index:99990;background:rgba(2,6,18,0.68);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:flex-end;justify-content:center;padding:18px;";
+    sheet.innerHTML = `
+      <div style="width:100%;max-width:380px;background:rgba(15,23,42,0.92);border:1px solid rgba(255,255,255,0.16);border-radius:22px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:14px;font-weight:700;color:#fff;text-align:center;margin-bottom:2px;">Chat Wallpaper</div>
+        <button type="button" id="wp-change-btn" style="padding:12px;border-radius:14px;border:1px solid color-mix(in srgb, var(--accent, #38bdf8) 55%, transparent);background:color-mix(in srgb, var(--accent, #38bdf8) 18%, transparent);color:#fff;font-weight:600;cursor:pointer;">🖼️ Choose New Wallpaper</button>
+        <button type="button" id="wp-reset-btn" style="padding:12px;border-radius:14px;border:1px solid rgba(248,113,113,0.4);background:rgba(239,68,68,0.15);color:#fca5a5;font-weight:600;cursor:pointer;">🗑️ Reset to Default</button>
+        <button type="button" id="wp-cancel-btn" style="padding:11px;border-radius:14px;border:1px solid rgba(255,255,255,0.14);background:rgba(255,255,255,0.06);color:#cbd5e1;font-weight:600;cursor:pointer;">Cancel</button>
+      </div>
+    `;
+    sheet.onclick = (ev) => { if (ev.target === sheet) sheet.remove(); };
+    document.body.appendChild(sheet);
+    document.getElementById("wp-change-btn").onclick = () => {
+      sheet.remove();
+      document.getElementById("chat-wallpaper-file")?.click();
+    };
+    document.getElementById("wp-reset-btn").onclick = () => {
+      saveRoomWallpaper(roomId, "");
+      applyRoomWallpaper(roomId);
+      sheet.remove();
+      window.LuminaToast?.("Chat wallpaper reset to default");
+    };
+    document.getElementById("wp-cancel-btn").onclick = () => sheet.remove();
+  }
+
   function openRoom(roomId) {
     const room = rooms[roomId];
     if (!room) return;
     stopAllChatMedia();
     activeRoomId = roomId;
+    applyRoomWallpaper(roomId);
     delete deletedRooms[roomId];
     document.querySelector(".chat-layout")?.classList.add("room-open");
     document.body.classList.add("in-chat-room");

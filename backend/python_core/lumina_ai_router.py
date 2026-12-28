@@ -401,7 +401,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v6.1",
+        "service": "Lumina AI v7.0",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -767,7 +767,7 @@ async def lumina_ai_chat(
                 except Exception as exc:
                     err_str = str(exc)
                     last_err = exc
-                    if not emitted_text and any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+                    if not emitted_text and any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
                         continue
                     raise
 
@@ -877,7 +877,7 @@ ORIGINAL FILE (`{req.file_path}`):
             break
         except Exception as exc:
             last_exc = exc
-            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
                 continue
             raise
     if response is None:
@@ -1201,7 +1201,7 @@ async def lumina_ai_transcribe_voice(
             return {"text": (response.text or "").strip()}
         except Exception as exc:
             last_exc = exc
-            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
                 continue
             raise HTTPException(status_code=500, detail=f"Voice transcription failed: {exc}") from exc
     raise HTTPException(status_code=500, detail=f"Voice transcription failed: {last_exc}")

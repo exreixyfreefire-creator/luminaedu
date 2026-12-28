@@ -1595,8 +1595,15 @@ window.LuminaApp = (() => {
     });
 
     document.getElementById("settings-dp-file")?.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const rawFile = e.target.files?.[0];
+      e.target.value = "";
+      if (!rawFile) return;
+      let file = rawFile;
+      if (window.LuminaCropper?.open) {
+        const cropped = await window.LuminaCropper.open({ file: rawFile, shape: "circle", title: "Move and scale" });
+        if (!cropped) return;
+        file = cropped;
+      }
       window.LuminaToast?.("Uploading profile photo...");
       const url = await window.LuminaChat.uploadFileToR2(file, "avatars");
       window.LuminaFirebase.profile.dp = url;
@@ -1609,8 +1616,15 @@ window.LuminaApp = (() => {
     });
 
     document.getElementById("settings-cover-file")?.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const rawFile = e.target.files?.[0];
+      e.target.value = "";
+      if (!rawFile) return;
+      let file = rawFile;
+      if (window.LuminaCropper?.open) {
+        const cropped = await window.LuminaCropper.open({ file: rawFile, shape: "cover", title: "Move and scale cover" });
+        if (!cropped) return;
+        file = cropped;
+      }
       window.LuminaToast?.("Uploading cover photo...");
       const url = await window.LuminaChat.uploadFileToR2(file, "covers");
       window.LuminaFirebase.profile.cover = url;
