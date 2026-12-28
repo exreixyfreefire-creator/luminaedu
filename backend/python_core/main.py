@@ -61,6 +61,11 @@ from lumina_ai_router import router as lumina_ai_router
 app.include_router(lumina_ai_router)
 
 ADMIN_RECOVERY_EMAIL = os.getenv("ADMIN_RECOVERY_EMAIL", "rajithathejan21@gmail.com")
+ADMIN_ALLOWED_EMAILS = {
+    e.strip().lower()
+    for e in os.getenv("LUMINA_ADMIN_EMAILS", "rajithathejan21@gmail.com,exreixyfreefire@gmail.com").split(",")
+    if e.strip()
+}
 
 
 class IngestRequest(BaseModel):

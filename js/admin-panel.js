@@ -1,22 +1,509 @@
 /* ============================================================
-   LUMINA EDU LK v2.3 — ADMIN PANEL CONTROLLER
-   - Admin Lock Gate (default januzz / 0308 + Email Reset to rajithathejan21@gmail.com)
-   - Tab 1: Papers Smart Telegram Auto-Upload
-   - Tab 2: Paper Discussions YouTube Manager (Select Year -> Teacher -> Paper -> Paste YT URL)
-   - Tab 3: Classic MindSpark Recordings & Whole Unit Tute Upload
-   - Tab 4: Syllabus & Visibility Matrix
-   - Tab 5: Logged-In Users Directory
-   - Tab 6: Push Broadcast
-   - Tab 7: Sheets, Links, Trilingual Info Box & Admin Lock Settings
+   LUMINA EDU LK — ADMIN PANEL CONTROLLER (Zero-Trust Biometric Edition)
+   - Strict Admin Allowlist: rajithathejan21@gmail.com, exreixyfreefire@gmail.com
+   - Native WebAuthn Biometrics: Face ID / Touch ID / Windows Hello
+     (authenticatorAttachment: "platform", userVerification: "required")
+   - Multi-device credential storage: adminSecurity/biometrics/{uid}/{credKey}
+     with localStorage cache fallback
+   - 15-minute auto-locking session + account switch / sign-out lock
+   - Graceful Fallback PIN ONLY when device/browser does not support WebAuthn
    ============================================================ */
 
 window.LuminaAdmin = (() => {
+  const ADMIN_ALLOWLIST = [
+    "rajithathejan21@gmail.com",
+    "exreixyfreefire@gmail.com"
+  ];
+  const ADMIN_SESSION_TTL_MS = 15 * 60 * 1000; // 15 minutes
+  const SESSION_STORAGE_KEY = "lumina_admin_session";
+  const DEVICE_ID_STORAGE_KEY = "lumina_device_id";
+  const BIO_CACHE_PREFIX = "lumina_admin_biometrics_";
+  const LOCAL_CREDS_PREFIX = "lumina_admin_local_creds_";
+
   let isAdminUnlocked = false;
+  let adminSession = null; // { uid, email, expiresAt, method, deviceLabel }
+  let sessionTimerId = null;
   let adminCreds = { username: "januzz", password: "0308", recoveryEmail: "rajithathejan21@gmail.com" };
+
+  let webAuthnSupport = { supported: false, platformAvailable: false, checked: false, reason: "" };
+  let biometricsMap = {}; // { [credKey]: record }
+  let subscribedBioUid = null;
+  let bioRefListener = null;
+  let isBioBusy = false;
+  let lastOpenedPanel = "verify";
+
+  function escHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function getCurrentAdminProfile() {
+    return window.LuminaFirebase?.profile || null;
+  }
+
+  function getCurrentAdminUid() {
+    const profile = getCurrentAdminProfile();
+    const user = window.LuminaFirebase?.user;
+    return profile?.uid || user?.uid || "";
+  }
+
+  function getCurrentAdminEmail() {
+    const profile = getCurrentAdminProfile();
+    const user = window.LuminaFirebase?.user;
+    return String(profile?.email || user?.email || "").trim().toLowerCase();
+  }
+
+  function isAuthorizedAdmin(profileOverride) {
+    if (profileOverride !== undefined) {
+      const em = String(typeof profileOverride === "string" ? profileOverride : (profileOverride?.email || "")).trim().toLowerCase();
+      return !!em && ADMIN_ALLOWLIST.includes(em);
+    }
+    const viaFirebase = !!window.LuminaFirebase?.isSuperAdmin?.();
+    const email = getCurrentAdminEmail();
+    const viaLocal = !!email && ADMIN_ALLOWLIST.includes(email);
+    return viaFirebase && viaLocal;
+  }
+
+  function getLocalDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (!id) {
+        const bytes = new Uint8Array(12);
+        if (window.crypto?.getRandomValues) window.crypto.getRandomValues(bytes);
+        else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        id = "dev_" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+      }
+      return id;
+    } catch {
+      return "dev_ephemeral";
+    }
+  }
+
+  function getBiometricMethodLabel() {
+    const ua = navigator.userAgent || "";
+    const plat = navigator.platform || "";
+    if (/iPhone|iPad|iPod/i.test(ua) || (plat === "MacIntel" && navigator.maxTouchPoints > 1)) {
+      return "Face ID / Touch ID";
+    }
+    if (/Mac/i.test(ua) || /Mac/i.test(plat)) return "Touch ID";
+    if (/Win/i.test(ua) || /Win/i.test(plat)) return "Windows Hello";
+    if (/Android/i.test(ua)) return "Fingerprint / Face Unlock";
+    return "Biometrics";
+  }
+
+  function detectDeviceInfo(uaStr) {
+    const ua = uaStr || navigator.userAgent || "";
+    const plat = uaStr ? "" : (navigator.platform || "");
+    let os = "Device";
+    let icon = "fa-laptop";
+
+    if (/iPhone/i.test(ua)) { os = "iPhone"; icon = "fa-mobile-screen"; }
+    else if (/iPad/i.test(ua) || (plat === "MacIntel" && !uaStr && navigator.maxTouchPoints > 1)) { os = "iPad"; icon = "fa-tablet-screen-button"; }
+    else if (/Android/i.test(ua)) {
+      os = /Mobile/i.test(ua) ? "Android Phone" : "Android Tablet";
+      icon = /Mobile/i.test(ua) ? "fa-mobile-screen" : "fa-tablet-screen-button";
+    }
+    else if (/Windows/i.test(ua)) { os = "Windows PC"; icon = "fa-desktop"; }
+    else if (/Macintosh|Mac OS X/i.test(ua)) { os = "Mac"; icon = "fa-laptop"; }
+    else if (/Linux/i.test(ua)) { os = "Linux PC"; icon = "fa-laptop"; }
+
+    let browser = "";
+    if (/Edg\//i.test(ua)) browser = "Edge";
+    else if (/CriOS|Chrome\//i.test(ua) && !/Edg\//i.test(ua)) browser = "Chrome";
+    else if (/FxiOS|Firefox\//i.test(ua)) browser = "Firefox";
+    else if (/Safari\//i.test(ua) && !/Chrome|CriOS|Edg/i.test(ua)) browser = "Safari";
+
+    return {
+      label: browser ? `${os} • ${browser}` : os,
+      summary: browser ? `${os} (${browser})` : os,
+      icon
+    };
+  }
+
+  function formatTimestamp(ts) {
+    if (!ts) return "Never";
+    try {
+      return new Date(Number(ts)).toLocaleString(undefined, {
+        month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit"
+      });
+    } catch {
+      return "Unknown";
+    }
+  }
+
+  function formatRelativeTime(ts) {
+    if (!ts) return "Never";
+    const diff = Date.now() - Number(ts);
+    if (diff < 60 * 1000) return "Just now";
+    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}m ago`;
+    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}h ago`;
+    return formatTimestamp(ts);
+  }
+
+  function bufferToBase64Url(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  function base64UrlToBuffer(base64url) {
+    const normalized = String(base64url || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padLen = (4 - (normalized.length % 4)) % 4;
+    const padded = normalized + "=".repeat(padLen);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  function toFirebaseCredKey(credentialId) {
+    const cleaned = String(credentialId || "").replace(/[.#$\[\]/]/g, "_");
+    return cleaned.slice(0, 120) || ("cred_" + Date.now());
+  }
+
+  function randomChallengeBytes(len = 32) {
+    const bytes = new Uint8Array(len);
+    window.crypto.getRandomValues(bytes);
+    return bytes;
+  }
+
+  function isValidRpId(hostname) {
+    if (!hostname) return false;
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return false;
+    if (hostname.includes(":")) return false;
+    return true;
+  }
+
+  function verifyClientDataChallenge(clientDataJSON, expectedChallengeB64, expectedType) {
+    try {
+      const text = new TextDecoder("utf-8").decode(clientDataJSON);
+      const parsed = JSON.parse(text);
+      return parsed.type === expectedType && parsed.challenge === expectedChallengeB64;
+    } catch {
+      return false;
+    }
+  }
+
+  async function detectWebAuthnSupport() {
+    if (!window.isSecureContext) {
+      webAuthnSupport = {
+        supported: false,
+        platformAvailable: false,
+        checked: true,
+        reason: "Biometrics require a secure HTTPS connection. Enter your Admin Fallback PIN."
+      };
+      return webAuthnSupport;
+    }
+    const hasApi = !!(
+      window.PublicKeyCredential &&
+      navigator.credentials &&
+      typeof navigator.credentials.create === "function" &&
+      typeof navigator.credentials.get === "function"
+    );
+    if (!hasApi) {
+      webAuthnSupport = {
+        supported: false,
+        platformAvailable: false,
+        checked: true,
+        reason: "This browser does not support WebAuthn biometrics. Enter your Admin Fallback PIN."
+      };
+      return webAuthnSupport;
+    }
+    let platformAvailable = false;
+    try {
+      if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === "function") {
+        platformAvailable = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+      }
+    } catch {
+      platformAvailable = false;
+    }
+    webAuthnSupport = {
+      supported: true,
+      platformAvailable,
+      checked: true,
+      reason: platformAvailable
+        ? ""
+        : "No Face ID / Touch ID / Windows Hello authenticator is available on this device. Enter your Admin Fallback PIN."
+    };
+    return webAuthnSupport;
+  }
+
+  function readBiometricsCache(uid) {
+    if (!uid) return {};
+    try {
+      const raw = JSON.parse(localStorage.getItem(BIO_CACHE_PREFIX + uid) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeBiometricsCache(uid, map) {
+    if (!uid) return;
+    try {
+      localStorage.setItem(BIO_CACHE_PREFIX + uid, JSON.stringify(map || {}));
+    } catch {}
+  }
+
+  function readLocalCredKeys(uid) {
+    if (!uid) return [];
+    try {
+      const arr = JSON.parse(localStorage.getItem(LOCAL_CREDS_PREFIX + uid) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function addLocalCredKey(uid, credKey) {
+    if (!uid || !credKey) return;
+    const set = new Set(readLocalCredKeys(uid));
+    set.add(credKey);
+    try {
+      localStorage.setItem(LOCAL_CREDS_PREFIX + uid, JSON.stringify([...set]));
+    } catch {}
+  }
+
+  function removeLocalCredKey(uid, credKey) {
+    if (!uid || !credKey) return;
+    const next = readLocalCredKeys(uid).filter((k) => k !== credKey);
+    try {
+      localStorage.setItem(LOCAL_CREDS_PREFIX + uid, JSON.stringify(next));
+    } catch {}
+  }
+
+  function pruneLocalCredKeys(uid, validMap) {
+    if (!uid) return;
+    const keys = readLocalCredKeys(uid);
+    const next = keys.filter((k) => !!validMap[k]);
+    if (next.length !== keys.length) {
+      try {
+        localStorage.setItem(LOCAL_CREDS_PREFIX + uid, JSON.stringify(next));
+      } catch {}
+    }
+  }
+
+  function getRegisteredCredsList() {
+    return Object.entries(biometricsMap || {})
+      .filter(([, val]) => val && val.credentialId)
+      .map(([key, val]) => ({ ...val, credKey: val.credKey || key }))
+      .sort((a, b) => (b.lastUsedAt || b.createdAt || 0) - (a.lastUsedAt || a.createdAt || 0));
+  }
+
+  function isCredentialOnThisDevice(cred, uid) {
+    if (!cred) return false;
+    const localKeys = readLocalCredKeys(uid || getCurrentAdminUid());
+    if (localKeys.includes(cred.credKey)) return true;
+    return !!cred.deviceId && cred.deviceId === getLocalDeviceId();
+  }
+
+  function getLocalDeviceCreds(uid) {
+    return getRegisteredCredsList().filter((c) => isCredentialOnThisDevice(c, uid));
+  }
+
+  function unsubscribeBiometrics() {
+    if (subscribedBioUid && bioRefListener && window.LuminaFirebase?.db) {
+      try {
+        window.LuminaFirebase.db.ref(`adminSecurity/biometrics/${subscribedBioUid}`).off("value", bioRefListener);
+      } catch {}
+    }
+    subscribedBioUid = null;
+    bioRefListener = null;
+  }
+
+  function subscribeBiometricsForActiveAdmin() {
+    if (!isAuthorizedAdmin()) {
+      unsubscribeBiometrics();
+      biometricsMap = {};
+      return;
+    }
+    const uid = getCurrentAdminUid();
+    if (!uid) return;
+    biometricsMap = readBiometricsCache(uid);
+    if (subscribedBioUid === uid) return;
+    unsubscribeBiometrics();
+    if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+      subscribedBioUid = uid;
+      const ref = window.LuminaFirebase.db.ref(`adminSecurity/biometrics/${uid}`);
+      bioRefListener = (snap) => {
+        if (getCurrentAdminUid() !== uid) return;
+        const val = snap.val();
+        biometricsMap = val && typeof val === "object" ? val : {};
+        writeBiometricsCache(uid, biometricsMap);
+        pruneLocalCredKeys(uid, biometricsMap);
+        if (isSessionValid()) renderBiometricDevices();
+      };
+      ref.on("value", bioRefListener, () => {});
+    }
+  }
+
+  async function refreshBiometricsFromServer() {
+    const uid = getCurrentAdminUid();
+    if (!uid || !isAuthorizedAdmin()) return {};
+    if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+      try {
+        const snap = await Promise.race([
+          window.LuminaFirebase.db.ref(`adminSecurity/biometrics/${uid}`).once("value"),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 4500))
+        ]);
+        const val = snap.val();
+        biometricsMap = val && typeof val === "object" ? val : {};
+        writeBiometricsCache(uid, biometricsMap);
+        pruneLocalCredKeys(uid, biometricsMap);
+        return biometricsMap;
+      } catch {
+        biometricsMap = readBiometricsCache(uid);
+        return biometricsMap;
+      }
+    }
+    biometricsMap = readBiometricsCache(uid);
+    return biometricsMap;
+  }
+
+  function restoreSession() {
+    try {
+      const raw = JSON.parse(sessionStorage.getItem(SESSION_STORAGE_KEY) || "null");
+      if (!raw || !raw.uid || !raw.expiresAt) return false;
+      if (!isAuthorizedAdmin(raw.email)) {
+        clearSessionStorage();
+        return false;
+      }
+      if (raw.uid !== getCurrentAdminUid() || Date.now() >= raw.expiresAt) {
+        clearSessionStorage();
+        return false;
+      }
+      adminSession = raw;
+      isAdminUnlocked = true;
+      startSessionCountdown();
+      return true;
+    } catch {
+      clearSessionStorage();
+      return false;
+    }
+  }
+
+  function clearSessionStorage() {
+    try { sessionStorage.removeItem(SESSION_STORAGE_KEY); } catch {}
+  }
+
+  function isSessionValid() {
+    if (!isAuthorizedAdmin()) {
+      if (isAdminUnlocked || adminSession) lockSession({ silent: true, switchHome: false });
+      return false;
+    }
+    if (!isAdminUnlocked || !adminSession) return false;
+    if (adminSession.uid !== getCurrentAdminUid() || Date.now() >= adminSession.expiresAt) {
+      lockSession({ silent: false, switchHome: true, toast: "Admin session expired. Please unlock again." });
+      return false;
+    }
+    return true;
+  }
+
+  function startSession(method, deviceLabel) {
+    const uid = getCurrentAdminUid();
+    const email = getCurrentAdminEmail();
+    adminSession = {
+      uid,
+      email,
+      method: method || "webauthn",
+      deviceLabel: deviceLabel || detectDeviceInfo().label,
+      unlockedAt: Date.now(),
+      expiresAt: Date.now() + ADMIN_SESSION_TTL_MS
+    };
+    isAdminUnlocked = true;
+    try { sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(adminSession)); } catch {}
+    startSessionCountdown();
+  }
+
+  function stopSessionCountdown() {
+    if (sessionTimerId) {
+      clearInterval(sessionTimerId);
+      sessionTimerId = null;
+    }
+  }
+
+  function updateSessionCountdownUI() {
+    const pill = document.getElementById("admin-session-timer");
+    const label = document.getElementById("admin-session-countdown");
+    if (!label) return;
+    if (!adminSession || !isAdminUnlocked) {
+      label.textContent = "15:00";
+      pill?.classList.remove("is-expiring");
+      return;
+    }
+    const remainingMs = Math.max(0, adminSession.expiresAt - Date.now());
+    const totalSec = Math.ceil(remainingMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    label.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    pill?.classList.toggle("is-expiring", totalSec <= 120);
+  }
+
+  function startSessionCountdown() {
+    stopSessionCountdown();
+    updateSessionCountdownUI();
+    sessionTimerId = setInterval(() => {
+      if (!adminSession || !isAdminUnlocked) {
+        stopSessionCountdown();
+        return;
+      }
+      if (!isAuthorizedAdmin() || adminSession.uid !== getCurrentAdminUid()) {
+        lockSession({ silent: true, switchHome: true });
+        return;
+      }
+      if (Date.now() >= adminSession.expiresAt) {
+        lockSession({ silent: false, switchHome: true, toast: "Admin session expired after 15 minutes." });
+        return;
+      }
+      updateSessionCountdownUI();
+    }, 1000);
+  }
+
+  function lockSession(opts = {}) {
+    const { silent = false, switchHome = true, toast = "Admin Panel locked." } = opts;
+    isAdminUnlocked = false;
+    adminSession = null;
+    isBioBusy = false;
+    clearSessionStorage();
+    stopSessionCountdown();
+    updateSessionCountdownUI();
+    document.getElementById("admin-lock-modal")?.classList.add("hidden");
+    const adminViewActive = document.getElementById("view-admin")?.classList.contains("active");
+    if (switchHome && adminViewActive) {
+      window.LuminaApp?.switchView?.("home");
+    }
+    if (!silent) window.LuminaToast?.(toast);
+  }
+
+  function lockAndExit() {
+    lockSession({ silent: false, switchHome: true, toast: "Admin Panel locked." });
+  }
+
+  function handleAccountChanged(profile) {
+    lockSession({ silent: true, switchHome: true });
+    biometricsMap = {};
+    if (isAuthorizedAdmin(profile)) {
+      subscribeBiometricsForActiveAdmin();
+    } else {
+      unsubscribeBiometrics();
+    }
+  }
 
   function init() {
     loadAdminCredentials();
+    detectWebAuthnSupport().catch(() => {});
     bindLockModal();
+    bindBiometricDeviceManager();
     bindTabs();
     populateDropdowns();
     populateManageDropdowns();
@@ -25,96 +512,636 @@ window.LuminaAdmin = (() => {
     renderLessonEditor();
     bindActions();
     initAiSiteEditor();
+    if (isAuthorizedAdmin()) {
+      subscribeBiometricsForActiveAdmin();
+      restoreSession();
+    } else {
+      lockSession({ silent: true, switchHome: true });
+      unsubscribeBiometrics();
+    }
   }
 
   function loadAdminCredentials() {
-    const local = JSON.parse(localStorage.getItem("lumina_admin_auth") || "null");
-    if (local && local.username && local.password) adminCreds = { ...adminCreds, ...local };
+    try {
+      const local = JSON.parse(localStorage.getItem("lumina_admin_auth") || "null");
+      if (local && local.username && local.password) adminCreds = { ...adminCreds, ...local };
+    } catch {}
 
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       window.LuminaFirebase.db.ref("config/adminAuth").on("value", (snap) => {
         const val = snap.val();
         if (val && val.username && val.password) {
           adminCreds = { ...adminCreds, ...val };
-          localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds));
+          try { localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds)); } catch {}
         }
       });
     }
   }
 
-  function requestOpenAdmin() {
-    if (isAdminUnlocked) {
-      window.LuminaApp.switchView("admin");
+  function setBioVisualState(state, iconClass, title, subtitle) {
+    const ring = document.getElementById("bio-ring-wrap");
+    const icon = document.getElementById("bio-status-icon");
+    const titleEl = document.getElementById("bio-lock-title");
+    const subEl = document.getElementById("bio-lock-subtitle");
+    if (ring) ring.dataset.state = state || "idle";
+    if (icon && iconClass) icon.className = iconClass;
+    if (titleEl && title) titleEl.textContent = title;
+    if (subEl && subtitle) subEl.textContent = subtitle;
+  }
+
+  function showLockFeedback(message, type = "error") {
+    const errBox = document.getElementById("admin-lock-error");
+    const infoBox = document.getElementById("admin-lock-info");
+    if (type === "error") {
+      if (infoBox) infoBox.classList.add("hidden");
+      if (errBox) {
+        if (message) {
+          errBox.textContent = message;
+          errBox.classList.remove("hidden");
+        } else {
+          errBox.classList.add("hidden");
+        }
+      }
+    } else {
+      if (errBox) errBox.classList.add("hidden");
+      if (infoBox) {
+        if (message) {
+          infoBox.textContent = message;
+          infoBox.classList.remove("hidden");
+        } else {
+          infoBox.classList.add("hidden");
+        }
+      }
+    }
+  }
+
+  function populateLockAccountChip() {
+    const profile = getCurrentAdminProfile();
+    const avatar = document.getElementById("bio-account-avatar");
+    const nameEl = document.getElementById("bio-account-name");
+    const emailEl = document.getElementById("bio-account-email");
+    if (avatar) avatar.src = profile?.dp || "./assets/lumina-logo.png";
+    if (nameEl) nameEl.textContent = profile?.name || "Lumina Administrator";
+    if (emailEl) emailEl.textContent = getCurrentAdminEmail() || "Authorized Admin";
+  }
+
+  function showBioPanel(panelName) {
+    lastOpenedPanel = panelName;
+    document.getElementById("bio-panel-verify")?.classList.toggle("hidden", panelName !== "verify");
+    document.getElementById("bio-panel-register")?.classList.toggle("hidden", panelName !== "register");
+    document.getElementById("bio-panel-pin")?.classList.toggle("hidden", panelName !== "pin");
+  }
+
+  function updateLockOverlayCopy() {
+    const methodLabel = getBiometricMethodLabel();
+    const uid = getCurrentAdminUid();
+    const allCreds = getRegisteredCredsList();
+    const localCreds = getLocalDeviceCreds(uid);
+    const devInfo = detectDeviceInfo();
+
+    const verifyBtnLabel = document.getElementById("bio-verify-btn-label");
+    if (verifyBtnLabel) verifyBtnLabel.textContent = `Unlock with ${methodLabel}`;
+
+    const regBtnLabel = document.getElementById("bio-register-btn-label");
+    if (regBtnLabel) regBtnLabel.textContent = `Register ${methodLabel} on This Device`;
+
+    const devInput = document.getElementById("bio-device-label-input");
+    if (devInput && !devInput.value.trim()) devInput.value = devInfo.label;
+
+    const countNote = document.getElementById("bio-registered-count-note");
+    if (countNote) {
+      countNote.textContent = allCreds.length
+        ? `${allCreds.length} biometric device${allCreds.length === 1 ? "" : "s"} registered to this account`
+        : "";
+    }
+
+    const otherNote = document.getElementById("bio-other-devices-note");
+    if (otherNote) {
+      const otherCount = allCreds.filter((c) => !isCredentialOnThisDevice(c, uid)).length;
+      otherNote.textContent = otherCount > 0
+        ? `${otherCount} other device${otherCount === 1 ? "" : "s"} already registered to this account.`
+        : `Your ${methodLabel} key stays securely on this device.`;
+    }
+
+    const backToVerifyBtn = document.getElementById("bio-back-to-verify-btn");
+    if (backToVerifyBtn) {
+      backToVerifyBtn.classList.toggle("hidden", allCreds.length === 0);
+    }
+
+    const switchRegBtn = document.getElementById("bio-switch-register-btn");
+    if (switchRegBtn) {
+      switchRegBtn.classList.remove("hidden");
+    }
+  }
+
+  function openAdminView() {
+    if (!isSessionValid()) {
+      requestOpenAdmin();
+      return;
+    }
+    const cfgUser = document.getElementById("cfg-admin-user");
+    if (cfgUser) cfgUser.value = adminCreds.username || "januzz";
+    document.getElementById("admin-lock-modal")?.classList.add("hidden");
+    window.LuminaApp.switchView("admin");
+    updateSessionCountdownUI();
     try {
       const cfg = window.LuminaApp.getIntegrations();
       const bUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
       fetch(`${bUrl}/health`, { mode: "cors" }).catch(() => {});
     } catch {}
-      renderLoggedInUsers();
-      refreshDiscussionPapersDropdown();
+    renderLoggedInUsers();
+    refreshDiscussionPapersDropdown();
     populateManageDropdowns();
-      return;
-    }
-    document.getElementById("admin-lock-error")?.classList.add("hidden");
-    document.getElementById("admin-lock-user").value = "";
-    document.getElementById("admin-lock-pass").value = "";
-    document.getElementById("admin-lock-modal").classList.remove("hidden");
-    document.getElementById("admin-lock-user")?.focus();
+    renderBiometricDevices();
   }
 
-  function lockAndExit() {
-    isAdminUnlocked = false;
-    window.LuminaApp.switchView("home");
-    window.LuminaToast?.("Admin Panel locked.");
+  function requestOpenAdmin() {
+    if (!isAuthorizedAdmin()) {
+      lockSession({ silent: true, switchHome: true });
+      window.LuminaToast?.("Access denied. Administrators only.");
+      return;
+    }
+    if (isSessionValid()) {
+      openAdminView();
+      return;
+    }
+
+    subscribeBiometricsForActiveAdmin();
+    populateLockAccountChip();
+    showLockFeedback("", "error");
+    const methodLabel = getBiometricMethodLabel();
+    const uid = getCurrentAdminUid();
+    const modal = document.getElementById("admin-lock-modal");
+    modal?.classList.remove("hidden");
+
+    const openFlow = (support) => {
+      if (!isAuthorizedAdmin()) {
+        modal?.classList.add("hidden");
+        return;
+      }
+      updateLockOverlayCopy();
+
+      if (!support.supported || !support.platformAvailable) {
+        setBioVisualState("idle", "fa-solid fa-key", "Admin Fallback PIN", "WebAuthn biometrics are not available on this device/browser.");
+        const reasonEl = document.getElementById("bio-unsupported-reason");
+        if (reasonEl && support.reason) reasonEl.textContent = support.reason;
+        const pinInput = document.getElementById("admin-lock-pin");
+        if (pinInput) pinInput.value = "";
+        showBioPanel("pin");
+        pinInput?.focus();
+        return;
+      }
+
+      const localCreds = getLocalDeviceCreds(uid);
+      if (localCreds.length > 0) {
+        showBioPanel("verify");
+        setBioVisualState("scanning", "fa-solid fa-fingerprint", "Biometric Verification", `Confirm with ${methodLabel} to unlock Admin Control.`);
+        // Trigger immediately inside user gesture chain for iOS Safari / Chrome compatibility
+        triggerBiometricVerify({ useAllAccountCreds: false });
+      } else {
+        showBioPanel("register");
+        setBioVisualState("idle", "fa-solid fa-shield-halved", `Set Up ${methodLabel}`, `Register ${methodLabel} on this device for instant 1-tap Admin unlock.`);
+      }
+    };
+
+    if (webAuthnSupport.checked) {
+      openFlow(webAuthnSupport);
+    } else {
+      setBioVisualState("scanning", "fa-solid fa-circle-notch fa-spin", "Checking Security", "Detecting device biometric hardware...");
+      detectWebAuthnSupport().then(openFlow);
+    }
+  }
+
+  async function registerBiometricCredential(customLabel) {
+    if (!isAuthorizedAdmin()) {
+      window.LuminaToast?.("Access denied. Administrators only.");
+      return null;
+    }
+    if (isBioBusy) return null;
+    const support = webAuthnSupport.checked ? webAuthnSupport : await detectWebAuthnSupport();
+    if (!support.supported || !support.platformAvailable) {
+      window.LuminaToast?.("This device/browser does not support platform biometrics.");
+      return null;
+    }
+
+    const uid = getCurrentAdminUid();
+    const email = getCurrentAdminEmail();
+    const profile = getCurrentAdminProfile();
+    const methodLabel = getBiometricMethodLabel();
+    const devInfo = detectDeviceInfo();
+    const deviceLabel = String(customLabel || devInfo.label).trim().slice(0, 48) || devInfo.label;
+
+    const challengeBytes = randomChallengeBytes(32);
+    const challengeB64 = bufferToBase64Url(challengeBytes);
+    const userIdBytes = new TextEncoder().encode(`lumina_admin:${uid}`);
+    const existingLocalCreds = getLocalDeviceCreds(uid);
+    const excludeCredentials = existingLocalCreds
+      .map((c) => {
+        try {
+          return { type: "public-key", id: base64UrlToBuffer(c.credentialId), transports: ["internal"] };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+
+    const publicKey = {
+      challenge: challengeBytes,
+      rp: {
+        name: "Lumina Edu LK Admin",
+        ...(isValidRpId(window.location.hostname) ? { id: window.location.hostname } : {})
+      },
+      user: {
+        id: userIdBytes,
+        name: email,
+        displayName: profile?.name || email
+      },
+      pubKeyCredParams: [
+        { alg: -7, type: "public-key" },
+        { alg: -257, type: "public-key" }
+      ],
+      authenticatorSelection: {
+        authenticatorAttachment: "platform",
+        userVerification: "required",
+        residentKey: "preferred",
+        requireResidentKey: false
+      },
+      timeout: 60000,
+      attestation: "none",
+      ...(excludeCredentials.length ? { excludeCredentials } : {})
+    };
+
+    isBioBusy = true;
+    try {
+      const credential = await navigator.credentials.create({ publicKey });
+      if (!credential || !credential.rawId) {
+        throw new Error("Biometric registration did not return a credential.");
+      }
+
+      if (credential.response?.clientDataJSON) {
+        const valid = verifyClientDataChallenge(credential.response.clientDataJSON, challengeB64, "webauthn.create");
+        if (!valid) throw new Error("Security verification failed during registration.");
+      }
+
+      const credentialId = bufferToBase64Url(credential.rawId);
+      const credKey = toFirebaseCredKey(credentialId);
+      const now = Date.now();
+      const record = {
+        credentialId,
+        deviceLabel,
+        userAgent: (navigator.userAgent || "").slice(0, 260),
+        createdAt: now,
+        lastUsedAt: now,
+        deviceId: getLocalDeviceId(),
+        credKey,
+        email
+      };
+
+      biometricsMap[credKey] = record;
+      writeBiometricsCache(uid, biometricsMap);
+      addLocalCredKey(uid, credKey);
+
+      if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`adminSecurity/biometrics/${uid}/${credKey}`).set(record).catch(() => {});
+      }
+
+      window.LuminaToast?.(`${methodLabel} registered for "${deviceLabel}"!`);
+      return record;
+    } finally {
+      isBioBusy = false;
+    }
+  }
+
+  async function triggerBiometricVerify({ useAllAccountCreds = false } = {}) {
+    if (!isAuthorizedAdmin() || isBioBusy) return;
+    const uid = getCurrentAdminUid();
+    const methodLabel = getBiometricMethodLabel();
+    const localCreds = getLocalDeviceCreds(uid);
+    const allCreds = getRegisteredCredsList();
+    const candidates = useAllAccountCreds ? allCreds : (localCreds.length ? localCreds : allCreds);
+
+    if (!candidates.length) {
+      updateLockOverlayCopy();
+      showBioPanel("register");
+      setBioVisualState("idle", "fa-solid fa-shield-halved", `Set Up ${methodLabel}`, `No biometric device registered yet. Register ${methodLabel} now.`);
+      return;
+    }
+
+    const allowCredentials = candidates
+      .map((c) => {
+        try {
+          return {
+            type: "public-key",
+            id: base64UrlToBuffer(c.credentialId),
+            transports: ["internal"]
+          };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+
+    if (!allowCredentials.length) {
+      showLockFeedback("Stored biometric keys are invalid. Please register this device again.", "error");
+      showBioPanel("register");
+      return;
+    }
+
+    const challengeBytes = randomChallengeBytes(32);
+    const challengeB64 = bufferToBase64Url(challengeBytes);
+
+    const publicKey = {
+      challenge: challengeBytes,
+      ...(isValidRpId(window.location.hostname) ? { rpId: window.location.hostname } : {}),
+      allowCredentials,
+      userVerification: "required",
+      timeout: 60000
+    };
+
+    isBioBusy = true;
+    showLockFeedback("", "error");
+    setBioVisualState("scanning", "fa-solid fa-fingerprint", "Biometric Verification", `Waiting for ${methodLabel}...`);
+    const verifyBtn = document.getElementById("bio-verify-btn");
+    if (verifyBtn) verifyBtn.disabled = true;
+
+    try {
+      const assertion = await navigator.credentials.get({ publicKey });
+      if (!assertion || !assertion.rawId) {
+        throw new Error("Verification cancelled.");
+      }
+
+      if (assertion.response?.clientDataJSON) {
+        const valid = verifyClientDataChallenge(assertion.response.clientDataJSON, challengeB64, "webauthn.get");
+        if (!valid) throw new Error("Challenge verification failed. Please retry.");
+      }
+
+      const matchedId = bufferToBase64Url(assertion.rawId);
+      const matchedCred = allCreds.find((c) => c.credentialId === matchedId);
+      if (!matchedCred) {
+        throw new Error("This biometric key has been revoked. Please register this device again.");
+      }
+
+      const now = Date.now();
+      matchedCred.lastUsedAt = now;
+      biometricsMap[matchedCred.credKey] = { ...matchedCred, lastUsedAt: now };
+      writeBiometricsCache(uid, biometricsMap);
+      addLocalCredKey(uid, matchedCred.credKey);
+
+      if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        window.LuminaFirebase.db
+          .ref(`adminSecurity/biometrics/${uid}/${matchedCred.credKey}/lastUsedAt`)
+          .set(now)
+          .catch(() => {});
+      }
+
+      setBioVisualState("success", "fa-solid fa-check", "Verified", "Unlocking Lumina Admin Control...");
+      startSession("webauthn", matchedCred.deviceLabel);
+      setTimeout(() => {
+        openAdminView();
+        window.LuminaToast?.(`Unlocked with ${methodLabel} (15 min session)`);
+      }, 280);
+    } catch (err) {
+      const name = err?.name || "";
+      let msg = err?.message || "Biometric verification failed.";
+      if (name === "NotAllowedError") {
+        msg = `${methodLabel} prompt was cancelled or timed out. Tap below to try again.`;
+      } else if (name === "InvalidStateError" || name === "SecurityError") {
+        msg = `Could not verify ${methodLabel} on this domain. Try registering this device.`;
+      }
+      setBioVisualState("error", "fa-solid fa-fingerprint", "Verification Required", `Tap to retry with ${methodLabel}.`);
+      showLockFeedback(msg, "error");
+    } finally {
+      isBioBusy = false;
+      if (verifyBtn) verifyBtn.disabled = false;
+    }
   }
 
   function bindLockModal() {
     document.getElementById("close-admin-lock")?.addEventListener("click", () => {
-      document.getElementById("admin-lock-modal").classList.add("hidden");
+      document.getElementById("admin-lock-modal")?.classList.add("hidden");
     });
 
+    document.getElementById("admin-lock-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "admin-lock-modal") {
+        document.getElementById("admin-lock-modal")?.classList.add("hidden");
+      }
+    });
+
+    document.getElementById("bio-verify-btn")?.addEventListener("click", () => {
+      triggerBiometricVerify({ useAllAccountCreds: false });
+    });
+
+    document.getElementById("bio-switch-register-btn")?.addEventListener("click", () => {
+      showLockFeedback("", "error");
+      updateLockOverlayCopy();
+      const methodLabel = getBiometricMethodLabel();
+      setBioVisualState("idle", "fa-solid fa-shield-halved", `Register ${methodLabel}`, "Add this device to your authorized biometric keys.");
+      showBioPanel("register");
+    });
+
+    document.getElementById("bio-back-to-verify-btn")?.addEventListener("click", () => {
+      showLockFeedback("", "error");
+      updateLockOverlayCopy();
+      const methodLabel = getBiometricMethodLabel();
+      setBioVisualState("idle", "fa-solid fa-fingerprint", "Biometric Verification", `Unlock with ${methodLabel}.`);
+      showBioPanel("verify");
+      triggerBiometricVerify({ useAllAccountCreds: true });
+    });
+
+    document.getElementById("bio-register-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("bio-register-btn");
+      const labelInput = document.getElementById("bio-device-label-input");
+      const methodLabel = getBiometricMethodLabel();
+      if (btn) btn.disabled = true;
+      showLockFeedback("", "error");
+      setBioVisualState("scanning", "fa-solid fa-shield-halved", `Setting Up ${methodLabel}`, `Confirm ${methodLabel} prompt on your device...`);
+      try {
+        const record = await registerBiometricCredential(labelInput?.value || "");
+        if (record) {
+          setBioVisualState("success", "fa-solid fa-check", "Device Registered!", "Unlocking Lumina Admin Control...");
+          startSession("webauthn", record.deviceLabel);
+          setTimeout(() => openAdminView(), 320);
+        }
+      } catch (err) {
+        const name = err?.name || "";
+        let msg = err?.message || `Could not register ${methodLabel}.`;
+        if (name === "InvalidStateError") {
+          msg = `This device already has ${methodLabel} registered. Tap "Back to Biometric Unlock" to verify.`;
+          document.getElementById("bio-back-to-verify-btn")?.classList.remove("hidden");
+        } else if (name === "NotAllowedError") {
+          msg = `${methodLabel} setup was cancelled. Tap to try again.`;
+        }
+        setBioVisualState("error", "fa-solid fa-triangle-exclamation", "Setup Cancelled", "Please try again to secure this device.");
+        showLockFeedback(msg, "error");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // Fallback PIN form — ONLY displayed when browser/device does not support WebAuthn
     document.getElementById("admin-lock-form")?.addEventListener("submit", (e) => {
       e.preventDefault();
-      const u = document.getElementById("admin-lock-user").value.trim();
-      const p = document.getElementById("admin-lock-pass").value;
-      const errBox = document.getElementById("admin-lock-error");
-
-      if (u === adminCreds.username && p === adminCreds.password) {
-        isAdminUnlocked = true;
-        errBox.classList.add("hidden");
-        document.getElementById("admin-lock-modal").classList.add("hidden");
-        document.getElementById("cfg-admin-user").value = adminCreds.username;
-        window.LuminaApp.switchView("admin");
-        renderLoggedInUsers();
-        refreshDiscussionPapersDropdown();
-        populateManageDropdowns();
-        window.LuminaToast?.("Admin Panel unlocked!");
+      if (!isAuthorizedAdmin()) {
+        window.LuminaToast?.("Access denied. Administrators only.");
+        return;
+      }
+      if (webAuthnSupport.supported && webAuthnSupport.platformAvailable) {
+        showLockFeedback("Please unlock using your device biometrics.", "error");
+        return;
+      }
+      const pin = document.getElementById("admin-lock-pin")?.value || "";
+      if (pin && pin === String(adminCreds.password || "")) {
+        setBioVisualState("success", "fa-solid fa-check", "PIN Verified", "Unlocking Lumina Admin Control...");
+        startSession("fallback_pin", detectDeviceInfo().label);
+        setTimeout(() => {
+          openAdminView();
+          window.LuminaToast?.("Admin Panel unlocked via Fallback PIN (15 min session)");
+        }, 220);
       } else {
-        errBox.textContent = "Invalid Admin username or password.";
-        errBox.classList.remove("hidden");
+        setBioVisualState("error", "fa-solid fa-key", "Invalid PIN", "Please double-check your Admin Fallback PIN.");
+        showLockFeedback("Invalid Admin Fallback PIN.", "error");
       }
     });
 
     document.getElementById("admin-forgot-btn")?.addEventListener("click", async () => {
       const cfg = window.LuminaApp.getIntegrations();
       const backend = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
+      const targetEmail = getCurrentAdminEmail() || "rajithathejan21@gmail.com";
       try {
         const res = await fetch(`${backend}/api/v1/admin/reset-email`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: "rajithathejan21@gmail.com", username: adminCreds.username })
+          body: JSON.stringify({ email: targetEmail, username: adminCreds.username })
         });
         const data = await res.json();
-        window.LuminaToast?.(data.message || "Reset email sent to rajithathejan21@gmail.com!");
+        showLockFeedback(data.message || `Reset email sent to ${targetEmail}!`, "info");
       } catch {
-        window.LuminaToast?.("Reset request logged for rajithathejan21@gmail.com.");
+        showLockFeedback(`Reset request logged for ${targetEmail}.`, "info");
       }
+    });
+  }
+
+  function bindBiometricDeviceManager() {
+    document.getElementById("admin-open-devices-btn")?.addEventListener("click", () => {
+      const tabBtn = document.querySelector('[data-admin-tab="integrations"]');
+      tabBtn?.click();
+      setTimeout(() => {
+        document.getElementById("admin-biometric-devices-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
+    });
+
+    document.getElementById("bio-refresh-devices-btn")?.addEventListener("click", async () => {
+      const statusEl = document.getElementById("bio-mgr-status");
+      if (statusEl) statusEl.textContent = "Refreshing registered devices...";
+      await refreshBiometricsFromServer();
+      renderBiometricDevices();
+      if (statusEl) statusEl.textContent = "Synced with Firebase Realtime Database.";
+    });
+
+    document.getElementById("bio-mgr-register-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("bio-mgr-register-btn");
+      const labelInput = document.getElementById("bio-mgr-new-label");
+      const statusEl = document.getElementById("bio-mgr-status");
+      if (btn) btn.disabled = true;
+      try {
+        const rec = await registerBiometricCredential(labelInput?.value || "");
+        if (rec) {
+          if (labelInput) labelInput.value = "";
+          if (statusEl) statusEl.textContent = `Registered "${rec.deviceLabel}" successfully!`;
+          renderBiometricDevices();
+        }
+      } catch (err) {
+        const msg = err?.name === "InvalidStateError"
+          ? "This device is already registered."
+          : (err?.name === "NotAllowedError" ? "Registration cancelled." : (err?.message || "Failed to register device."));
+        if (statusEl) statusEl.textContent = msg;
+        window.LuminaToast?.(msg);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  function renderBiometricDevices() {
+    const listEl = document.getElementById("bio-devices-list");
+    const emailEl = document.getElementById("bio-mgr-admin-email");
+    const labelInput = document.getElementById("bio-mgr-new-label");
+    if (!listEl) return;
+
+    const uid = getCurrentAdminUid();
+    const email = getCurrentAdminEmail();
+    if (emailEl) emailEl.textContent = email || "your admin account";
+    if (labelInput && !labelInput.placeholder.includes("•")) {
+      labelInput.placeholder = `e.g. ${detectDeviceInfo().label}`;
+    }
+
+    const creds = getRegisteredCredsList();
+    if (!creds.length) {
+      listEl.innerHTML = `
+        <div class="bio-empty-state">
+          <i class="fa-solid fa-fingerprint"></i>
+          <div>No biometric devices registered yet. Tap <strong>Register This Device</strong> to enable ${escHtml(getBiometricMethodLabel())}.</div>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = creds.map((cred) => {
+      const dev = detectDeviceInfo(cred.userAgent || "");
+      const isThis = isCredentialOnThisDevice(cred, uid);
+      return `
+        <div class="bio-device-row${isThis ? " is-current" : ""}">
+          <div class="bio-device-icon"><i class="fa-solid ${dev.icon}"></i></div>
+          <div class="bio-device-info">
+            <div class="bio-device-title-row">
+              <strong>${escHtml(cred.deviceLabel || dev.label)}</strong>
+              ${isThis ? `<span class="bio-this-device-pill">This Device</span>` : ""}
+            </div>
+            <div class="bio-device-sub">${escHtml(dev.summary)}</div>
+            <div class="bio-device-times">
+              <span><i class="fa-regular fa-calendar-plus"></i> Added ${escHtml(formatTimestamp(cred.createdAt))}</span>
+              <span><i class="fa-regular fa-clock"></i> Last used ${escHtml(formatRelativeTime(cred.lastUsedAt))}</span>
+            </div>
+          </div>
+          <button type="button" class="btn-danger sm bio-revoke-btn" data-revoke-cred="${escHtml(cred.credKey)}">
+            <i class="fa-solid fa-trash-can"></i> Revoke
+          </button>
+        </div>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-revoke-cred]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const credKey = btn.dataset.revokeCred;
+        const target = biometricsMap[credKey];
+        if (!target) return;
+        const isThis = isCredentialOnThisDevice(target, uid);
+        const promptMsg = isThis
+          ? `Revoke "${target.deviceLabel}" (THIS device)? You will need to re-register it next time you unlock.`
+          : `Revoke "${target.deviceLabel}"? That device will no longer be able to unlock the Admin Panel.`;
+        if (!confirm(promptMsg)) return;
+        btn.disabled = true;
+        try {
+          delete biometricsMap[credKey];
+          writeBiometricsCache(uid, biometricsMap);
+          removeLocalCredKey(uid, credKey);
+          if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+            await window.LuminaFirebase.db.ref(`adminSecurity/biometrics/${uid}/${credKey}`).remove();
+          }
+          window.LuminaToast?.(`Revoked "${target.deviceLabel}".`);
+          renderBiometricDevices();
+        } catch (err) {
+          window.LuminaToast?.(`Could not revoke device: ${err.message}`);
+          btn.disabled = false;
+        }
+      });
     });
   }
 
   function bindTabs() {
     document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
+        if (!isSessionValid()) return;
         document.querySelectorAll("[data-admin-tab]").forEach((b) => b.classList.remove("active"));
         document.querySelectorAll(".admin-panel-tab").forEach((p) => p.classList.remove("active"));
         btn.classList.add("active");
@@ -125,6 +1152,7 @@ window.LuminaAdmin = (() => {
         if (tabId === "manage") populateManageDropdowns();
         if (tabId === "themes") renderThemePicker();
         if (tabId === "ai-editor") loadAiFileHistory();
+        if (tabId === "integrations") renderBiometricDevices();
       });
     });
   }
@@ -566,19 +1594,27 @@ window.LuminaAdmin = (() => {
   }
 
   async function saveAdminCredentials() {
-    const newUser = document.getElementById("cfg-admin-user").value.trim();
-    const newPass = document.getElementById("cfg-admin-pass").value.trim();
-    if (!newUser || !newPass) {
-      window.LuminaToast?.("Enter both new username and new password.");
+    if (!isSessionValid()) {
+      window.LuminaToast?.("Please unlock the Admin Panel first.");
       return;
     }
-    adminCreds = { username: newUser, password: newPass, recoveryEmail: "rajithathejan21@gmail.com" };
-    localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds));
+    const newUser = document.getElementById("cfg-admin-user").value.trim() || adminCreds.username || "januzz";
+    const newPass = document.getElementById("cfg-admin-pass").value.trim();
+    if (!newPass) {
+      window.LuminaToast?.("Enter a new Fallback PIN.");
+      return;
+    }
+    adminCreds = {
+      username: newUser,
+      password: newPass,
+      recoveryEmail: getCurrentAdminEmail() || "rajithathejan21@gmail.com"
+    };
+    try { localStorage.setItem("lumina_admin_auth", JSON.stringify(adminCreds)); } catch {}
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       await window.LuminaFirebase.db.ref("config/adminAuth").set(adminCreds).catch(() => {});
     }
     document.getElementById("cfg-admin-pass").value = "";
-    window.LuminaToast?.("Admin Panel username & password updated!");
+    window.LuminaToast?.("Fallback PIN updated!");
   }
 
   async function runSmartPaperIngest() {
@@ -1237,6 +2273,7 @@ window.LuminaAdmin = (() => {
   }
 
   async function renderLoggedInUsers() {
+    if (!isSessionValid()) return;
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
       if (!_usersAnalyticsBound) {
         _usersAnalyticsBound = true;
@@ -1698,5 +2735,15 @@ window.LuminaAdmin = (() => {
     }
   }
 
-  return { init, requestOpenAdmin, lockAndExit, renderLoggedInUsers, isUnlocked: () => isAdminUnlocked };
+  return {
+    init,
+    requestOpenAdmin,
+    lockAndExit,
+    lockSession,
+    handleAccountChanged,
+    renderLoggedInUsers,
+    renderBiometricDevices,
+    isAuthorizedAdmin,
+    isUnlocked: () => isSessionValid()
+  };
 })();

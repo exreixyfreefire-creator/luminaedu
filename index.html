@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=7.3" />
+  <link rel="stylesheet" href="./css/style.css?v=7.4" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -132,30 +132,91 @@
     </div>
   </div>
 
-  <!-- Admin Panel Lock Modal -->
-  <div id="admin-lock-modal" class="modal-backdrop hidden">
-    <div class="glass-card auth-card">
-      <button class="icon-btn modal-close-abs" id="close-admin-lock"><i class="fa-solid fa-xmark"></i></button>
-      <div class="brand-hero compact">
-        <div class="card-icon-circle" style="margin:0 auto 10px;"><i class="fa-solid fa-lock"></i></div>
-        <h2>Admin Authentication</h2>
-        <p class="subtitle">Restricted to Lumina Edu LK Administrators.</p>
+  <!-- Admin Panel Liquid Glass Biometric Lock Overlay (WebAuthn) -->
+  <div id="admin-lock-modal" class="modal-backdrop hidden bio-lock-backdrop">
+    <div class="glass-card bio-lock-card">
+      <button type="button" class="icon-btn modal-close-abs" id="close-admin-lock" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+
+      <div class="bio-lock-brand">
+        <div class="bio-ring-wrap" id="bio-ring-wrap" data-state="idle">
+          <div class="bio-ring-pulse"></div>
+          <div class="bio-ring-outer"></div>
+          <div class="bio-icon-core" id="bio-icon-core">
+            <i class="fa-solid fa-fingerprint" id="bio-status-icon"></i>
+          </div>
+        </div>
+        <div class="bio-security-pill" id="bio-security-pill">
+          <i class="fa-solid fa-shield-halved"></i>
+          <span>Zero-Trust Admin Vault</span>
+        </div>
+        <h2 id="bio-lock-title">Biometric Verification</h2>
+        <p class="subtitle" id="bio-lock-subtitle">Verify your identity to unlock Lumina Admin Control.</p>
       </div>
-      <form id="admin-lock-form">
-        <div class="input-group">
-          <label>Admin Username</label>
-          <input type="text" id="admin-lock-user" required autocomplete="username" placeholder="Username" />
+
+      <div class="bio-account-chip" id="bio-account-chip">
+        <img id="bio-account-avatar" src="./assets/lumina-logo.png" alt="Admin" />
+        <div class="bio-account-meta">
+          <strong id="bio-account-name">Administrator</strong>
+          <span id="bio-account-email">Authorized Admin</span>
         </div>
-        <div class="input-group">
-          <label>Admin Password</label>
-          <input type="password" id="admin-lock-pass" required autocomplete="current-password" placeholder="Password" />
+        <span class="bio-verified-dot" title="Allowlisted Admin"><i class="fa-solid fa-circle-check"></i></span>
+      </div>
+
+      <div id="admin-lock-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
+      <div id="admin-lock-info" class="bio-info-banner hidden" style="margin-bottom:12px;"></div>
+
+      <!-- Panel A: Already Registered — Prompt / Retry Biometrics -->
+      <div id="bio-panel-verify" class="bio-panel hidden">
+        <button type="button" id="bio-verify-btn" class="btn-primary full-width bio-primary-cta">
+          <i class="fa-solid fa-fingerprint"></i>
+          <span id="bio-verify-btn-label">Unlock with Face ID / Touch ID</span>
+        </button>
+        <button type="button" id="bio-switch-register-btn" class="btn-ghost full-width bio-secondary-link">
+          <i class="fa-solid fa-mobile-screen-button"></i> Register this device instead
+        </button>
+        <div class="bio-meta-note" id="bio-registered-count-note"></div>
+      </div>
+
+      <!-- Panel B: Device Not Registered Yet — 1-Tap Setup -->
+      <div id="bio-panel-register" class="bio-panel hidden">
+        <div class="input-group" style="margin-bottom:10px;">
+          <label for="bio-device-label-input">Device Name</label>
+          <input type="text" id="bio-device-label-input" maxlength="48" placeholder="e.g. iPhone • Face ID or Windows Laptop" />
         </div>
-        <div id="admin-lock-error" class="error-banner hidden"></div>
-        <button type="submit" class="btn-primary full-width"><i class="fa-solid fa-unlock"></i> Unlock Admin Panel</button>
-      </form>
-      <button type="button" id="admin-forgot-btn" class="btn-ghost full-width" style="margin-top:8px;">
-        Forgot Password? Send Reset Email
-      </button>
+        <button type="button" id="bio-register-btn" class="btn-primary full-width bio-primary-cta">
+          <i class="fa-solid fa-shield-halved"></i>
+          <span id="bio-register-btn-label">Register Face ID / Touch ID on This Device</span>
+        </button>
+        <button type="button" id="bio-back-to-verify-btn" class="btn-ghost full-width bio-secondary-link hidden">
+          <i class="fa-solid fa-arrow-left"></i> Back to Biometric Unlock
+        </button>
+        <div class="bio-meta-note" id="bio-other-devices-note"></div>
+      </div>
+
+      <!-- Panel C: Graceful Fallback PIN (ONLY shown if device/browser does not support WebAuthn) -->
+      <div id="bio-panel-pin" class="bio-panel hidden">
+        <div class="bio-unsupported-note">
+          <i class="fa-solid fa-circle-info"></i>
+          <span id="bio-unsupported-reason">Biometrics are unavailable on this browser. Enter your Admin Fallback PIN to continue.</span>
+        </div>
+        <form id="admin-lock-form" autocomplete="off">
+          <div class="input-group" style="margin-bottom:10px;">
+            <label for="admin-lock-pin">Admin Fallback PIN</label>
+            <input type="password" id="admin-lock-pin" inputmode="numeric" required autocomplete="off" placeholder="Enter Admin PIN" />
+          </div>
+          <button type="submit" class="btn-primary full-width bio-primary-cta">
+            <i class="fa-solid fa-unlock"></i> Unlock with Fallback PIN
+          </button>
+        </form>
+        <button type="button" id="admin-forgot-btn" class="btn-ghost full-width bio-secondary-link">
+          Forgot PIN? Send Reset Email
+        </button>
+      </div>
+
+      <div class="bio-lock-footer">
+        <i class="fa-solid fa-clock"></i>
+        <span>Session stays unlocked for 15 minutes</span>
+      </div>
     </div>
   </div>
 
@@ -229,7 +290,7 @@
           <i class="fa-solid fa-bell"></i>
           <span class="badge-dot hidden" id="notif-badge"></span>
         </button>
-        <button class="icon-btn" id="admin-quick-btn" title="Admin Panel"><i class="fa-solid fa-shield-halved"></i></button>
+        <button class="icon-btn hidden" id="admin-quick-btn" title="Admin Panel" aria-hidden="true"><i class="fa-solid fa-shield-halved"></i></button>
         <button class="avatar-btn" id="top-profile-btn" title="Profile">
           <img id="top-user-dp" src="./assets/lumina-logo.png" alt="Profile" />
         </button>
@@ -491,9 +552,19 @@
       <!-- 5. ADMIN PANEL VIEW -->
       <section id="view-admin" class="app-view">
         <div class="view-container admin-container">
-          <div class="section-header-row">
+          <div class="section-header-row admin-header-bar">
             <h2><i class="fa-solid fa-shield-halved"></i> Lumina Admin Control</h2>
-            <button class="btn-glass" id="exit-admin-btn">Lock & Exit</button>
+            <div class="admin-header-actions">
+              <span class="admin-session-pill" id="admin-session-timer" title="Time remaining before auto-lock">
+                <i class="fa-regular fa-clock"></i> <span id="admin-session-countdown">15:00</span>
+              </span>
+              <button type="button" class="btn-glass sm" id="admin-open-devices-btn" title="Manage Biometric Devices">
+                <i class="fa-solid fa-fingerprint"></i> Devices
+              </button>
+              <button type="button" class="btn-danger sm" id="exit-admin-btn">
+                <i class="fa-solid fa-lock"></i> Lock Admin
+              </button>
+            </div>
           </div>
 
           <div class="admin-tabs">
@@ -880,14 +951,33 @@
           </div>
 
           <div class="admin-panel-tab" id="admin-tab-integrations">
-            <div class="glass-card">
-              <h3>Change Admin Panel Credentials</h3>
-              <p class="muted">Recovery email is locked to <strong>rajithathejan21@gmail.com</strong>.</p>
-              <div class="form-grid-2" style="margin-top:10px;">
-                <div class="input-group"><label>New Admin Username</label><input type="text" id="cfg-admin-user" placeholder="januzz" /></div>
-                <div class="input-group"><label>New Admin Password</label><input type="password" id="cfg-admin-pass" placeholder="Enter new password" /></div>
+            <div class="glass-card" id="admin-biometric-devices-card">
+              <div class="section-header-row" style="flex-wrap:wrap;gap:10px;">
+                <div>
+                  <h3 style="margin:0 0 3px;"><i class="fa-solid fa-fingerprint" style="color:var(--accent);"></i> Registered Biometric Devices</h3>
+                  <p class="muted" style="margin:0;font-size:0.82rem;">Multi-device Face ID / Touch ID / Windows Hello passkeys for <strong id="bio-mgr-admin-email">your admin account</strong>.</p>
+                </div>
+                <button type="button" class="btn-glass sm" id="bio-refresh-devices-btn"><i class="fa-solid fa-rotate"></i> Refresh</button>
               </div>
-              <button class="btn-primary" id="save-admin-creds-btn">Update Admin Lock</button>
+
+              <div class="bio-mgr-add-row">
+                <input type="text" id="bio-mgr-new-label" maxlength="48" placeholder="Device label (e.g. iPhone 16 Pro, Windows Laptop)" />
+                <button type="button" class="btn-primary sm" id="bio-mgr-register-btn">
+                  <i class="fa-solid fa-plus"></i> Register This Device
+                </button>
+              </div>
+              <div id="bio-mgr-status" class="muted" style="font-size:0.8rem;margin:6px 0 10px;"></div>
+              <div id="bio-devices-list" class="bio-devices-list"></div>
+            </div>
+
+            <div class="glass-card">
+              <h3><i class="fa-solid fa-key" style="color:var(--accent);"></i> Fallback PIN &amp; Admin Allowlist</h3>
+              <p class="muted">Authorized Admin emails: <strong>rajithathejan21@gmail.com</strong>, <strong>exreixyfreefire@gmail.com</strong>. Fallback PIN is only requested if a browser/device does not support WebAuthn biometrics.</p>
+              <div class="form-grid-2" style="margin-top:10px;">
+                <div class="input-group"><label>Admin Label / Username</label><input type="text" id="cfg-admin-user" placeholder="januzz" /></div>
+                <div class="input-group"><label>New Fallback PIN</label><input type="password" id="cfg-admin-pass" inputmode="numeric" placeholder="Enter new fallback PIN" /></div>
+              </div>
+              <button class="btn-primary" id="save-admin-creds-btn">Update Fallback PIN</button>
             </div>
 
             <div class="glass-card">
@@ -1411,15 +1501,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=7.3"></script>
+  <script src="./js/firebase-config.js?v=7.4"></script>
   <script src="./js/syllabus-data.js?v=5.5"></script>
   <script src="./js/pdf-viewer.js?v=5.5"></script>
   <script src="./js/video-player.js?v=5.5"></script>
-  <script src="./js/image-cropper.js?v=7.3"></script>
-  <script src="./js/fx-engine.js?v=7.3"></script>
-  <script src="./js/chat-engine.js?v=7.3"></script>
-  <script src="./js/admin-panel.js?v=7.3"></script>
-  <script src="./js/app.js?v=7.3"></script>
-  <script src="./js/lumina-ai.js?v=7.3"></script>
+  <script src="./js/image-cropper.js?v=7.4"></script>
+  <script src="./js/fx-engine.js?v=7.4"></script>
+  <script src="./js/chat-engine.js?v=7.4"></script>
+  <script src="./js/admin-panel.js?v=7.4"></script>
+  <script src="./js/app.js?v=7.4"></script>
+  <script src="./js/lumina-ai.js?v=7.4"></script>
 </body>
 </html>

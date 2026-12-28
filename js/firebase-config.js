@@ -3,7 +3,7 @@
    - Real-time Online / Last Seen via .info/connected + onDisconnect()
    - Bulletproof 3-Account Switcher (always shows BOTH active + added accounts,
      Google select_account popup with mobile redirect fallback, 1s switch popup)
-   - Strict Super Admin for Default Channels: rajithathejan21@gmail.com ONLY
+   - Strict Super Admin Allowlist: rajithathejan21@gmail.com, exreixyfreefire@gmail.com
    - Auto-seeds official channel names ("Lumina Edu LK" & "Lumina Note Sharing")
    ============================================================ */
 
@@ -19,7 +19,11 @@ const LUMINA_FIREBASE_CONFIG = {
 };
 
 const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
-const LUMINA_SUPER_ADMIN_EMAIL = "rajithathejan21@gmail.com";
+const LUMINA_SUPER_ADMIN_EMAILS = [
+  "rajithathejan21@gmail.com",
+  "exreixyfreefire@gmail.com"
+];
+const LUMINA_SUPER_ADMIN_EMAIL = LUMINA_SUPER_ADMIN_EMAILS[0];
 
 window.LuminaFirebase = (() => {
   let app = null;
@@ -34,10 +38,16 @@ window.LuminaFirebase = (() => {
   const authReadyListeners = [];
 
   function isSuperAdmin(profileOrEmail) {
-    const email = typeof profileOrEmail === "string"
-      ? profileOrEmail
-      : (profileOrEmail?.email || currentProfile?.email || currentUser?.email || "");
-    return email.trim().toLowerCase() === LUMINA_SUPER_ADMIN_EMAIL;
+    let email = "";
+    if (profileOrEmail !== undefined) {
+      email = typeof profileOrEmail === "string"
+        ? profileOrEmail
+        : (profileOrEmail?.email || "");
+    } else {
+      email = currentProfile?.email || currentUser?.email || "";
+    }
+    const normalized = String(email || "").trim().toLowerCase();
+    return !!normalized && LUMINA_SUPER_ADMIN_EMAILS.includes(normalized);
   }
 
   function init() {
@@ -85,6 +95,8 @@ window.LuminaFirebase = (() => {
       if (!user) {
         currentUser = null;
         currentProfile = null;
+        window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true });
+        document.getElementById("admin-quick-btn")?.classList.add("hidden");
         document.getElementById("lumina-splash")?.classList.add("fade-out");
         document.getElementById("auth-overlay")?.classList.remove("hidden");
         return;
@@ -522,6 +534,7 @@ window.LuminaFirebase = (() => {
     addAnotherAccount,
     switchToAccount,
     isSuperAdmin,
+    SUPER_ADMIN_EMAILS: LUMINA_SUPER_ADMIN_EMAILS,
     SUPER_ADMIN_EMAIL: LUMINA_SUPER_ADMIN_EMAIL,
     get isLive() { return isLive; },
     get auth() { return auth; },

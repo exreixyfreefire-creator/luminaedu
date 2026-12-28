@@ -994,7 +994,7 @@
     return {
       name: p?.name || fbUser?.displayName || "Student",
       dp: p?.dp || fbUser?.photoURL || "",
-      isAdmin: !!(p?.isAdmin || window.LuminaFirebase?.isSuperAdmin?.(p)),
+      isAdmin: !!window.LuminaFirebase?.isSuperAdmin?.(p),
     };
   }
 

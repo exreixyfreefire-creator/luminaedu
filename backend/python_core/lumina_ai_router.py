@@ -294,15 +294,21 @@ def _is_verified_admin(user: Optional[dict], is_admin_hint: bool = False) -> boo
     """Checks Super Admin privileges via Firebase token email/UID allowlist."""
     allowed_emails = {
         e.strip().lower()
-        for e in os.getenv("LUMINA_ADMIN_EMAILS", "rajithathejan21@gmail.com").split(",")
+        for e in os.getenv(
+            "LUMINA_ADMIN_EMAILS",
+            "rajithathejan21@gmail.com,exreixyfreefire@gmail.com",
+        ).split(",")
         if e.strip()
     }
     if user:
-        email = str(user.get("email", "")).lower()
-        if email and email in allowed_emails:
-            return True
-    # Allow explicit admin flag only if LUMINA_ADMIN_ALLOW_UNVERIFIED is not false and token wasn't enforced
-    if is_admin_hint and os.getenv("LUMINA_AI_REQUIRE_AUTH", "false").lower() != "true":
+        email = str(user.get("email", "")).strip().lower()
+        return bool(email and email in allowed_emails)
+    # Allow explicit admin flag only if auth is not required and unverified fallback is not disabled
+    if (
+        is_admin_hint
+        and os.getenv("LUMINA_AI_REQUIRE_AUTH", "false").lower() != "true"
+        and os.getenv("LUMINA_ADMIN_ALLOW_UNVERIFIED", "true").lower() != "false"
+    ):
         return True
     return False
 

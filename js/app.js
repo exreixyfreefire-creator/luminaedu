@@ -514,6 +514,17 @@ window.LuminaApp = (() => {
     document.getElementById("onboarding-modal").classList.remove("hidden");
   }
 
+  function syncAdminButtonVisibility(profile) {
+    const target = profile !== undefined ? profile : window.LuminaFirebase?.profile;
+    const isAdmin = !!window.LuminaFirebase?.isSuperAdmin?.(target);
+    const adminBtn = document.getElementById("admin-quick-btn");
+    if (adminBtn) {
+      adminBtn.classList.toggle("hidden", !isAdmin);
+      adminBtn.setAttribute("aria-hidden", String(!isAdmin));
+    }
+    return isAdmin;
+  }
+
   function applyProfileToUI(profile) {
     document.getElementById("top-user-dp").src = profile.dp || "./assets/lumina-logo.png";
     document.getElementById("settings-dp-preview").src = profile.dp || "./assets/lumina-logo.png";
@@ -526,6 +537,7 @@ window.LuminaApp = (() => {
       document.getElementById("settings-batch-year").value = profile.batchYear;
     }
     document.getElementById("settings-bio").value = profile.bio || "";
+    syncAdminButtonVisibility(profile);
     renderAccountSwitcher();
   }
 
@@ -544,6 +556,7 @@ window.LuminaApp = (() => {
   }
 
   function onAccountSwitched(profile) {
+    window.LuminaAdmin?.handleAccountChanged?.(profile);
     applyProfileToUI(profile);
     window.LuminaChat?.resetForAccount?.(profile);
     window.LuminaAI?.reloadForAccount?.(profile);
@@ -600,6 +613,16 @@ window.LuminaApp = (() => {
   }
 
   function switchView(viewName) {
+    if (viewName === "admin") {
+      const isAdmin = syncAdminButtonVisibility();
+      if (!isAdmin) {
+        window.LuminaToast?.("Access denied. Administrators only.");
+        viewName = "home";
+      } else if (!window.LuminaAdmin?.isUnlocked?.()) {
+        window.LuminaAdmin?.requestOpenAdmin?.();
+        return;
+      }
+    }
     document.body.classList.toggle("in-messages-view", viewName === "messages");
     if (viewName !== "messages") {
       window.LuminaChat?.stopAllChatMedia?.();
@@ -1454,7 +1477,13 @@ window.LuminaApp = (() => {
       });
     });
 
-    document.getElementById("admin-quick-btn")?.addEventListener("click", () => window.LuminaAdmin.requestOpenAdmin());
+    document.getElementById("admin-quick-btn")?.addEventListener("click", () => {
+      if (!syncAdminButtonVisibility()) {
+        window.LuminaToast?.("Access denied. Administrators only.");
+        return;
+      }
+      window.LuminaAdmin?.requestOpenAdmin?.();
+    });
 
     // Notification Bell Center (v6.0)
     function renderNotificationsModal() {
@@ -1819,6 +1848,8 @@ window.LuminaApp = (() => {
     document.getElementById("auth-form")?.addEventListener("submit", handleGoogleAuth);
 
     document.getElementById("signout-btn")?.addEventListener("click", () => {
+      window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true });
+      syncAdminButtonVisibility(null);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
         if (window.LuminaFirebase.user) window.LuminaFirebase.setPresence(window.LuminaFirebase.user.uid, false);
         (localStorage.removeItem("lumina_active_switch_uid"), window.LuminaFirebase.auth.signOut());
@@ -1839,6 +1870,7 @@ window.LuminaApp = (() => {
   function boot() {
     try { applyUiDesign(getUiDesign());
     initHomeThemePicker(); } catch (e) { console.error(e); }
+    try { syncAdminButtonVisibility(null); } catch (e) { console.error(e); }
     try { window.LuminaPDFViewer?.init(); } catch (e) { console.error(e); }
     try { window.LuminaVideoPlayer?.init(); } catch (e) { console.error(e); }
     try { bindGlobalUI(); } catch (e) { console.error(e); }
