@@ -1876,161 +1876,320 @@ window.LuminaApp = (() => {
 
   function bindAuthModal() {
     let mode = "login";
+    let pendingVerifyUser = null;
+    let pendingVerifyProfile = null;
+    let verifyPollTimer = null;
+    let resendCooldownTimer = null;
+    let isSignupFlow = false;
+
+    const formStep = document.getElementById("auth-form-step");
+    const verifyStep = document.getElementById("auth-verify-step");
+    const errBox = document.getElementById("auth-error");
+    const infoBox = document.getElementById("auth-info");
+    const submitBtn = document.getElementById("auth-submit-btn");
+    const submitLabel = document.getElementById("auth-submit-label");
+    const submitIcon = document.getElementById("auth-submit-icon");
+
+    const showErr = (msg) => {
+      if (errBox) { errBox.textContent = msg; errBox.classList.remove("hidden"); }
+      infoBox?.classList.add("hidden");
+    };
+    const showInfo = (msg) => {
+      if (infoBox) { infoBox.textContent = msg; infoBox.classList.remove("hidden"); }
+      errBox?.classList.add("hidden");
+    };
+    const clearAlerts = () => {
+      errBox?.classList.add("hidden");
+      infoBox?.classList.add("hidden");
+    };
+
+    const showInvalidPhonePopup = () => {
+      document.getElementById("invalid-phone-popup")?.classList.remove("hidden");
+    };
+    document.getElementById("close-invalid-phone-popup")?.addEventListener("click", () => {
+      document.getElementById("invalid-phone-popup")?.classList.add("hidden");
+      document.getElementById("auth-phone")?.focus();
+    });
+
+    const showLoggingInPopup = (fullName) => {
+      const t = document.getElementById("logging-in-title");
+      if (t) t.textContent = `Logging in, please wait "${fullName || "Student"}"...`;
+      document.getElementById("logging-in-popup")?.classList.remove("hidden");
+    };
+    const hideLoggingInPopup = () => {
+      document.getElementById("logging-in-popup")?.classList.add("hidden");
+    };
+
+    const stopVerifyPoll = () => {
+      if (verifyPollTimer) { clearInterval(verifyPollTimer); verifyPollTimer = null; }
+    };
+
+    const finishAuthenticatedLogin = async (fbUser, profilePayload, isNewSignup) => {
+      stopVerifyPoll();
+      showLoggingInPopup(profilePayload.name || fbUser.displayName || "Student");
+      try {
+        const finalProfile = {
+          uid: fbUser.uid,
+          email: fbUser.email || profilePayload.email || "",
+          name: profilePayload.name || fbUser.displayName || "Lumina Student",
+          username: (profilePayload.username || (fbUser.email || "student").split("@")[0]).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_"),
+          phone: profilePayload.phone || "",
+          hidePhone: !!profilePayload.hidePhone,
+          hideEmail: !!profilePayload.hideEmail,
+          batchYear: profilePayload.batchYear || "2027",
+          bio: profilePayload.bio || `A/L ${profilePayload.batchYear || "2027"} Student`,
+          dp: profilePayload.dp || "./assets/lumina-logo.png",
+          cover: profilePayload.cover || "",
+          emailVerified: true,
+          online: true,
+          lastSeen: Date.now()
+        };
+
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`users/${fbUser.uid}`).update(finalProfile);
+          if (typeof window.LuminaFirebase.ensureDefaultChannelMembership === "function") {
+            await window.LuminaFirebase.ensureDefaultChannelMembership(fbUser.uid, finalProfile.name).catch(() => {});
+          }
+          await window.LuminaLogLoginActivity?.(finalProfile, isNewSignup);
+        }
+
+        window.LuminaFirebase.setProfile(finalProfile);
+        window.LuminaFirebase.saveAccountToSwitcher?.(finalProfile);
+        applyProfileToUI(finalProfile);
+        try { window.LuminaChat?.init?.(finalProfile); } catch (_) {}
+
+        await new Promise((r) => setTimeout(r, 900));
+        hideLoggingInPopup();
+        document.getElementById("auth-overlay")?.classList.add("hidden");
+        formStep?.classList.remove("hidden");
+        verifyStep?.classList.add("hidden");
+        window.LuminaToast?.(`Welcome, ${finalProfile.name}!`);
+      } catch (err) {
+        hideLoggingInPopup();
+        showErr(err?.message || "Could not finish login. Please try again.");
+      }
+    };
+
+    const enterVerifyStep = (fbUser, profilePayload, isNew) => {
+      pendingVerifyUser = fbUser;
+      pendingVerifyProfile = profilePayload;
+      isSignupFlow = !!isNew;
+      document.getElementById("verify-email-display").textContent = fbUser.email || profilePayload.email || "";
+      document.getElementById("verify-error")?.classList.add("hidden");
+      formStep?.classList.add("hidden");
+      verifyStep?.classList.remove("hidden");
+      stopVerifyPoll();
+
+      verifyPollTimer = setInterval(async () => {
+        if (!pendingVerifyUser) return stopVerifyPoll();
+        try {
+          await pendingVerifyUser.reload();
+          if (pendingVerifyUser.emailVerified) {
+            await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+          }
+        } catch (_) {}
+      }, 3500);
+    };
+
+    // Tab switching
     document.querySelectorAll("[data-auth-mode]").forEach((tab) => {
       tab.addEventListener("click", () => {
         document.querySelectorAll("[data-auth-mode]").forEach((t) => t.classList.remove("active"));
         tab.classList.add("active");
         mode = tab.dataset.authMode;
+        document.getElementById("login-fields")?.classList.toggle("hidden", mode !== "login");
         document.getElementById("signup-fields")?.classList.toggle("hidden", mode !== "signup");
-        document.getElementById("login-hint-text")?.classList.toggle("hidden", mode === "signup");
-        document.getElementById("auth-error")?.classList.add("hidden");
-        const gLabel = document.getElementById("google-btn-label");
-        if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
+        clearAlerts();
+        if (mode === "signup") {
+          if (submitLabel) submitLabel.textContent = "Send Verification Email";
+          if (submitIcon) submitIcon.className = "fa-solid fa-paper-plane";
+        } else {
+          if (submitLabel) submitLabel.textContent = "Log In";
+          if (submitIcon) submitIcon.className = "fa-solid fa-right-to-bracket";
+        }
       });
     });
 
-    let googleAuthBusy = false;
-    const handleGoogleAuth = async (e) => {
-      if (e) e.preventDefault();
-      const errBox = document.getElementById("auth-error");
-      errBox?.classList.add("hidden");
-
+    // Main submit
+    document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearAlerts();
       if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) {
-        if (errBox) {
-          errBox.textContent = "Authentication service is still initializing. Please refresh and try again.";
-          errBox.classList.remove("hidden");
-        }
-        return;
+        return showErr("Firebase Authentication is not configured yet. Please enable Email/Password auth in Firebase Console.");
       }
-      if (googleAuthBusy) return;
+      const auth = window.LuminaFirebase.auth;
 
       if (mode === "signup") {
         const name = (document.getElementById("auth-name")?.value || "").trim();
-        const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "");
+        const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
         const phone = (document.getElementById("auth-phone")?.value || "").trim();
+        const batchYear = (document.getElementById("auth-batch-year")?.value || "").trim();
+        const email = (document.getElementById("auth-email")?.value || "").trim();
+        const password = document.getElementById("auth-password")?.value || "";
         const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
         const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
-        const batchYear = document.getElementById("auth-batch-year")?.value || "2027";
-        if (!name || !username || !phone) {
-          if (errBox) {
-            errBox.textContent = "Please fill in your Full Name, Username, and Phone Number before signing up with Google.";
-            errBox.classList.remove("hidden");
-          }
+
+        if (!name || !username || !phone || !batchYear || !email || !password) {
+          return showErr("Please fill in all required fields.");
+        }
+        if (!/^07\d{8}$/.test(phone)) {
+          showInvalidPhonePopup();
           return;
         }
-        window.LuminaFirebase.setPendingSignupData({ name, username, phone, hidePhone, hideEmail, batchYear });
-        window.LuminaFirebase.setAuthFlowMode("signup");
-      } else {
-        window.LuminaFirebase.setPendingSignupData(null);
-        window.LuminaFirebase.setAuthFlowMode("login");
-      }
+        if (password.length < 6) {
+          return showErr("Password must be at least 6 characters.");
+        }
 
-      googleAuthBusy = true;
-      const gBtn = document.getElementById("google-signin-btn");
-      const gLabel = document.getElementById("google-btn-label");
-      if (gBtn) gBtn.disabled = true;
-      if (gLabel) gLabel.textContent = "Connecting to Google...";
-
-      sessionStorage.setItem("lumina_just_logged_in", "1");
-      const provider = new firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      // Native Desktop App (Electron): Use real Chrome/Edge OAuth handoff so Google NEVER says "browser may not be secure"
-      if (window.LuminaNative?.isElectron && typeof window.LuminaNative.openExternal === "function") {
-        const sid = "nat_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 10);
-        const relayBase = "https://lumina-edu-lk-core.onrender.com/api/auth/native-relay";
-        const authUrl = `https://exreixyfreefire-creator.github.io/luminaedu/?native_login=${encodeURIComponent(sid)}`;
-        if (gLabel) gLabel.textContent = "Complete sign-in in browser...";
-        if (errBox) errBox.classList.add("hidden");
-        window.LuminaNative.openExternal(authUrl);
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitLabel) submitLabel.textContent = "Sending verification email...";
         try {
-          let tokenData = null;
-          const deadline = Date.now() + 120000;
-          while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 1200));
-            try {
-              const resp = await fetch(`${relayBase}/${encodeURIComponent(sid)}`, { cache: "no-store" });
-              if (resp.ok) {
-                const json = await resp.json();
-                if (json && json.status === "ready" && (json.id_token || json.access_token)) {
-                  tokenData = json;
-                  break;
-                }
-              }
-            } catch (_) {}
-          }
-          if (!tokenData) throw new Error("Sign-in timed out. Please try again.");
-          const cred = firebase.auth.GoogleAuthProvider.credential(tokenData.id_token || null, tokenData.access_token || null);
-          await window.LuminaFirebase.auth.signInWithCredential(cred);
-          window.LuminaNative?.focusApp?.();
-        } catch (nErr) {
-          sessionStorage.removeItem("lumina_just_logged_in");
-          window.LuminaFirebase.setAuthFlowMode("");
-          if (errBox) {
-            errBox.textContent = nErr?.message || "Native Google sign-in failed. Please try again.";
-            errBox.classList.remove("hidden");
+          const cred = await auth.createUserWithEmailAndPassword(email, password);
+          const user = cred.user;
+          try { await user.updateProfile({ displayName: name }); } catch (_) {}
+          await user.sendEmailVerification();
+          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
+          localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
+          enterVerifyStep(user, pendingProf, true);
+        } catch (err) {
+          if (err?.code === "auth/email-already-in-use") {
+            showErr("This email already has an account. Switch to the Log In tab.");
+          } else {
+            showErr(err?.message || "Could not create account.");
           }
         } finally {
-          googleAuthBusy = false;
-          if (gBtn) gBtn.disabled = false;
-          if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitLabel) submitLabel.textContent = mode === "signup" ? "Send Verification Email" : "Log In";
         }
-        return;
-      }
-
-      const startedAt = Date.now();
-      try {
-        await window.LuminaFirebase.auth.signInWithPopup(provider);
-      } catch (err) {
-        const elapsed = Date.now() - startedAt;
-        const code = err?.code || "";
-        const shouldRedirect =
-          code === "auth/popup-blocked" ||
-          code === "auth/operation-not-supported-in-this-environment" ||
-          code === "auth/internal-error" ||
-          ((code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") && elapsed < 1200);
-
-        if (shouldRedirect) {
-          if (gLabel) gLabel.textContent = "Redirecting to Google...";
-          try {
-            await window.LuminaFirebase.auth.signInWithRedirect(provider);
-            return;
-          } catch (rErr) {
-            sessionStorage.removeItem("lumina_just_logged_in");
-            window.LuminaFirebase.setAuthFlowMode("");
-            if (errBox) {
-              errBox.textContent = rErr?.message || "Google sign-in redirect failed.";
-              errBox.classList.remove("hidden");
-            }
-          }
-        } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
-          sessionStorage.removeItem("lumina_just_logged_in");
-          window.LuminaFirebase.setAuthFlowMode("");
-          if (errBox) {
-            errBox.textContent = err?.message || "Google sign-in failed. Please try again.";
-            errBox.classList.remove("hidden");
-          }
-        } else {
-          sessionStorage.removeItem("lumina_just_logged_in");
-          window.LuminaFirebase.setAuthFlowMode("");
-        }
-      } finally {
-        googleAuthBusy = false;
-        if (gBtn) gBtn.disabled = false;
-        if (gLabel) gLabel.textContent = mode === "signup" ? "Sign Up with Google" : "Log In with Google";
-      }
-    };
-
-    document.getElementById("auth-form")?.addEventListener("submit", handleGoogleAuth);
-
-    document.getElementById("signout-btn")?.addEventListener("click", () => {
-      window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true });
-      syncAdminButtonVisibility(null);
-      if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth) {
-        if (window.LuminaFirebase.user) window.LuminaFirebase.setPresence(window.LuminaFirebase.user.uid, false);
-        (localStorage.removeItem("lumina_active_switch_uid"), window.LuminaFirebase.auth.signOut());
       } else {
-        window.LuminaToast?.("Signed out (Local Demo Mode).");
+        const email = (document.getElementById("login-email")?.value || "").trim();
+        const password = document.getElementById("login-password")?.value || "";
+        if (!email || !password) {
+          return showErr("Please enter your email address and password.");
+        }
+        if (submitBtn) submitBtn.disabled = true;
+        if (submitLabel) submitLabel.textContent = "Checking account...";
+        try {
+          const cred = await auth.signInWithEmailAndPassword(email, password);
+          const user = cred.user;
+          let savedProf = {};
+          try {
+            const snap = await window.LuminaFirebase.db.ref(`users/${user.uid}`).once("value");
+            savedProf = snap.val() || {};
+          } catch (_) {}
+          if (!savedProf.name) {
+            try { savedProf = { ...JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}"), ...savedProf }; } catch (_) {}
+          }
+          if (!user.emailVerified) {
+            try { await user.sendEmailVerification(); } catch (_) {}
+            enterVerifyStep(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
+          } else {
+            await finishAuthenticatedLogin(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
+          }
+        } catch (err) {
+          showErr(err?.code === "auth/invalid-credential" || err?.code === "auth/wrong-password"
+            ? "Incorrect email or password. Try again or use Forgot password? / Email Login Link."
+            : (err?.message || "Could not sign in."));
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+          if (submitLabel) submitLabel.textContent = "Log In";
+        }
       }
+    });
+
+    // Forgot Password
+    document.getElementById("auth-forgot-pwd-btn")?.addEventListener("click", async () => {
+      const email = (document.getElementById("login-email")?.value || "").trim();
+      if (!email) return showErr("Enter your email address first, then tap Forgot password?.");
+      try {
+        await window.LuminaFirebase.auth.sendPasswordResetEmail(email);
+        showInfo(`Password reset email sent to ${email}. Check your inbox!`);
+      } catch (err) {
+        showErr(err?.message || "Could not send password reset email.");
+      }
+    });
+
+    // Passwordless Email Login Link (Zero CAPTCHA)
+    document.getElementById("auth-email-link-btn")?.addEventListener("click", async () => {
+      const email = (document.getElementById("login-email")?.value || "").trim();
+      if (!email) return showErr("Enter your email address first, then tap Email Login Link.");
+      try {
+        const actionCodeSettings = {
+          url: window.location.origin + window.location.pathname,
+          handleCodeInApp: true
+        };
+        await window.LuminaFirebase.auth.sendSignInLinkToEmail(email, actionCodeSettings);
+        localStorage.setItem("lumina_email_for_signin", email);
+        showInfo(`One-tap login link sent to ${email}! Open it on this device to sign in instantly.`);
+      } catch (err) {
+        showErr(err?.message || "Enable 'Email link (passwordless sign-in)' in Firebase Console first.");
+      }
+    });
+
+    // Handle returning from Email Login Link
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth?.isSignInWithEmailLink?.(window.location.href)) {
+      let email = localStorage.getItem("lumina_email_for_signin") || "";
+      if (!email) email = prompt("Confirm your email address to complete login:") || "";
+      if (email) {
+        window.LuminaFirebase.auth.signInWithEmailLink(email, window.location.href)
+          .then(async (res) => {
+            localStorage.removeItem("lumina_email_for_signin");
+            let savedProf = {};
+            try {
+              const snap = await window.LuminaFirebase.db.ref(`users/${res.user.uid}`).once("value");
+              savedProf = snap.val() || {};
+            } catch (_) {}
+            await finishAuthenticatedLogin(res.user, { ...savedProf, email }, !savedProf.uid);
+          })
+          .catch((err) => showErr(err?.message || "Login link expired or invalid."));
+      }
+    }
+
+    // Verify step buttons
+    document.getElementById("verify-check-btn")?.addEventListener("click", async () => {
+      const vErr = document.getElementById("verify-error");
+      vErr?.classList.add("hidden");
+      if (!pendingVerifyUser) return;
+      try {
+        await pendingVerifyUser.reload();
+        if (pendingVerifyUser.emailVerified) {
+          await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+        } else {
+          if (vErr) {
+            vErr.textContent = "Email not verified yet. Please open the link sent to your inbox first.";
+            vErr.classList.remove("hidden");
+          }
+        }
+      } catch (err) {
+        if (vErr) { vErr.textContent = err?.message || "Could not verify status."; vErr.classList.remove("hidden"); }
+      }
+    });
+
+    document.getElementById("verify-resend-btn")?.addEventListener("click", async () => {
+      if (!pendingVerifyUser || resendCooldownTimer) return;
+      const btn = document.getElementById("verify-resend-btn");
+      try {
+        await pendingVerifyUser.sendEmailVerification();
+        window.LuminaToast?.("Verification email resent!");
+        let secs = 30;
+        if (btn) btn.disabled = true;
+        resendCooldownTimer = setInterval(() => {
+          secs -= 1;
+          if (btn) btn.innerHTML = `<i class="fa-solid fa-clock"></i> Resend (${secs}s)`;
+          if (secs <= 0) {
+            clearInterval(resendCooldownTimer);
+            resendCooldownTimer = null;
+            if (btn) { btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-rotate-right"></i> Resend Email`; }
+          }
+        }, 1000);
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Please wait before resending.");
+      }
+    });
+
+    document.getElementById("verify-back-btn")?.addEventListener("click", () => {
+      stopVerifyPoll();
+      verifyStep?.classList.add("hidden");
+      formStep?.classList.remove("hidden");
     });
   }
 

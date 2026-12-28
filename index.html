@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=9.2" />
+  <link rel="stylesheet" href="./css/style.css?v=10.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -38,64 +38,150 @@
     <div class="orb orb-3"></div>
   </div>
 
-  <!-- Auth Overlay (Google-Only Login & New Account Sign-Up — No Password Needed) -->
+  <!-- Auth Overlay (v10.0 Zero-CAPTCHA Email Verification Auth) -->
   <div id="auth-overlay" class="modal-backdrop hidden">
-    <div class="glass-card auth-card">
-      <div class="brand-hero compact">
-        <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
-        <h1>Lumina Edu LK</h1>
-        <p class="subtitle">Sign in with your Google account to access Lumina Edu LK.</p>
-      </div>
-      <div class="auth-tabs">
-        <button type="button" class="auth-tab active" data-auth-mode="login">Log In</button>
-        <button type="button" class="auth-tab" data-auth-mode="signup">New Account</button>
-      </div>
-      <form id="auth-form" autocomplete="on">
-        <div id="login-hint-text" class="muted" style="text-align:center;font-size:0.86rem;margin:10px 0 14px;">
-          Select your registered Google account to continue.
+    <div class="glass-card auth-card auth-card-v10">
+      <!-- STEP 1: Login / New Account Form -->
+      <div id="auth-form-step">
+        <div class="brand-hero compact">
+          <img src="./assets/lumina-logo.png" alt="Lumina" class="lumina-logo-img lg" />
+          <h1>Lumina Edu LK</h1>
+          <p class="subtitle">Access your A/L lessons, papers, and Lumina Chat.</p>
         </div>
-        <div id="signup-fields" class="hidden">
-          <div class="input-group">
-            <label for="auth-name">Full Name</label>
-            <input type="text" id="auth-name" placeholder="Enter your full name" />
-          </div>
-          <div class="input-group">
-            <label for="auth-username">Username (@handle)</label>
-            <input type="text" id="auth-username" placeholder="Enter a username" />
-          </div>
-          <div class="form-grid-2">
+
+        <div class="auth-tabs">
+          <button type="button" class="auth-tab active" data-auth-mode="login">Log In</button>
+          <button type="button" class="auth-tab" data-auth-mode="signup">New Account</button>
+        </div>
+
+        <form id="auth-form" autocomplete="on" novalidate>
+          <!-- LOGIN FIELDS (Returning Users) -->
+          <div id="login-fields">
             <div class="input-group">
-              <label for="auth-phone">Phone Number</label>
-              <input type="tel" id="auth-phone" placeholder="Enter phone number" />
-              <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+              <label for="login-email">Email Address</label>
+              <input type="email" id="login-email" placeholder="Enter your email address" autocomplete="email" />
+            </div>
+            <div class="input-group">
+              <label for="login-password">Password</label>
+              <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" />
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin:-4px 0 14px;font-size:0.8rem;">
+              <button type="button" class="auth-text-link" id="auth-forgot-pwd-btn">Forgot password?</button>
+              <button type="button" class="auth-text-link" id="auth-email-link-btn">Email Login Link</button>
+            </div>
+          </div>
+
+          <!-- SIGNUP FIELDS (New Users — ALL Required, Zero e.g. Names) -->
+          <div id="signup-fields" class="hidden">
+            <div class="input-group">
+              <label for="auth-name">Full Name <span class="req-star">*</span></label>
+              <input type="text" id="auth-name" placeholder="Enter your full name" autocomplete="name" />
+            </div>
+            <div class="input-group">
+              <label for="auth-username">Username <span class="req-star">*</span></label>
+              <input type="text" id="auth-username" placeholder="Enter your chat username" autocomplete="username" />
+            </div>
+            <div class="form-grid-2">
+              <div class="input-group">
+                <label for="auth-phone">Phone Number <span class="req-star">*</span></label>
+                <input type="tel" id="auth-phone" placeholder="07XXXXXXXX" maxlength="10" inputmode="numeric" />
+              </div>
+              <div class="input-group">
+                <label for="auth-batch-year">Study Year <span class="req-star">*</span></label>
+                <select id="auth-batch-year">
+                  <option value="">Select year</option>
+                  <option value="2027">2027 A/L</option>
+                  <option value="2028">2028 A/L</option>
+                  <option value="2029">2029 A/L</option>
+                </select>
+              </div>
+            </div>
+            <div class="input-group">
+              <label for="auth-email">Email Address <span class="req-star">*</span></label>
+              <input type="email" id="auth-email" placeholder="Enter your email address" autocomplete="email" />
+            </div>
+            <div class="input-group">
+              <label for="auth-password">Create Password <span class="req-star">*</span></label>
+              <input type="password" id="auth-password" placeholder="At least 6 characters" autocomplete="new-password" />
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;margin:2px 0 12px;">
+              <label class="hide-phone-check" style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
                 <input type="checkbox" id="auth-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
-                <span>Hide my phone number</span>
+                <span>Hide phone number</span>
               </label>
-              <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+              <label class="hide-phone-check" style="display:flex;align-items:center;gap:6px;font-size:0.78rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
                 <input type="checkbox" id="auth-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
-                <span>Hide my email address</span>
+                <span>Hide email address</span>
               </label>
-            </div>
-            <div class="input-group">
-              <label for="auth-batch-year">A/L Study Year</label>
-              <select id="auth-batch-year">
-                <option value="2026">2026 A/L</option>
-                <option value="2027" selected>2027 A/L</option>
-                <option value="2028">2028 A/L</option>
-                <option value="2029">2029 A/L</option>
-              </select>
             </div>
           </div>
+
+          <div id="auth-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
+          <div id="auth-info" class="info-banner hidden" style="margin-bottom:12px;"></div>
+
+          <button type="submit" id="auth-submit-btn" class="btn-primary full-width auth-primary-btn">
+            <i class="fa-solid fa-right-to-bracket" id="auth-submit-icon"></i>
+            <span id="auth-submit-label">Log In</span>
+          </button>
+        </form>
+      </div>
+
+      <!-- STEP 2: Animated Email Verification Screen -->
+      <div id="auth-verify-step" class="hidden auth-verify-wrap">
+        <div class="verify-anim-orbit">
+          <div class="verify-pulse-ring"></div>
+          <div class="verify-pulse-ring ring-2"></div>
+          <div class="verify-icon-core">
+            <i class="fa-solid fa-envelope-circle-check"></i>
+          </div>
         </div>
-        <div id="auth-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
-        <button type="submit" id="google-signin-btn" class="btn-primary full-width" style="display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;font-size:0.95rem;">
-          <i class="fa-brands fa-google"></i> <span id="google-btn-label">Log In with Google</span>
+        <h2 class="verify-title">Verify Your Email</h2>
+        <p class="verify-sub">We sent a verification link from Firebase Authentication to:</p>
+        <div class="verify-email-chip" id="verify-email-display"></div>
+        <p class="verify-hint">Open your inbox (or spam folder) and tap the verification link. This page will log you in automatically once verified.</p>
+        <div class="verify-status-row" id="verify-status-row">
+          <span class="verify-dot"></span>
+          <span id="verify-status-text">Waiting for email verification...</span>
+        </div>
+        <div id="verify-error" class="error-banner hidden" style="margin:10px 0;"></div>
+        <button type="button" id="verify-check-btn" class="btn-primary full-width auth-primary-btn" style="margin-top:12px;">
+          <i class="fa-solid fa-check-double"></i> I've Verified — Continue
         </button>
-      </form>
+        <div style="display:flex;gap:10px;margin-top:10px;">
+          <button type="button" id="verify-resend-btn" class="btn-glass" style="flex:1;">
+            <i class="fa-solid fa-rotate-right"></i> Resend Email
+          </button>
+          <button type="button" id="verify-back-btn" class="btn-glass" style="flex:1;">
+            <i class="fa-solid fa-arrow-left"></i> Change Email
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
-  <!-- New User Profile Onboarding Modal (Shown once for brand-new Google signups) -->
+  <!-- Invalid Phone Number Popup (English Only) -->
+  <div id="invalid-phone-popup" class="modal-backdrop hidden" style="z-index:9999;">
+    <div class="glass-card auth-card" style="max-width:340px;text-align:center;">
+      <div class="popup-warn-icon"><i class="fa-solid fa-phone-slash"></i></div>
+      <h3 style="margin:10px 0 8px;">Invalid Phone Number</h3>
+      <p class="muted" style="font-size:0.9rem;line-height:1.45;margin-bottom:16px;">
+        Please enter your phone number in this format:<br />
+        <strong style="color:var(--accent);font-size:1.1rem;letter-spacing:0.06em;">07XXXXXXXX</strong>
+      </p>
+      <button type="button" class="btn-primary full-width" id="close-invalid-phone-popup">OK</button>
+    </div>
+  </div>
+
+  <!-- Logging In Please Wait Popup -->
+  <div id="logging-in-popup" class="modal-backdrop hidden" style="z-index:9999;">
+    <div class="glass-card auth-card logging-in-card">
+      <div class="logging-spinner-ring"></div>
+      <h3 id="logging-in-title" style="margin:16px 0 6px;font-size:1.08rem;">Logging in, please wait...</h3>
+      <p class="muted" style="font-size:0.84rem;">Preparing your Lumina Edu LK workspace</p>
+    </div>
+  </div>
+
+    <!-- New User Profile Onboarding Modal (Shown once for brand-new Google signups) -->
   <div id="onboarding-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
       <div class="brand-hero compact">
@@ -589,6 +675,7 @@
             <button class="admin-tab" data-admin-tab="discussions"><i class="fa-brands fa-youtube"></i> Paper Discussions</button>
             <button class="admin-tab" data-admin-tab="manage"><i class="fa-solid fa-pen-to-square"></i> Manage / Delete</button>
             <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> Syllabus & Visibility</button>
+            <button class="admin-tab" data-admin-tab="logins"><i class="fa-solid fa-user-check"></i> Logins</button>
             <button class="admin-tab" data-admin-tab="users"><i class="fa-solid fa-users"></i> Logged-In Users</button>
             <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
             <button class="admin-tab" data-admin-tab="themes"><i class="fa-solid fa-palette"></i> UI Designs</button>
@@ -848,6 +935,24 @@
                 </div>
               </div>
               <div id="admin-lesson-list" class="admin-lesson-list"></div>
+            </div>
+          </div>
+
+          <div class="admin-panel-tab" id="admin-tab-logins">
+            <div class="glass-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+                <h3 style="margin:0;"><i class="fa-solid fa-user-check" style="color:var(--accent);"></i> Login Activity Tracker</h3>
+                <button type="button" class="btn-glass sm" id="admin-refresh-logins-btn"><i class="fa-solid fa-rotate"></i> Refresh</button>
+              </div>
+              <div class="admin-logins-subtabs">
+                <button type="button" class="nc-tab-btn active" id="admin-subtab-new-logins">
+                  <i class="fa-solid fa-user-plus"></i> New Logins <span class="nc-tab-count" id="admin-new-logins-count">0</span>
+                </button>
+                <button type="button" class="nc-tab-btn" id="admin-subtab-repeat-logins">
+                  <i class="fa-solid fa-clock-rotate-left"></i> Again &amp; Again Login <span class="nc-tab-count" id="admin-repeat-logins-count">0</span>
+                </button>
+              </div>
+              <div id="admin-logins-list" class="admin-logins-list" style="margin-top:12px;"></div>
             </div>
           </div>
 
@@ -1570,16 +1675,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=9.2"></script>
-  <script src="./js/syllabus-data.js?v=9.2"></script>
+  <script src="./js/firebase-config.js?v=10.0"></script>
+  <script src="./js/syllabus-data.js?v=10.0"></script>
   <script src="./js/pdf-viewer.js?v=5.5"></script>
-  <script src="./js/video-player.js?v=9.2"></script>
-  <script src="./js/image-cropper.js?v=9.2"></script>
-  <script src="./js/fx-engine.js?v=9.2"></script>
-  <script src="./js/chat-engine.js?v=9.2"></script>
-  <script src="./js/admin-panel.js?v=9.2"></script>
-  <script src="./js/app.js?v=9.2"></script>
-  <script src="./js/lumina-ai.js?v=9.2"></script>
+  <script src="./js/video-player.js?v=10.0"></script>
+  <script src="./js/image-cropper.js?v=10.0"></script>
+  <script src="./js/fx-engine.js?v=10.0"></script>
+  <script src="./js/chat-engine.js?v=10.0"></script>
+  <script src="./js/admin-panel.js?v=10.0"></script>
+  <script src="./js/app.js?v=10.0"></script>
+  <script src="./js/lumina-ai.js?v=10.0"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">

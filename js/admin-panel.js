@@ -1138,6 +1138,91 @@ window.LuminaAdmin = (() => {
     });
   }
 
+  let activeLoginSubTab = "new";
+  async function renderLoginActivityTab(subTab) {
+    if (subTab) activeLoginSubTab = subTab;
+    const listEl = document.getElementById("admin-logins-list");
+    const newBtn = document.getElementById("admin-subtab-new-logins");
+    const repBtn = document.getElementById("admin-subtab-repeat-logins");
+    const newCntEl = document.getElementById("admin-new-logins-count");
+    const repCntEl = document.getElementById("admin-repeat-logins-count");
+    if (!listEl) return;
+
+    newBtn?.classList.toggle("active", activeLoginSubTab === "new");
+    repBtn?.classList.toggle("active", activeLoginSubTab === "repeat");
+    if (!window._luminaLoginsSubBound) {
+      window._luminaLoginsSubBound = true;
+      newBtn?.addEventListener("click", () => renderLoginActivityTab("new"));
+      repBtn?.addEventListener("click", () => renderLoginActivityTab("repeat"));
+      document.getElementById("admin-refresh-logins-btn")?.addEventListener("click", () => renderLoginActivityTab());
+    }
+
+    listEl.innerHTML = `<div class="muted" style="text-align:center;padding:20px;"><i class="fa-solid fa-spinner fa-spin"></i> Loading logins...</div>`;
+    if (!window.LuminaFirebase?.isLive || !window.LuminaFirebase?.db) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:20px;">Firebase not connected.</div>`;
+      return;
+    }
+
+    try {
+      const db = window.LuminaFirebase.db;
+      const [newSnap, repSnap] = await Promise.all([
+        db.ref("adminLoginLogs/newLogins").once("value"),
+        db.ref("adminLoginLogs/repeatLogins").once("value")
+      ]);
+      const newArr = Object.values(newSnap.val() || {}).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const repArr = Object.values(repSnap.val() || {}).sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
+
+      if (newCntEl) newCntEl.textContent = String(newArr.length);
+      if (repCntEl) repCntEl.textContent = String(repArr.length);
+
+      const fmt = (ts) => ts ? new Date(ts).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+      const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+      if (activeLoginSubTab === "new") {
+        if (!newArr.length) {
+          listEl.innerHTML = `<div class="muted" style="text-align:center;padding:20px;">No new sign-ups yet on lumina-edu-lk.</div>`;
+          return;
+        }
+        listEl.innerHTML = newArr.map((u) => `
+          <div class="admin-login-row">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;font-size:0.95rem;">${esc(u.name)} <span class="muted" style="font-weight:500;">@${esc(u.username)}</span></div>
+              <div class="admin-login-meta">
+                <div><i class="fa-solid fa-envelope"></i> ${esc(u.email)}</div>
+                <div><i class="fa-solid fa-phone"></i> ${esc(u.phone || "—")} • <i class="fa-solid fa-graduation-cap"></i> ${esc(u.batchYear || "—")} A/L</div>
+                <div><i class="fa-regular fa-clock"></i> Joined: ${fmt(u.createdAt)}</div>
+              </div>
+            </div>
+            <span class="admin-login-badge">NEW</span>
+          </div>
+        `).join("");
+      } else {
+        if (!repArr.length) {
+          listEl.innerHTML = `<div class="muted" style="text-align:center;padding:20px;">No login activity recorded yet.</div>`;
+          return;
+        }
+        listEl.innerHTML = repArr.map((u) => {
+          const recent = Array.isArray(u.history) ? u.history.slice(-5).reverse().map(fmt).join(" • ") : fmt(u.lastLoginAt);
+          return `
+            <div class="admin-login-row">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:0.95rem;">${esc(u.name)} <span class="muted" style="font-weight:500;">@${esc(u.username)}</span></div>
+                <div class="admin-login-meta">
+                  <div><i class="fa-solid fa-envelope"></i> ${esc(u.email)} • <i class="fa-solid fa-phone"></i> ${esc(u.phone || "—")}</div>
+                  <div><i class="fa-regular fa-clock"></i> Last: ${fmt(u.lastLoginAt)}</div>
+                  <div style="opacity:0.8;font-size:0.73rem;margin-top:2px;">History: ${esc(recent)}</div>
+                </div>
+              </div>
+              <span class="admin-login-badge">${u.count || 1}×</span>
+            </div>
+          `;
+        }).join("");
+      }
+    } catch (err) {
+      listEl.innerHTML = `<div class="error-banner">Could not load login logs: ${err?.message || "Permission denied"}</div>`;
+    }
+  }
+
   function bindTabs() {
     document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1147,6 +1232,7 @@ window.LuminaAdmin = (() => {
         btn.classList.add("active");
         const tabId = btn.dataset.adminTab;
         document.getElementById(`admin-tab-${tabId}`)?.classList.add("active");
+        if (tabId === "logins") renderLoginActivityTab("new");
         if (tabId === "users") renderLoggedInUsers();
         if (tabId === "discussions") refreshDiscussionPapersDropdown();
         if (tabId === "manage") populateManageDropdowns();

@@ -1,3 +1,67 @@
+
+// === v10.0 One-time clean slate: clear cached data from previous Firebase project ===
+try {
+  if (!localStorage.getItem("lumina_v10_clean_slate_done")) {
+    const keepKeys = ["lumina_theme", "lumina_accent"];
+    const toRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("lumina_") && !keepKeys.includes(k)) {
+        toRemove.push(k);
+      }
+    }
+    toRemove.forEach((k) => localStorage.removeItem(k));
+    localStorage.setItem("lumina_v10_clean_slate_done", "1");
+  }
+} catch (_) {}
+
+// === v10.0 Admin Login Activity Recorder (New Logins + Again & Again Login) ===
+window.LuminaLogLoginActivity = async function (userProfile, isNewSignup) {
+  try {
+    if (!window.LuminaFirebase?.isLive || !window.LuminaFirebase?.db || !userProfile?.uid) return;
+    const db = window.LuminaFirebase.db;
+    const uid = userProfile.uid;
+    const now = Date.now();
+    const baseData = {
+      uid,
+      name: userProfile.name || "Student",
+      username: userProfile.username || "student",
+      email: userProfile.email || "",
+      phone: userProfile.phone || "",
+      batchYear: userProfile.batchYear || "2027"
+    };
+
+    if (isNewSignup) {
+      await db.ref(`adminLoginLogs/newLogins/${uid}`).set({
+        ...baseData,
+        createdAt: now
+      });
+    } else {
+      const newSnap = await db.ref(`adminLoginLogs/newLogins/${uid}`).once("value");
+      if (!newSnap.exists()) {
+        await db.ref(`adminLoginLogs/newLogins/${uid}`).set({
+          ...baseData,
+          createdAt: now
+        });
+      }
+    }
+
+    const repRef = db.ref(`adminLoginLogs/repeatLogins/${uid}`);
+    const repSnap = await repRef.once("value");
+    const prev = repSnap.val() || { count: 0, history: [] };
+    const history = Array.isArray(prev.history) ? prev.history.slice(-19) : [];
+    history.push(now);
+    await repRef.set({
+      ...baseData,
+      count: (prev.count || 0) + 1,
+      lastLoginAt: now,
+      history
+    });
+  } catch (err) {
+    console.warn("Login activity log skipped:", err);
+  }
+};
+
 /* ============================================================
    LUMINA EDU LK v2.4 — FIREBASE CONFIG, PRESENCE & 3-ACCOUNT SWITCHER
    - Real-time Online / Last Seen via .info/connected + onDisconnect()
@@ -8,14 +72,14 @@
    ============================================================ */
 
 const LUMINA_FIREBASE_CONFIG = {
-  apiKey: "AIzaSyAyZiC0KtZHpSd6vxqP7KiOM--ByD-uhqo",
-  authDomain: "mindspark-chat.firebaseapp.com",
-  databaseURL: "https://mindspark-chat-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "mindspark-chat",
-  storageBucket: "mindspark-chat.firebasestorage.app",
-  messagingSenderId: "933215576537",
-  appId: "1:933215576537:web:21a75e305a0031583df9c8",
-  measurementId: "G-8XEVR9GQ3E"
+  apiKey: "AIzaSyAaFO66T32opIAp7Z4b9bbSjI25PJa5BR0",
+  authDomain: "lumina-edu-lk.firebaseapp.com",
+  databaseURL: "https://lumina-edu-lk-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "lumina-edu-lk",
+  storageBucket: "lumina-edu-lk.firebasestorage.app",
+  messagingSenderId: "313840274034",
+  appId: "1:313840274034:web:b547decdd1d5d6d40c50eb",
+  measurementId: "G-MWWV4WK4L3"
 };
 
 const LUMINA_VAPID_KEY = "YOUR_FIREBASE_WEB_PUSH_VAPID_KEY";
