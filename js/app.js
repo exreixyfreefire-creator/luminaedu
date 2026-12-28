@@ -519,6 +519,7 @@ window.LuminaApp = (() => {
     document.getElementById("ob-username").value = profile.username || "";
     document.getElementById("ob-phone").value = profile.phone || "";
     if (document.getElementById("ob-hide-phone")) document.getElementById("ob-hide-phone").checked = !!profile.hidePhone;
+    if (document.getElementById("ob-hide-email")) document.getElementById("ob-hide-email").checked = !!profile.hideEmail;
     document.getElementById("ob-batch-year").value = profile.batchYear || "2027";
     document.getElementById("onboarding-modal").classList.remove("hidden");
   }
@@ -542,6 +543,7 @@ window.LuminaApp = (() => {
     document.getElementById("settings-username").value = profile.username || "";
     if (document.getElementById("settings-phone")) document.getElementById("settings-phone").value = profile.phone || "";
     if (document.getElementById("settings-hide-phone")) document.getElementById("settings-hide-phone").checked = !!profile.hidePhone;
+    if (document.getElementById("settings-hide-email")) document.getElementById("settings-hide-email").checked = !!profile.hideEmail;
     if (document.getElementById("settings-batch-year") && profile.batchYear) {
       document.getElementById("settings-batch-year").value = profile.batchYear;
     }
@@ -1666,12 +1668,13 @@ window.LuminaApp = (() => {
       p.username = document.getElementById("settings-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_") || p.username;
       p.phone = document.getElementById("settings-phone").value.trim();
       p.hidePhone = !!document.getElementById("settings-hide-phone")?.checked;
+      p.hideEmail = !!document.getElementById("settings-hide-email")?.checked;
       p.batchYear = document.getElementById("settings-batch-year").value;
       p.bio = document.getElementById("settings-bio").value.trim();
       window.LuminaFirebase.setProfile(p);
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({
-          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
+          name: p.name, username: p.username, phone: p.phone, hidePhone: p.hidePhone, hideEmail: p.hideEmail, batchYear: p.batchYear, bio: p.bio, dp: p.dp, cover: p.cover || ""
         });
       }
       window.LuminaToast?.("Profile updated!");
@@ -1802,6 +1805,7 @@ window.LuminaApp = (() => {
       const username = document.getElementById("ob-username").value.trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
       const phone = document.getElementById("ob-phone").value.trim();
       const hidePhone = !!document.getElementById("ob-hide-phone")?.checked;
+      const hideEmail = !!document.getElementById("ob-hide-email")?.checked;
       const batchYear = document.getElementById("ob-batch-year").value;
       const errBox = document.getElementById("ob-error");
       errBox.classList.add("hidden");
@@ -1813,7 +1817,7 @@ window.LuminaApp = (() => {
       }
 
       const p = window.LuminaFirebase.profile;
-      const updates = { name, username, phone, hidePhone, batchYear, bio: `A/L ${batchYear} Student` };
+      const updates = { name, username, phone, hidePhone, hideEmail, batchYear, bio: `A/L ${batchYear} Student` };
       window.LuminaFirebase.setProfile({ ...p, ...updates });
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
         await window.LuminaFirebase.db.ref(`users/${p.uid}`).update(updates).catch(() => {});
@@ -1859,6 +1863,7 @@ window.LuminaApp = (() => {
         const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "");
         const phone = (document.getElementById("auth-phone")?.value || "").trim();
         const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
+        const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
         const batchYear = document.getElementById("auth-batch-year")?.value || "2027";
         if (!name || !username || !phone) {
           if (errBox) {
@@ -1867,7 +1872,7 @@ window.LuminaApp = (() => {
           }
           return;
         }
-        window.LuminaFirebase.setPendingSignupData({ name, username, phone, hidePhone, batchYear });
+        window.LuminaFirebase.setPendingSignupData({ name, username, phone, hidePhone, hideEmail, batchYear });
         window.LuminaFirebase.setAuthFlowMode("signup");
       } else {
         window.LuminaFirebase.setPendingSignupData(null);
@@ -2171,3 +2176,82 @@ window.LuminaApp = (() => {
     else renderHandoffOverlay();
   } catch (_) {}
 })();
+
+  // --- Pull-down-to-reveal Liquid Glass Search Bar ---
+  window.LuminaBindPullDownSearch = function bindPullDownSearch(scrollEl, wrapEl, inputEl) {
+    if (!scrollEl || !wrapEl || wrapEl.dataset.pdBound) return;
+    wrapEl.dataset.pdBound = "1";
+    let startY = 0;
+    let tracking = false;
+    let wheelAccum = 0;
+    let wheelResetTimer = null;
+
+    const show = (focus = false) => {
+      wrapEl.classList.add("revealed");
+      if (focus && inputEl) setTimeout(() => inputEl.focus(), 140);
+    };
+    const hideIfEmpty = () => {
+      if (!inputEl || !inputEl.value.trim()) {
+        wrapEl.classList.remove("revealed");
+      }
+    };
+
+    scrollEl.addEventListener("touchstart", (e) => {
+      if (scrollEl.scrollTop <= 2 && e.touches?.length === 1) {
+        startY = e.touches[0].clientY;
+        tracking = true;
+      } else {
+        tracking = false;
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("touchmove", (e) => {
+      if (!tracking || !e.touches?.length) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 42 && scrollEl.scrollTop <= 2) {
+        show(false);
+        tracking = false;
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("touchend", () => { tracking = false; }, { passive: true });
+
+    scrollEl.addEventListener("wheel", (e) => {
+      if (scrollEl.scrollTop <= 2 && e.deltaY < -8) {
+        wheelAccum += Math.abs(e.deltaY);
+        if (wheelAccum >= 32) {
+          show(false);
+          wheelAccum = 0;
+        }
+        clearTimeout(wheelResetTimer);
+        wheelResetTimer = setTimeout(() => { wheelAccum = 0; }, 350);
+      } else if (e.deltaY > 24 && scrollEl.scrollTop > 40) {
+        hideIfEmpty();
+      }
+    }, { passive: true });
+
+    scrollEl.addEventListener("scroll", () => {
+      if (scrollEl.scrollTop > 90 && (!inputEl || !inputEl.value.trim())) {
+        wrapEl.classList.remove("revealed");
+      }
+    }, { passive: true });
+
+    inputEl?.addEventListener("blur", () => {
+      setTimeout(hideIfEmpty, 180);
+    });
+  };
+
+  function initClassesPullDownSearch() {
+    const view = document.getElementById("view-classes");
+    const wrap = document.getElementById("global-search-wrap");
+    const input = document.getElementById("global-search-input");
+    if (view && wrap && input) {
+      window.LuminaBindPullDownSearch(view, wrap, input);
+    }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initClassesPullDownSearch);
+  } else {
+    initClassesPullDownSearch();
+  }
+

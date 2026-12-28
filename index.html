@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=8.0" />
+  <link rel="stylesheet" href="./css/style.css?v=9.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -71,6 +71,10 @@
                 <input type="checkbox" id="auth-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
                 <span>Hide my phone number</span>
               </label>
+              <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+                <input type="checkbox" id="auth-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
+                <span>Hide my email address</span>
+              </label>
             </div>
             <div class="input-group">
               <label for="auth-batch-year">A/L Study Year</label>
@@ -115,6 +119,10 @@
             <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
               <input type="checkbox" id="ob-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
               <span>Hide my phone number</span>
+            </label>
+            <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+              <input type="checkbox" id="ob-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
+              <span>Hide my email address</span>
             </label>
           </div>
           <div class="input-group">
@@ -313,8 +321,8 @@
           <p>Select your A/L batch to access Theory, Revision, and Paper Classes.</p>
         </div>
 
-        <div id="global-search-wrap" class="global-search-wrap">
-          <div class="global-search-box">
+        <div id="global-search-wrap" class="global-search-wrap pulldown-search-wrap">
+          <div class="global-search-box liquid-glass-search">
             <i class="fa-solid fa-magnifying-glass"></i>
             <input type="search" id="global-search-input" placeholder="Search lessons, recordings or papers (සිංහල / English)..." autocomplete="off" />
             <button type="button" id="global-search-clear" class="global-search-clear hidden" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
@@ -348,9 +356,11 @@
                 <button class="icon-btn" id="new-dm-btn" title="New Chat"><i class="fa-solid fa-plus"></i></button>
               </div>
             </div>
-            <div class="chat-search-box">
-              <i class="fa-solid fa-magnifying-glass"></i>
-              <input type="text" id="chat-search-input" placeholder="Search chats, channels, or @username..." />
+            <div id="chat-pulldown-search" class="pulldown-search-wrap">
+              <div class="chat-search-box liquid-glass-search">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="chat-search-input" placeholder="Search chats, channels, or @username..." autocomplete="off" />
+              </div>
             </div>
             <div class="chat-filter-pills">
               <button class="pill active" data-chat-filter="all">All</button>
@@ -495,6 +505,10 @@
                     <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:6px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
                       <input type="checkbox" id="settings-hide-phone" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
                       <span>Hide my phone number</span>
+                    </label>
+                    <label class="hide-phone-check" style="display:flex;align-items:center;gap:7px;margin-top:5px;font-size:0.8rem;color:var(--text-secondary);cursor:pointer;user-select:none;">
+                      <input type="checkbox" id="settings-hide-email" style="width:15px;height:15px;accent-color:var(--accent);cursor:pointer;margin:0;" />
+                      <span>Hide my email address</span>
                     </label>
                   </div>
                   <div class="input-group">
@@ -1127,7 +1141,14 @@
         <button type="button" class="new-chat-quick-btn" id="nc-new-group-btn"><i class="fa-solid fa-users"></i> New Group</button>
         <button type="button" class="new-chat-quick-btn" id="nc-self-chat-btn"><i class="fa-solid fa-note-sticky"></i> My Notes (You)</button>
       </div>
-      <div class="muted" style="font-size:0.76rem;font-weight:700;margin:0 0 8px 4px;text-transform:uppercase;">Contacts on Lumina</div>
+      <div class="nc-contacts-tabs">
+        <button type="button" class="nc-tab-btn active" id="nc-tab-my-contacts">
+          <i class="fa-solid fa-address-book"></i> My Contacts <span class="nc-tab-count" id="nc-my-count">0</span>
+        </button>
+        <button type="button" class="nc-tab-btn" id="nc-tab-all-users">
+          <i class="fa-solid fa-earth-asia"></i> Contacts on Lumina <span class="nc-tab-count" id="nc-all-count">0</span>
+        </button>
+      </div>
       <div id="new-chat-users-list" class="new-chat-users-list"></div>
     </div>
   </div>
@@ -1548,15 +1569,41 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=8.0"></script>
-  <script src="./js/syllabus-data.js?v=8.0"></script>
+  <script src="./js/firebase-config.js?v=9.0"></script>
+  <script src="./js/syllabus-data.js?v=9.0"></script>
   <script src="./js/pdf-viewer.js?v=5.5"></script>
-  <script src="./js/video-player.js?v=8.0"></script>
-  <script src="./js/image-cropper.js?v=8.0"></script>
-  <script src="./js/fx-engine.js?v=8.0"></script>
-  <script src="./js/chat-engine.js?v=8.0"></script>
-  <script src="./js/admin-panel.js?v=8.0"></script>
-  <script src="./js/app.js?v=8.0"></script>
-  <script src="./js/lumina-ai.js?v=8.0"></script>
+  <script src="./js/video-player.js?v=9.0"></script>
+  <script src="./js/image-cropper.js?v=9.0"></script>
+  <script src="./js/fx-engine.js?v=9.0"></script>
+  <script src="./js/chat-engine.js?v=9.0"></script>
+  <script src="./js/admin-panel.js?v=9.0"></script>
+  <script src="./js/app.js?v=9.0"></script>
+  <script src="./js/lumina-ai.js?v=9.0"></script>
+
+  <!-- SAVE / EDIT CONTACT MODAL -->
+  <div id="save-contact-modal" class="modal-backdrop hidden">
+    <div class="glass-card auth-card" style="max-width:380px;">
+      <div class="modal-header">
+        <h3 id="save-contact-title">Save Contact</h3>
+        <button class="icon-btn" id="close-save-contact-modal"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+        <img id="sc-avatar" src="./assets/lumina-logo.png" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--accent);" />
+        <div style="min-width:0;">
+          <div id="sc-orig-name" style="font-weight:700;font-size:0.95rem;"></div>
+          <div id="sc-orig-handle" class="muted" style="font-size:0.78rem;"></div>
+        </div>
+      </div>
+      <div class="input-group">
+        <label for="sc-alias-input">Custom Name</label>
+        <input type="text" id="sc-alias-input" placeholder="Enter a name to save this contact..." maxlength="60" autocomplete="off" />
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <button type="button" class="btn-primary" id="sc-save-btn" style="flex:1;"><i class="fa-solid fa-check"></i> Save</button>
+        <button type="button" class="btn-glass hidden" id="sc-remove-btn" style="color:#fb7185;"><i class="fa-solid fa-trash"></i></button>
+      </div>
+    </div>
+  </div>
+
 </body>
 </html>

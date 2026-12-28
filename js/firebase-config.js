@@ -281,6 +281,7 @@ window.LuminaFirebase = (() => {
         if (pendingSignupData.username) updates.username = pendingSignupData.username;
         if (pendingSignupData.phone) updates.phone = pendingSignupData.phone;
         if (typeof pendingSignupData.hidePhone === "boolean") updates.hidePhone = pendingSignupData.hidePhone;
+        if (typeof pendingSignupData.hideEmail === "boolean") updates.hideEmail = pendingSignupData.hideEmail;
         if (pendingSignupData.batchYear) updates.batchYear = pendingSignupData.batchYear;
         pendingSignupData = null;
       }
@@ -303,6 +304,7 @@ window.LuminaFirebase = (() => {
       username: cleanUsername,
       phone: p.phone || "",
       hidePhone: !!p.hidePhone,
+      hideEmail: !!p.hideEmail,
       batchYear: p.batchYear || "",
       email: user.email || "",
       dp: user.photoURL || "./assets/lumina-logo.png",
@@ -415,6 +417,7 @@ window.LuminaFirebase = (() => {
         batchYear: acc.batchYear || "",
         phone: acc.phone || "",
         hidePhone: !!acc.hidePhone,
+        hideEmail: !!acc.hideEmail,
         isAdmin: isSuperAdmin(acc.email)
       };
       if (isLive && db && acc.uid) {

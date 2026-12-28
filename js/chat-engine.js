@@ -67,6 +67,10 @@ window.LuminaChat = (() => {
   let mutedRooms = {};
   let archivedRooms = {};
   let pinnedRooms = [];
+  let myContacts = {};
+  let activeNewChatTab = "my";
+  let statusPreloadCache = new Map();
+  let saveContactTargetUser = null;
   const DEFAULT_PINNED_ROOMS = ["lumina_edu_lk", "lumina_note_sharing"];
   const MAX_USER_PINNED_CHATS = 5;
   let deletedRooms = {};
@@ -93,6 +97,7 @@ window.LuminaChat = (() => {
     archivedRooms = readJson("lumina_archived_rooms", "{}");
     const rawPinned = readJson("lumina_pinned_chats", "[]");
     pinnedRooms = Array.isArray(rawPinned) ? rawPinned.slice(0, MAX_USER_PINNED_CHATS) : [];
+    try { myContacts = JSON.parse(localStorage.getItem(lsKey("lumina_my_contacts")) || "{}"); } catch { myContacts = {}; }
     deletedRooms = readJson("lumina_deleted_rooms", "{}");
     clearedAtByRoom = readJson("lumina_cleared_at", "{}");
     hiddenMsgIds = readJson("lumina_hidden_msgs", "{}");
@@ -271,6 +276,80 @@ window.LuminaChat = (() => {
   }
 
   // Always resolves the RIGHT name & DP for DMs (never shows your own name!) and channels (never shows "Chat"!)
+  function getContactDisplayName(uid, fallbackName) {
+    if (!uid) return fallbackName || "Lumina Student";
+    const c = myContacts && myContacts[uid];
+    if (c && c.alias && c.alias.trim()) return c.alias.trim();
+    const u = usersDirectory[uid];
+    return (u && u.name) || fallbackName || "Lumina Student";
+  }
+
+  function openSaveContactModal(user) {
+    if (!user || !user.uid) return;
+    saveContactTargetUser = user;
+    const modal = document.getElementById("save-contact-modal");
+    const existing = myContacts[user.uid];
+    document.getElementById("save-contact-title").textContent = existing ? "Edit Contact" : "Save Contact";
+    document.getElementById("sc-avatar").src = user.dp || "./assets/lumina-logo.png";
+    document.getElementById("sc-orig-name").textContent = user.name || "Lumina Student";
+    document.getElementById("sc-orig-handle").textContent = `@${user.username || "student"}`;
+    const input = document.getElementById("sc-alias-input");
+    input.value = existing?.alias || user.name || "";
+    const removeBtn = document.getElementById("sc-remove-btn");
+    removeBtn?.classList.toggle("hidden", !existing);
+    modal?.classList.remove("hidden");
+    setTimeout(() => { input.focus(); input.select(); }, 90);
+  }
+
+  function bindSaveContactModal() {
+    if (window._luminaSaveContactBound) return;
+    window._luminaSaveContactBound = true;
+    const modal = document.getElementById("save-contact-modal");
+    document.getElementById("close-save-contact-modal")?.addEventListener("click", () => modal?.classList.add("hidden"));
+    document.getElementById("sc-save-btn")?.addEventListener("click", async () => {
+      if (!saveContactTargetUser?.uid) return;
+      const uid = saveContactTargetUser.uid;
+      const alias = (document.getElementById("sc-alias-input")?.value || "").trim() || saveContactTargetUser.name || "Lumina Contact";
+      const entry = { alias, savedAt: Date.now() };
+      myContacts[uid] = entry;
+      localStorage.setItem(lsKey("lumina_my_contacts"), JSON.stringify(myContacts));
+      const myUid = window.LuminaFirebase.profile?.uid;
+      if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`contacts/${myUid}/${uid}`).set(entry).catch(() => {});
+      }
+      modal?.classList.add("hidden");
+      renderChatList();
+      renderNewChatUsersList();
+      renderStatusFeed();
+      if (activeRoomId) refreshActiveRoomHeader();
+      const popupName = document.getElementById("popup-user-name");
+      if (popupName && !document.getElementById("user-profile-modal")?.classList.contains("hidden")) {
+        popupName.textContent = alias;
+      }
+      const contactBtn = document.getElementById("popup-add-contact-btn");
+      if (contactBtn && !document.getElementById("user-profile-modal")?.classList.contains("hidden")) {
+        contactBtn.innerHTML = `<i class="fa-solid fa-pen"></i> Edit Contact`;
+      }
+      window.LuminaToast?.(`Saved as "${alias}"!`);
+    });
+    document.getElementById("sc-remove-btn")?.addEventListener("click", async () => {
+      if (!saveContactTargetUser?.uid) return;
+      const uid = saveContactTargetUser.uid;
+      delete myContacts[uid];
+      localStorage.setItem(lsKey("lumina_my_contacts"), JSON.stringify(myContacts));
+      const myUid = window.LuminaFirebase.profile?.uid;
+      if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`contacts/${myUid}/${uid}`).remove().catch(() => {});
+      }
+      modal?.classList.add("hidden");
+      renderChatList();
+      renderNewChatUsersList();
+      renderStatusFeed();
+      if (activeRoomId) refreshActiveRoomHeader();
+      window.LuminaToast?.("Removed from My Contacts.");
+    });
+  }
+
   function getRoomDisplayInfo(room) {
     if (!room) return { name: "Chat", dp: "./assets/lumina-logo.png" };
     const myUid = window.LuminaFirebase.profile?.uid;
@@ -290,7 +369,7 @@ window.LuminaChat = (() => {
         const fallbackName = room.memberNames?.[otherUid] || (room.name && room.name !== window.LuminaFirebase.profile?.name ? room.name : "Lumina Member");
         const fallbackDp = room.memberDps?.[otherUid] || "./assets/lumina-logo.png";
         return {
-          name: (u && u.name) || fallbackName || "Lumina Member",
+          name: getContactDisplayName(otherUid, (u && u.name) || fallbackName || "Lumina Member"),
           dp: (u && u.dp) || fallbackDp
         };
       }
@@ -500,6 +579,18 @@ window.LuminaChat = (() => {
       }
     });
 
+    // Sync saved custom contacts from Firebase
+    if (myUid) {
+      db.ref(`contacts/${myUid}`).on("value", (snap) => {
+        myContacts = snap.val() || {};
+        localStorage.setItem(lsKey("lumina_my_contacts"), JSON.stringify(myContacts));
+        renderChatList();
+        renderNewChatUsersList();
+        if (activeRoomId) refreshActiveRoomHeader();
+        renderStatusFeed();
+      });
+    }
+
     db.ref("statuses").on("value", (snap) => {
       const val = snap.val() || {};
       const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -515,6 +606,7 @@ window.LuminaChat = (() => {
       });
       statusesList = fresh.sort((a, b) => (b.ts || 0) - (a.ts || 0));
       renderStatusFeed();
+      preloadAllStatuses(statusesList);
       if (activeStatusId) updateOpenStatusViewer();
     });
   }
@@ -527,7 +619,23 @@ window.LuminaChat = (() => {
     const u = usersDirectory[uid];
     const p = presenceMap[uid] || u;
     if (!p) return "Offline";
-    if (u?.privacy?.lastSeen === "nobody") return "Tap name to view profile";
+    const myPrivacy = localStorage.getItem("lumina_privacy_last_seen")
+      || window.LuminaFirebase.profile?.privacy?.lastSeen
+      || "everyone";
+    const targetPrivacy = u?.privacy?.lastSeen || "everyone";
+    const isSavedInMyContacts = !!(myContacts && myContacts[uid]);
+
+    // Strict reciprocal WhatsApp rule
+    if (myPrivacy === "nobody" || targetPrivacy === "nobody") {
+      return "Tap name to view profile";
+    }
+    if (myPrivacy === "contacts" && !isSavedInMyContacts) {
+      return "Tap name to view profile";
+    }
+    if (targetPrivacy === "contacts" && !isSavedInMyContacts) {
+      return "Tap name to view profile";
+    }
+
     if (p.online) return "Online";
     if (!p.lastSeen) return "Offline";
     const d = new Date(p.lastSeen);
@@ -1025,6 +1133,26 @@ window.LuminaChat = (() => {
       document.getElementById("new-chat-modal").classList.add("hidden");
     });
     document.getElementById("new-chat-user-search")?.addEventListener("input", renderNewChatUsersList);
+    document.getElementById("nc-tab-my-contacts")?.addEventListener("click", () => {
+      activeNewChatTab = "my";
+      document.getElementById("nc-tab-my-contacts")?.classList.add("active");
+      document.getElementById("nc-tab-all-users")?.classList.remove("active");
+      renderNewChatUsersList();
+    });
+    document.getElementById("nc-tab-all-users")?.addEventListener("click", () => {
+      activeNewChatTab = "all";
+      document.getElementById("nc-tab-all-users")?.classList.add("active");
+      document.getElementById("nc-tab-my-contacts")?.classList.remove("active");
+      renderNewChatUsersList();
+    });
+    bindSaveContactModal();
+    if (window.LuminaBindPullDownSearch) {
+      window.LuminaBindPullDownSearch(
+        document.getElementById("chat-list-container"),
+        document.getElementById("chat-pulldown-search"),
+        document.getElementById("chat-search-input")
+      );
+    }
     document.getElementById("nc-new-group-btn")?.addEventListener("click", () => {
       document.getElementById("new-chat-modal").classList.add("hidden");
       createNewGroup();
@@ -1453,9 +1581,12 @@ window.LuminaChat = (() => {
         ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
         : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media")));
     document.getElementById("msg-ctx-preview").textContent = preview;
-    ["msg-ctx-reply", "msg-ctx-ask-ai", "msg-ctx-forward", "msg-ctx-copy", "msg-ctx-info", "msg-ctx-reactions"].forEach((id) => {
+    const myUid = window.LuminaFirebase.profile?.uid;
+    const isMine = !!(myUid && msg.senderId === myUid);
+    ["msg-ctx-reply", "msg-ctx-ask-ai", "msg-ctx-forward", "msg-ctx-copy", "msg-ctx-reactions"].forEach((id) => {
       document.getElementById(id)?.classList.toggle("hidden", isDeleted);
     });
+    document.getElementById("msg-ctx-info")?.classList.toggle("hidden", isDeleted || !isMine);
     const favBtn = document.getElementById("msg-ctx-fav-sticker");
     if (favBtn) {
       if (!isDeleted && msg.stickerUrl) {
@@ -1528,8 +1659,8 @@ window.LuminaChat = (() => {
   }
 
   function getReceiptDisplayName(uid) {
-    if (uid === window.LuminaFirebase.profile?.uid) return "You";
     const u = usersDirectory[uid];
+    if (myContacts?.[uid]?.alias) return myContacts[uid].alias;
     if (u?.name) return u.name;
     if (u?.username) return `@${u.username}`;
     return "Lumina User";
@@ -1581,15 +1712,16 @@ window.LuminaChat = (() => {
       const seenMap = msg.seenBy && typeof msg.seenBy === "object" ? msg.seenBy : {};
       const deliveredMap = msg.deliveredBy && typeof msg.deliveredBy === "object" ? msg.deliveredBy : {};
       const senderId = msg.senderId || "";
+      const myUid = window.LuminaFirebase.profile?.uid || "";
 
       const readEntries = Object.entries(seenMap)
-        .filter(([uid, ts]) => uid && uid !== senderId && Number(ts) > 0)
+        .filter(([uid, ts]) => uid && uid !== senderId && uid !== myUid && Number(ts) > 0)
         .map(([uid, ts]) => ({ uid, ts: Number(ts) }))
         .sort((a, b) => b.ts - a.ts);
       const readUidSet = new Set(readEntries.map((x) => x.uid));
 
       const deliveredEntries = Object.entries(deliveredMap)
-        .filter(([uid, ts]) => uid && uid !== senderId && !readUidSet.has(uid) && Number(ts) > 0)
+        .filter(([uid, ts]) => uid && uid !== senderId && uid !== myUid && !readUidSet.has(uid) && Number(ts) > 0)
         .map(([uid, ts]) => ({ uid, ts: Number(ts) }))
         .sort((a, b) => b.ts - a.ts);
 
@@ -1601,12 +1733,12 @@ window.LuminaChat = (() => {
       renderReceiptEntries(
         document.getElementById("msg-info-read-list"),
         readEntries,
-        msg.seenAt && !readEntries.length ? `Read ${formatReceiptTime(msg.seenAt)}` : "No one has read this yet"
+        "No one has read this yet"
       );
       renderReceiptEntries(
         document.getElementById("msg-info-delivered-list"),
         deliveredEntries,
-        readEntries.length > 0 ? "Everyone who received it has read it" : (msg.deliveredAt ? `Delivered ${formatReceiptTime(msg.deliveredAt)}` : "Waiting for delivery...")
+        readEntries.length > 0 ? "Everyone who received it has read it" : "Waiting for delivery..."
       );
 
       const legacyNote = document.getElementById("msg-info-legacy-note");
@@ -1898,31 +2030,49 @@ window.LuminaChat = (() => {
     if (!listEl) return;
     const q = (document.getElementById("new-chat-user-search")?.value || "").toLowerCase();
     const myUid = window.LuminaFirebase.profile?.uid;
-    const allUsers = Object.values(usersDirectory)
-      .filter((u) => u && u.uid !== myUid && u.uid !== "u_admin")
+    const rawAll = Object.values(usersDirectory).filter((u) => u && u.uid !== myUid && u.uid !== "u_admin");
+    const rawMy = rawAll.filter((u) => !!(myContacts && myContacts[u.uid]));
+
+    const myCntEl = document.getElementById("nc-my-count");
+    const allCntEl = document.getElementById("nc-all-count");
+    if (myCntEl) myCntEl.textContent = String(rawMy.length);
+    if (allCntEl) allCntEl.textContent = String(rawAll.length);
+
+    const pool = activeNewChatTab === "my" ? rawMy : rawAll;
+    const filtered = pool
       .filter((u) => {
         if (!q) return true;
         const cleanQ = q.replace(/^@/, "");
-        if (u.hidePhone) {
-          return (u.username || "").toLowerCase().includes(cleanQ);
+        const alias = (myContacts[u.uid]?.alias || "").toLowerCase();
+        if (alias.includes(q)) return true;
+        if (u.hidePhone && !alias) {
+          return (u.username || "").toLowerCase().includes(cleanQ) || (u.name || "").toLowerCase().includes(q);
         }
         return (
           (u.name || "").toLowerCase().includes(q) ||
           (u.username || "").toLowerCase().includes(cleanQ) ||
-          (u.phone || "").toLowerCase().includes(q)
+          (!u.hidePhone && (u.phone || "").toLowerCase().includes(q)) ||
+          (!u.hideEmail && (u.email || "").toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+      .sort((a, b) => getContactDisplayName(a.uid, a.name).localeCompare(getContactDisplayName(b.uid, b.name)));
 
-    if (!allUsers.length) {
-      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;">No matching users found.</div>`;
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:18px;">${
+        activeNewChatTab === "my"
+          ? "No saved contacts yet. Open <strong>Contacts on Lumina</strong> to save friends!"
+          : "No matching users found."
+      }</div>`;
       return;
     }
 
-    listEl.innerHTML = allUsers.map((u) => {
-      const isOnline = !!(presenceMap[u.uid]?.online || u.online);
+    listEl.innerHTML = filtered.map((u) => {
+      const dispName = getContactDisplayName(u.uid, u.name || "Lumina Student");
+      const isSaved = !!myContacts[u.uid];
+      const isOnline = formatPresence(u.uid) === "Online";
       const subParts = [`@${u.username || "student"}`];
       if (!u.hidePhone && u.phone) subParts.push(u.phone);
+      if (!u.hideEmail && u.email) subParts.push(u.email);
       if (u.batchYear) subParts.push(`${u.batchYear} A/L`);
       return `
         <div class="new-chat-user-row" data-start-dm="${u.uid}">
@@ -1931,13 +2081,23 @@ window.LuminaChat = (() => {
             ${isOnline ? '<span class="online-dot-badge"></span>' : ""}
           </div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:700;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(u.name || "Lumina Student")}</div>
+            <div style="font-weight:700;font-size:0.95rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(dispName)}</div>
             <div class="muted" style="font-size:0.75rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(subParts.join(" • "))}</div>
           </div>
-          <i class="fa-solid fa-chevron-right" style="color:var(--text-secondary);font-size:0.8rem;"></i>
+          <button type="button" class="nc-edit-contact-btn" data-edit-contact="${u.uid}" title="${isSaved ? "Edit Contact" : "Save Contact"}">
+            <i class="fa-solid ${isSaved ? "fa-pen" : "fa-user-plus"}"></i>
+          </button>
         </div>
       `;
     }).join("");
+
+    listEl.querySelectorAll("[data-edit-contact]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const target = usersDirectory[btn.dataset.editContact];
+        if (target) openSaveContactModal(target);
+      });
+    });
 
     listEl.querySelectorAll("[data-start-dm]").forEach((row) => {
       row.addEventListener("click", () => {
@@ -3991,9 +4151,11 @@ window.LuminaChat = (() => {
     const dpEl = document.getElementById("popup-user-dp");
     coverEl.src = user.cover || DEFAULT_COVER;
     dpEl.src = user.dp || "./assets/lumina-logo.png";
-    document.getElementById("popup-user-name").textContent = user.name || "Lumina Student";
+    const savedAlias = !user.isRoom ? myContacts?.[user.uid]?.alias : "";
+    document.getElementById("popup-user-name").textContent = savedAlias || user.name || "Lumina Student";
     const metaParts = [`@${user.username || "student"}`];
     if (!user.isRoom && !user.hidePhone && user.phone) metaParts.push(user.phone);
+    if (!user.isRoom && !user.hideEmail && user.email) metaParts.push(user.email);
     if (user.batchYear) metaParts.push(`${user.batchYear} A/L`);
     document.getElementById("popup-user-handle").textContent = metaParts.join(" • ");
     document.getElementById("popup-user-bio").textContent = user.bio || "Lumina Edu LK Member";
@@ -4012,30 +4174,13 @@ window.LuminaChat = (() => {
     const contactBtn = document.getElementById("popup-add-contact-btn");
     if (contactBtn) {
       contactBtn.classList.toggle("hidden", isSelfOrRoom);
+      const isSaved = !!(user.uid && myContacts?.[user.uid]);
+      contactBtn.innerHTML = isSaved
+        ? `<i class="fa-solid fa-pen"></i> Edit Contact`
+        : `<i class="fa-solid fa-address-book"></i> Add to Contacts`;
       contactBtn.onclick = () => {
-        const safeName = (user.name || user.username || "Lumina Contact").replace(/[\r\n;]/g, " ");
-        const safeHandle = (user.username || "").replace(/[\r\n;]/g, "");
-        const safeBio = (user.bio || "Lumina Edu LK Member").replace(/[\r\n]/g, " ");
-        const lines = [
-          "BEGIN:VCARD",
-          "VERSION:3.0",
-          `FN:${safeName}`,
-          `N:${safeName};;;;`,
-          safeHandle ? `NICKNAME:@${safeHandle}` : "",
-          (!user.hidePhone && user.phone) ? `TEL;TYPE=CELL:${user.phone.replace(/[^\d+]/g, "")}` : "",
-          `NOTE:${safeBio}${user.batchYear ? ` (${user.batchYear} A/L)` : ""}`,
-          "END:VCARD"
-        ].filter(Boolean).join("\r\n");
-        const blob = new Blob([lines], { type: "text/vcard;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${safeName.replace(/\s+/g, "_")}.vcf`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        window.LuminaToast?.(`Contact card saved for ${safeName}!`);
+        bindSaveContactModal();
+        openSaveContactModal(user);
       };
     }
     document.getElementById("user-profile-modal").classList.remove("hidden");
@@ -4189,6 +4334,50 @@ window.LuminaChat = (() => {
     }
   }
 
+  async function preloadAllStatuses(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    let cache = null;
+    try {
+      if ("caches" in window) cache = await caches.open("lumina-status-cache-v1");
+    } catch {}
+    for (const s of list) {
+      const url = s.mediaUrl;
+      if (!url || statusPreloadCache.has(url)) continue;
+      statusPreloadCache.set(url, { status: "loading", blobUrl: null });
+      (async () => {
+        try {
+          if (cache) {
+            let res = await cache.match(url);
+            if (!res) {
+              res = await fetch(url, { mode: "cors" });
+              if (res.ok) await cache.put(url, res.clone()).catch(() => {});
+            }
+            if (res && res.ok) {
+              const blob = await res.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              statusPreloadCache.set(url, { status: "ready", blobUrl });
+              return;
+            }
+          }
+          // Fallback preload for non-CORS media
+          if (s.mediaType?.startsWith("video/")) {
+            const v = document.createElement("video");
+            v.preload = "auto";
+            v.muted = true;
+            v.src = url;
+            v.load();
+          } else {
+            const img = new Image();
+            img.src = url;
+          }
+          statusPreloadCache.set(url, { status: "warm", blobUrl: null });
+        } catch {
+          statusPreloadCache.set(url, { status: "error", blobUrl: null });
+        }
+      })();
+    }
+  }
+
   function formatRelativeAgo(ts) {
     const diff = Math.max(0, Date.now() - (ts || Date.now()));
     const mins = Math.floor(diff / 60000);
@@ -4255,8 +4444,14 @@ window.LuminaChat = (() => {
 
     const otherGroups = Object.entries(byUser)
       .filter(([uid]) => uid !== myUid)
-      .map(([uid, arr]) => ({ uid, arr, latest: arr[arr.length - 1] }))
-      .sort((a, b) => (b.latest.ts || 0) - (a.latest.ts || 0));
+      .map(([uid, arr]) => {
+        const allSeen = arr.every((s) => myUid && s.views && s.views[myUid]);
+        return { uid, arr, latest: arr[arr.length - 1], allSeen };
+      })
+      .sort((a, b) => {
+        if (a.allSeen !== b.allSeen) return a.allSeen ? 1 : -1;
+        return (b.latest.ts || 0) - (a.latest.ts || 0);
+      });
 
     if (recentLbl) recentLbl.classList.toggle("hidden", !otherGroups.length);
 
@@ -4265,16 +4460,16 @@ window.LuminaChat = (() => {
       return;
     }
 
-    box.innerHTML = otherGroups.map(({ uid, arr, latest }) => {
-      const allSeen = arr.every((s) => myUid && s.views && s.views[myUid]);
+    box.innerHTML = otherGroups.map(({ uid, arr, latest, allSeen }) => {
+      const dispName = getContactDisplayName(uid, latest.name || "Lumina Student");
       return `
         <div class="wa-status-row" data-open-user-status="${uid}">
           <div class="wa-status-avatar-wrap ${allSeen ? "ring-seen" : "ring-unseen"}">
             <img src="${latest.dp || "./assets/lumina-logo.png"}" alt="" />
           </div>
           <div class="wa-status-info">
-            <div class="wa-status-name">${escapeHtml(latest.name || "Lumina Student")}</div>
-            <div class="wa-status-sub">${formatRelativeAgo(latest.ts)}${arr.length > 1 ? ` • ${arr.length} updates` : ""}</div>
+            <div class="wa-status-name">${escapeHtml(dispName)}</div>
+            <div class="wa-status-sub">${formatRelativeAgo(latest.ts)}${arr.length > 1 ? ` • ${arr.length} updates` : ""}${allSeen ? " • Viewed" : ""}</div>
           </div>
         </div>
       `;
@@ -4386,7 +4581,7 @@ window.LuminaChat = (() => {
     }
 
     document.getElementById("sv-dp").src = s.dp || "./assets/lumina-logo.png";
-    document.getElementById("sv-name").textContent = isMine ? "My status" : (s.name || "Lumina Student");
+    document.getElementById("sv-name").textContent = isMine ? "My status" : getContactDisplayName(s.uid, s.name || "Lumina Student");
     document.getElementById("sv-time").textContent = formatRelativeAgo(s.ts);
     document.getElementById("sv-delete-btn")?.classList.toggle("hidden", !isMine);
     document.getElementById("sv-views-trigger-wrap")?.classList.toggle("hidden", !isMine);
@@ -4396,9 +4591,26 @@ window.LuminaChat = (() => {
     const capEl = document.getElementById("sv-caption");
     const isVideo = !!(s.mediaUrl && s.mediaType?.startsWith("video/"));
     if (s.mediaUrl) {
-      mediaBox.innerHTML = isVideo
-        ? `<video autoplay playsinline id="sv-active-video" src="${s.mediaUrl}"></video>`
-        : `<img src="${s.mediaUrl}" alt="Status" />`;
+      const cached = statusPreloadCache.get(s.mediaUrl);
+      const srcToUse = cached?.blobUrl || s.mediaUrl;
+      if (isVideo) {
+        mediaBox.innerHTML = `
+          <div class="sv-loading-spinner" id="sv-video-loader"><i class="fa-solid fa-spinner fa-spin"></i></div>
+          <video autoplay playsinline preload="auto" id="sv-active-video" src="${srcToUse}"></video>
+        `;
+        const vEl = document.getElementById("sv-active-video");
+        const loader = document.getElementById("sv-video-loader");
+        if (vEl && loader) {
+          const hideLoader = () => loader.classList.add("hidden");
+          vEl.addEventListener("canplay", hideLoader, { once: true });
+          vEl.addEventListener("playing", hideLoader, { once: true });
+          vEl.addEventListener("loadeddata", hideLoader, { once: true });
+          vEl.addEventListener("waiting", () => loader.classList.remove("hidden"));
+          if (vEl.readyState >= 2) hideLoader();
+        }
+      } else {
+        mediaBox.innerHTML = `<img src="${srcToUse}" alt="Status" />`;
+      }
       if (capEl) {
         capEl.textContent = s.caption || "";
         capEl.classList.toggle("hidden", !s.caption);
