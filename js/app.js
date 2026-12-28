@@ -1745,11 +1745,35 @@ window.LuminaApp = (() => {
       if (dpPrev) dpPrev.src = finalUrl;
       if (topDp) topDp.src = finalUrl;
       window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      let synced = false;
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        await window.LuminaFirebase.db.ref(`users/${p.uid}/dp`).set(finalUrl).catch(() => {});
+        try {
+          await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ dp: finalUrl, updatedAt: Date.now() });
+          synced = true;
+        } catch (err1) {
+          // Retry with ultra-compact JPEG guaranteed to fit Firebase RTDB rules/size
+          const tinyDp = await compressBlobToCompactDataUrl(file, 160, 160, 0.56);
+          if (tinyDp) {
+            try {
+              await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ dp: tinyDp, updatedAt: Date.now() });
+              finalUrl = tinyDp;
+              p.dp = tinyDp;
+              window.LuminaFirebase.setProfile(p);
+              if (dpPrev) dpPrev.src = tinyDp;
+              if (topDp) topDp.src = tinyDp;
+              window.LuminaFirebase.saveAccountToSwitcher?.(p);
+              synced = true;
+            } catch (err2) {
+              console.error("DP sync failed:", err2);
+            }
+          }
+        }
+      } else {
+        synced = true;
       }
+      window.LuminaChat?.syncMyAvatarToRooms?.("dp", finalUrl);
       renderAccountSwitcher();
-      window.LuminaToast?.("Profile photo updated!");
+      window.LuminaToast?.(synced ? "Profile photo updated for everyone!" : "Saved locally, but could not sync to server.");
     });
 
     document.getElementById("settings-cover-file")?.addEventListener("change", async (e) => {
@@ -1785,10 +1809,32 @@ window.LuminaApp = (() => {
       const covPrev = document.getElementById("settings-cover-preview");
       if (covPrev) covPrev.src = finalUrl;
       window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      let synced = false;
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        await window.LuminaFirebase.db.ref(`users/${p.uid}/cover`).set(finalUrl).catch(() => {});
+        try {
+          await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ cover: finalUrl, updatedAt: Date.now() });
+          synced = true;
+        } catch (err1) {
+          const tinyCover = await compressBlobToCompactDataUrl(file, 420, 180, 0.52);
+          if (tinyCover) {
+            try {
+              await window.LuminaFirebase.db.ref(`users/${p.uid}`).update({ cover: tinyCover, updatedAt: Date.now() });
+              finalUrl = tinyCover;
+              p.cover = tinyCover;
+              window.LuminaFirebase.setProfile(p);
+              if (covPrev) covPrev.src = tinyCover;
+              window.LuminaFirebase.saveAccountToSwitcher?.(p);
+              synced = true;
+            } catch (err2) {
+              console.error("Cover sync failed:", err2);
+            }
+          }
+        }
+      } else {
+        synced = true;
       }
-      window.LuminaToast?.("Cover photo updated!");
+      window.LuminaChat?.syncMyAvatarToRooms?.("cover", finalUrl);
+      window.LuminaToast?.(synced ? "Cover photo updated for everyone!" : "Saved locally, but could not sync to server.");
     });
 
     document.getElementById("settings-dp-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));

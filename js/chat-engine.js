@@ -459,7 +459,7 @@ window.LuminaChat = (() => {
           setTimeout(() => {
             const totalMissed = getUnreadNotifications().reduce((sum, x) => sum + x.count, 0);
             if (totalMissed > 0) {
-              window.LuminaToast?.(`📩 ඔබ offline සිටි කාලයේ අලුත් මැසේජස් ${totalMissed}ක් ලැබී ඇත!`);
+              /* offline missed-messages toast removed per user request */
             }
           }, 1800);
         }
@@ -2200,9 +2200,16 @@ window.LuminaChat = (() => {
       const isArch = !!archivedRooms[r.id];
       if (currentFilter === "archived") return isArch;
       if (isArch) return false;
+      const myUidFilter = window.LuminaFirebase.profile?.uid;
+      const isDm = isDmRoom(r, r.id);
+      if (currentFilter === "chats" && !isDm) return false;
       if (currentFilter === "channels" && r.type !== "channel") return false;
       if (currentFilter === "groups" && r.type !== "group") return false;
       if (currentFilter === "unread" && getUnreadCount(r.id) === 0) return false;
+      // Never show empty DMs in chat list when user only viewed a contact/member
+      if (isDm && r.id !== `dm_${myUidFilter}_self` && r.id !== activeRoomId) {
+        if (getVisibleMessages(r.id).length === 0) return false;
+      }
       const disp = getRoomDisplayInfo(r);
       if (q && !disp.name.toLowerCase().includes(q)) return false;
       return true;
@@ -2241,7 +2248,20 @@ window.LuminaChat = (() => {
       const myUid = window.LuminaFirebase.profile?.uid;
       const sentTickHtml = (last && myUid && last.senderId === myUid) ? `<span class="chat-list-tick">${renderTickIcon(last)}</span>` : "";
       const isDeletedLast = !!last?.deletedForEveryone;
-      const preview = last ? (isDeletedLast ? `This Message Deleted By "${getDeletedByDisplayName(last)}"` : (last.text || (last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media"))) : "Tap to start chatting";
+      const isGroupOrChannel = r.type === "group" || r.type === "channel";
+      let senderPrefix = "";
+      if (last && isGroupOrChannel && !isDeletedLast && last.type !== "system") {
+        if (myUid && last.senderId === myUid) {
+          senderPrefix = "You: ";
+        } else if (last.senderId) {
+          const sName = getContactDisplayName(last.senderId, last.senderName || "Member");
+          senderPrefix = `${sName}: `;
+        } else if (last.senderName) {
+          senderPrefix = `${last.senderName}: `;
+        }
+      }
+      const rawPreview = last ? (isDeletedLast ? `This Message Deleted By "${getDeletedByDisplayName(last)}"` : (last.text || (last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media"))) : "Tap to start chatting";
+      const preview = senderPrefix ? `${senderPrefix}${rawPreview}` : rawPreview;
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
           <img src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
@@ -4228,18 +4248,10 @@ window.LuminaChat = (() => {
         dp: otherUser.dp || "./assets/lumina-logo.png",
         members: [me.uid, otherUser.uid],
         memberNames,
-        memberDps
+        memberDps,
+        _draft: true
       };
       messagesByRoom[dmId] = [];
-      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-        await window.LuminaFirebase.db.ref(`rooms/${dmId}`).set({
-          type: "dm",
-          members: { [me.uid]: true, [otherUser.uid]: true },
-          memberNames,
-          memberDps,
-          createdAt: Date.now()
-        }).catch(() => {});
-      }
     }
     ensureRoomMessageListener(dmId);
     window.LuminaApp?.switchView("messages");
@@ -4831,6 +4843,44 @@ window.LuminaChat = (() => {
     return out.sort((a, b) => b.lastTs - a.lastTs);
   }
 
+  async function persistDraftRoomIfNeeded(roomId) {
+    const r = rooms[roomId];
+    if (!r || !r._draft) return;
+    delete r._draft;
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const memObj = {};
+      (Array.isArray(r.members) ? r.members : Object.keys(r.members || {})).forEach((u) => { if (u) memObj[u] = true; });
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}`).set({
+        type: r.type || "dm",
+        members: memObj,
+        memberNames: r.memberNames || {},
+        memberDps: r.memberDps || {},
+        createdAt: Date.now()
+      }).catch(() => {});
+    }
+  }
+
+  async function syncMyAvatarToRooms(field, url) {
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (!myUid || !url) return;
+    if (usersDirectory[myUid]) usersDirectory[myUid][field] = url;
+    renderChatList();
+    renderNewChatUsersList();
+    renderStatusFeed();
+    if (activeRoomId) refreshActiveRoomHeader();
+    if (field === "dp" && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const updates = {};
+      Object.values(rooms).forEach((r) => {
+        if (r && isDmRoom(r, r.id) && r.id !== `dm_${myUid}_self`) {
+          updates[`rooms/${r.id}/memberDps/${myUid}`] = url;
+        }
+      });
+      if (Object.keys(updates).length) {
+        await window.LuminaFirebase.db.ref().update(updates).catch(() => {});
+      }
+    }
+  }
+
   return {
     getRoomsSummary,
     getUnreadNotifications,
@@ -4845,6 +4895,7 @@ window.LuminaChat = (() => {
     renderChatList,
     closeMessageInfoModal,
     uploadFileToR2,
+    syncMyAvatarToRooms,
     getUsersDirectory: () => usersDirectory
   };
 })();

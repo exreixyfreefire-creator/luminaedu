@@ -345,20 +345,20 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 .pill.active { background: var(--accent-grad); color: #fff; border-color: transparent; }
 
 .chat-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 10px; }
-.chat-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 14px; cursor: pointer; width: 100%; min-width: 0; }
+.chat-item { display: flex; align-items: center; gap: 14px; padding: 12px 14px; min-height: 76px; border-radius: 12px; border-bottom: 1px solid rgba(255,255,255,0.06); cursor: pointer; width: 100%; min-width: 0; }
 @media (hover: hover) and (pointer: fine) {
   .chat-item:hover { background: rgba(255, 255, 255, 0.06); }
   .chat-item.active { background: rgba(56, 189, 248, 0.14); }
 }
 .chat-item { transition: background 0.18s ease-out; -webkit-tap-highlight-color: transparent; }
 .chat-item:active { background: rgba(255, 255, 255, 0.08); transition: background 0.04s ease; }
-.chat-item img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.chat-item img { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 .chat-item-body { flex: 1; min-width: 0; }
 .chat-item-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.chat-item-name { font-weight: 650; font-size: 1.05rem; letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-item-time { font-size: 0.7rem; color: var(--text-secondary); flex-shrink: 0; }
+.chat-item-name { font-weight: 700; font-size: 1.08rem; letter-spacing: -0.015em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-item-time { font-size: 0.78rem; color: var(--text-secondary); flex-shrink: 0; }
 .chat-item-bottom { display: flex; justify-content: space-between; align-items: center; margin-top: 3px; gap: 6px; }
-.chat-item-preview { font-size: 0.8rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-item-preview { font-size: 0.92rem; line-height: 1.32; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; word-break: break-word; }
 .unread-pill { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #06121f; font-size: 0.7rem; font-weight: 800; display: grid; place-items: center; flex-shrink: 0; }
 
 .chat-room-pane { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
@@ -3230,4 +3230,67 @@ body.low-end-device .ambient-orb {
   pointer-events: none;
 }
 .sv-loading-spinner.hidden { display: none; }
+
+/* === v9.2 WhatsApp-Exact Chat List Sizing & Grey Divider Lines === */
+#chat-list-container {
+  padding: 2px 0 96px !important;
+}
+#chat-list-container .chat-item {
+  position: relative;
+  display: flex !important;
+  align-items: center !important;
+  gap: 14px !important;
+  padding: 13px 16px !important;
+  min-height: 80px !important;
+  border-radius: 0 !important;
+  border-bottom: none !important;
+  margin: 0 !important;
+}
+#chat-list-container .chat-item::after {
+  content: "";
+  position: absolute;
+  left: 88px;
+  right: 16px;
+  bottom: 0;
+  height: 1px;
+  background: rgba(168, 173, 184, 0.28);
+  pointer-events: none;
+}
+#chat-list-container .chat-item:last-child::after {
+  display: none;
+}
+#chat-list-container .chat-item img {
+  width: 58px !important;
+  height: 58px !important;
+  border-radius: 50% !important;
+  object-fit: cover !important;
+  flex-shrink: 0 !important;
+}
+#chat-list-container .chat-item-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+#chat-list-container .chat-item-name {
+  font-size: 1.12rem !important;
+  font-weight: 700 !important;
+  line-height: 1.24 !important;
+  letter-spacing: -0.015em !important;
+}
+#chat-list-container .chat-item-time {
+  font-size: 0.8rem !important;
+  font-weight: 500 !important;
+}
+#chat-list-container .chat-item-preview {
+  font-size: 0.95rem !important;
+  line-height: 1.34 !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  white-space: normal !important;
+}
 
