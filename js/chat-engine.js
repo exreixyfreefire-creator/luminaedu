@@ -1456,8 +1456,7 @@ window.LuminaChat = (() => {
         return (
           (u.name || "").toLowerCase().includes(q) ||
           (u.username || "").toLowerCase().includes(cleanQ) ||
-          (u.phone || "").toLowerCase().includes(q) ||
-          (u.email || "").toLowerCase().includes(q)
+          (u.phone || "").toLowerCase().includes(q)
         );
       })
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
@@ -1648,9 +1647,27 @@ window.LuminaChat = (() => {
     updateGlobalUnreadBadge();
   }
 
+  function stopAllChatMedia() {
+    document.querySelectorAll("#chat-messages video, #sticker-grid video").forEach((v) => {
+      try {
+        v.muted = true;
+        v.pause();
+      } catch {}
+    });
+    if (activeAudioEl) {
+      try { activeAudioEl.pause(); } catch {}
+      if (activePlayBtn) activePlayBtn.innerHTML = `<i class="fa-solid fa-play"></i>`;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") stopAllChatMedia();
+  });
+
   function openRoom(roomId) {
     const room = rooms[roomId];
     if (!room) return;
+    stopAllChatMedia();
     activeRoomId = roomId;
     delete deletedRooms[roomId];
     document.querySelector(".chat-layout")?.classList.add("room-open");
@@ -1677,6 +1694,7 @@ window.LuminaChat = (() => {
   }
 
   function closeRoom() {
+    stopAllChatMedia();
     document.querySelector(".chat-layout")?.classList.remove("room-open");
     document.body.classList.remove("in-chat-room");
     activeRoomId = null;
@@ -1706,8 +1724,23 @@ window.LuminaChat = (() => {
         if (vid.src === src) return;
         vid.src = src;
         vid.load();
+        if (vid.dataset.stkMaxPlays && !vid._stkLimitBound) {
+          vid._stkLimitBound = true;
+          vid._stkPlayCount = 0;
+          vid.addEventListener("ended", () => {
+            vid._stkPlayCount = (vid._stkPlayCount || 0) + 1;
+            const maxP = Number(vid.dataset.stkMaxPlays) || 3;
+            if (vid._stkPlayCount < maxP && document.body.classList.contains("in-chat-room")) {
+              vid.currentTime = 0;
+              vid.play().catch(() => {});
+            } else {
+              vid.pause();
+            }
+          });
+        }
         if (vid.hasAttribute("autoplay")) {
           vid.muted = true;
+          vid._stkPlayCount = 0;
           vid.play().catch(() => {});
         }
       };
@@ -1826,7 +1859,7 @@ window.LuminaChat = (() => {
         if (m.stickerType === "video") {
           mediaHtml = `
             <div class="media-sticker-wrap">
-              <video data-blob-video="${m.stickerUrl}" autoplay loop muted playsinline webkit-playsinline preload="auto"></video>
+              <video data-blob-video="${m.stickerUrl}" data-stk-max-plays="3" autoplay muted playsinline webkit-playsinline preload="auto"></video>
               <button type="button" class="sticker-mute-btn" data-toggle-stk-mute="1" title="Unmute / Mute"><i class="fa-solid fa-volume-xmark"></i></button>
             </div>`;
         } else {
@@ -1959,7 +1992,11 @@ window.LuminaChat = (() => {
         vid.muted = !vid.muted;
         if (!vid.muted) {
           vid.volume = 1.0;
-          vid.play().catch(() => {});
+          vid._stkPlayCount = 0;
+          if (vid.ended || vid.paused) {
+            vid.currentTime = 0;
+            vid.play().catch(() => {});
+          }
         }
         btn.innerHTML = vid.muted
           ? '<i class="fa-solid fa-volume-xmark"></i>'
@@ -3212,11 +3249,42 @@ window.LuminaChat = (() => {
     dpEl.onclick = () => window.LuminaLightbox?.open(dpEl.src);
 
     const dmBtn = document.getElementById("popup-dm-user-btn");
-    dmBtn.classList.toggle("hidden", !!user.isRoom || user.uid === window.LuminaFirebase.profile?.uid);
+    const isSelfOrRoom = !!user.isRoom || user.uid === window.LuminaFirebase.profile?.uid;
+    dmBtn.classList.toggle("hidden", isSelfOrRoom);
     dmBtn.onclick = () => {
       document.getElementById("user-profile-modal").classList.add("hidden");
       openOrCreateDM(user);
     };
+
+    const contactBtn = document.getElementById("popup-add-contact-btn");
+    if (contactBtn) {
+      contactBtn.classList.toggle("hidden", isSelfOrRoom);
+      contactBtn.onclick = () => {
+        const safeName = (user.name || user.username || "Lumina Contact").replace(/[\r\n;]/g, " ");
+        const safeHandle = (user.username || "").replace(/[\r\n;]/g, "");
+        const safeBio = (user.bio || "Lumina Edu LK Member").replace(/[\r\n]/g, " ");
+        const lines = [
+          "BEGIN:VCARD",
+          "VERSION:3.0",
+          `FN:${safeName}`,
+          `N:${safeName};;;;`,
+          safeHandle ? `NICKNAME:@${safeHandle}` : "",
+          (!user.hidePhone && user.phone) ? `TEL;TYPE=CELL:${user.phone.replace(/[^\d+]/g, "")}` : "",
+          `NOTE:${safeBio}${user.batchYear ? ` (${user.batchYear} A/L)` : ""}`,
+          "END:VCARD"
+        ].filter(Boolean).join("\r\n");
+        const blob = new Blob([lines], { type: "text/vcard;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${safeName.replace(/\s+/g, "_")}.vcf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        window.LuminaToast?.(`Contact card saved for ${safeName}!`);
+      };
+    }
     document.getElementById("user-profile-modal").classList.remove("hidden");
   }
 
@@ -3704,6 +3772,7 @@ window.LuminaChat = (() => {
 
   return {
     init,
+    stopAllChatMedia,
     resetForAccount,
     openRoom,
     closeRoom,

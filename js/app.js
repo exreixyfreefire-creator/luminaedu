@@ -16,7 +16,36 @@ window.LuminaToast = (message) => {
   setTimeout(() => el.remove(), 3400);
 };
 
-window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", silent = false) => {
+window.LuminaConfirmReplaceMedia = () => {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("save-confirm-modal");
+    const yesBtn = document.getElementById("save-confirm-yes");
+    const noBtn = document.getElementById("save-confirm-no");
+    if (!modal || !yesBtn || !noBtn) return resolve(true);
+    const cleanup = (ans) => {
+      modal.classList.add("hidden");
+      yesBtn.onclick = null;
+      noBtn.onclick = null;
+      resolve(ans);
+    };
+    yesBtn.onclick = () => cleanup(true);
+    noBtn.onclick = () => cleanup(false);
+    modal.classList.remove("hidden");
+  });
+};
+
+function getSavedMediaSet() {
+  try { return new Set(JSON.parse(localStorage.getItem("lumina_saved_media_urls") || "[]")); }
+  catch { return new Set(); }
+}
+function markMediaUrlSaved(url) {
+  if (!url) return;
+  const set = getSavedMediaSet();
+  set.add(url);
+  try { localStorage.setItem("lumina_saved_media_urls", JSON.stringify(Array.from(set).slice(-300))); } catch {}
+}
+
+window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", silent = false, opts = {}) => {
   if (!url) return false;
   const labelMap = {
     image: "Image saved successfully",
@@ -27,6 +56,12 @@ window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", 
     file: "File saved successfully"
   };
   const toastMsg = labelMap[(kind || "file").toLowerCase()] || "File saved successfully";
+
+  if (!opts.skipDupCheck && getSavedMediaSet().has(url)) {
+    const ok = await window.LuminaConfirmReplaceMedia();
+    if (!ok) return false;
+  }
+
   try {
     let blob = null;
     if (url.startsWith("data:") || url.startsWith("blob:")) {
@@ -37,6 +72,23 @@ window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", 
       if (!r.ok) throw new Error("fetch_failed");
       blob = await r.blob();
     }
+
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isMediaForGallery = kind === "image" || kind === "video" || kind === "album";
+    if (isIOS && isMediaForGallery && !opts.forceDownload && navigator.share && navigator.canShare) {
+      try {
+        const fileObj = new File([blob], filename || "lumina_media.jpg", { type: blob.type || (kind === "video" ? "video/mp4" : "image/jpeg") });
+        if (navigator.canShare({ files: [fileObj] })) {
+          await navigator.share({ files: [fileObj] });
+          markMediaUrlSaved(url);
+          if (!silent) window.LuminaToast?.(toastMsg);
+          return true;
+        }
+      } catch (shareErr) {
+        if (shareErr && shareErr.name === "AbortError") return false;
+      }
+    }
+
     const objUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = objUrl;
@@ -45,20 +97,53 @@ window.LuminaDirectSave = async (url, filename = "lumina_media", kind = "File", 
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    markMediaUrlSaved(url);
     if (!silent) window.LuminaToast?.(toastMsg);
     return true;
   } catch {
-    // Direct fallback anchor without Google Drive
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename || "lumina_media";
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    if (!silent) window.LuminaToast?.(toastMsg);
-    return true;
+    if (!silent) window.LuminaToast?.("Could not save media. Please check your connection.");
+    return false;
   }
+};
+
+window.LuminaDirectSaveAlbum = async (items = []) => {
+  if (!items.length) return false;
+  const savedSet = getSavedMediaSet();
+  const hasAnySaved = items.some((it) => it?.url && savedSet.has(it.url));
+  if (hasAnySaved) {
+    const ok = await window.LuminaConfirmReplaceMedia();
+    if (!ok) return false;
+  }
+
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (isIOS && navigator.share && navigator.canShare) {
+    try {
+      const files = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const r = await fetch(it.url, { mode: "cors" });
+        if (!r.ok) continue;
+        const b = await r.blob();
+        files.push(new File([b], it.name || `Lumina_Album_${i + 1}.jpg`, { type: b.type || "image/jpeg" }));
+      }
+      if (files.length && navigator.canShare({ files })) {
+        await navigator.share({ files });
+        items.forEach((it) => markMediaUrlSaved(it.url));
+        window.LuminaToast?.("Album saved successfully");
+        return true;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return false;
+    }
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true, { skipDupCheck: true, forceDownload: true });
+    await new Promise((r) => setTimeout(r, 220));
+  }
+  window.LuminaToast?.("Album saved successfully");
+  return true;
 };
 
 window.LuminaLightbox = (() => {
@@ -97,8 +182,14 @@ window.LuminaLightbox = (() => {
       }, { passive: true });
       swipeArea.addEventListener("touchend", (e) => {
         const dx = e.changedTouches[0].clientX - sx;
-        const dy = Math.abs(e.changedTouches[0].clientY - sy);
-        if (Math.abs(dx) > 45 && dy < 70 && state.items.length > 1) {
+        const dyRaw = e.changedTouches[0].clientY - sy;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dyRaw);
+        if (absY > 65 && absY > absX) {
+          close();
+          return;
+        }
+        if (absX > 45 && absY < 70 && state.items.length > 1) {
           stepItem(dx < 0 ? 1 : -1);
         }
       }, { passive: true });
@@ -122,12 +213,7 @@ window.LuminaLightbox = (() => {
     document.getElementById("lb-save-all-btn")?.addEventListener("click", async (e) => {
       e.stopPropagation();
       hideMenu();
-      for (let i = 0; i < state.items.length; i++) {
-        const it = state.items[i];
-        await window.LuminaDirectSave(it.url, it.name || `Lumina_Album_${i + 1}.jpg`, "album", true);
-        await new Promise((r) => setTimeout(r, 220));
-      }
-      window.LuminaToast?.("Album saved successfully");
+      await window.LuminaDirectSaveAlbum(state.items);
     });
     document.getElementById("lb-del-me-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -508,7 +594,8 @@ window.LuminaApp = (() => {
   }
 
   function switchView(viewName) {
-    if (viewName !== "messages" && window.LuminaChat?.isRoomOpen?.()) {
+    if (viewName !== "messages") {
+      window.LuminaChat?.stopAllChatMedia?.();
       document.body.classList.remove("in-chat-room");
     } else if (viewName === "messages" && window.LuminaChat?.isRoomOpen?.()) {
       document.body.classList.add("in-chat-room");

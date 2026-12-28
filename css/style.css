@@ -2199,3 +2199,16 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   text-align: right;
   opacity: 0.9;
 }
+
+/* v5.4 FULLSCREEN CHAT HEADER (HIDE TOP BAR INSIDE ACTIVE CHAT) */
+body.in-chat-room .top-bar {
+  display: none !important;
+}
+body.in-chat-room .main-stage,
+body.in-chat-room #view-messages {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  margin-top: 0 !important;
+}
+body.in-chat-room .chat-layout.room-open {
+  height: calc(100dvh - env(safe-area-inset-top, 0px)) !important;
+}
