@@ -9,6 +9,7 @@ Includes:
 """
 
 import asyncio
+import gc
 from contextlib import asynccontextmanager
 import os
 import secrets
@@ -78,6 +79,7 @@ class IngestRequest(BaseModel):
     extra_youtube_url: Optional[str] = None
     filter_sinhala_tutes: bool = True
     send_push_notification: bool = True
+    async_mode: bool = False
 
 
 class ChatNotifyRequest(BaseModel):
@@ -124,6 +126,54 @@ def _save_to_firebase_rtdb(req: IngestRequest, result: dict):
 
 @app.post("/api/v1/ingest/telegram")
 async def ingest_endpoint(req: IngestRequest, background_tasks: BackgroundTasks):
+    if req.async_mode:
+        _prune_old_jobs()
+        job_id = f"tg_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+        INGEST_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "running",
+            "progress": "Connecting to Telegram & scanning Sinhala papers/discussions...",
+            "created": time.time(),
+        }
+
+        async def _run_tg():
+            try:
+                result = await ingest_telegram_message(
+                    message_link=req.message_link,
+                    year=req.year,
+                    category=req.category,
+                    teacher_id=req.teacher_id,
+                    lesson_id=req.lesson_id,
+                    paper_type=req.paper_type,
+                    filter_sinhala_tutes=req.filter_sinhala_tutes,
+                    extra_youtube_url=req.extra_youtube_url,
+                )
+                INGEST_JOBS[job_id]["progress"] = "Saving paper & R2 PDFs to Firebase..."
+                await asyncio.to_thread(_save_to_firebase_rtdb, req, result)
+                push_queued = False
+                if req.send_push_notification:
+                    push_queued = True
+                    asyncio.create_task(
+                        asyncio.to_thread(
+                            send_topic_notification,
+                            f"batch_{req.year}",
+                            f"New {req.year} {req.category.replace('_', ' ').title()} Uploaded!",
+                            f"{result.get('title', 'New resource')} is now available on Lumina Edu LK.",
+                        )
+                    )
+                INGEST_JOBS[job_id].update({
+                    "status": "done",
+                    "result": {**result, "push_sent": push_queued},
+                    "progress": "Completed!",
+                })
+            except Exception as exc:
+                INGEST_JOBS[job_id].update({"status": "error", "error": str(exc)})
+            finally:
+                gc.collect()
+
+        asyncio.create_task(_run_tg())
+        return {"job_id": job_id, "status": "running"}
+
     try:
         result = await ingest_telegram_message(
             message_link=req.message_link,
@@ -135,11 +185,7 @@ async def ingest_endpoint(req: IngestRequest, background_tasks: BackgroundTasks)
             filter_sinhala_tutes=req.filter_sinhala_tutes,
             extra_youtube_url=req.extra_youtube_url,
         )
-
-        # Save to Firebase RTDB off event loop
         await asyncio.to_thread(_save_to_firebase_rtdb, req, result)
-
-        # Fire push notification in background so HTTP response returns immediately!
         push_queued = False
         if req.send_push_notification:
             push_queued = True
@@ -149,7 +195,7 @@ async def ingest_endpoint(req: IngestRequest, background_tasks: BackgroundTasks)
                 f"New {req.year} {req.category.replace('_', ' ').title()} Uploaded!",
                 f"{result.get('title', 'New resource')} is now available on Lumina Edu LK.",
             )
-
+        gc.collect()
         return {**result, "push_sent": push_queued}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -320,6 +366,7 @@ class WholeTutesRequest(BaseModel):
     teacher_id: str
     lesson_id: str
     cross_theory: bool = False
+    async_mode: bool = False
 
 
 def _save_whole_tutes_rtdb(req: WholeTutesRequest, tutes: list):
@@ -344,6 +391,36 @@ def _save_whole_tutes_rtdb(req: WholeTutesRequest, tutes: list):
 
 @app.post("/api/v1/ingest/whole-tutes")
 async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
+    if req.async_mode:
+        _prune_old_jobs()
+        job_id = f"wt_{int(time.time() * 1000)}_{secrets.token_hex(4)}"
+        INGEST_JOBS[job_id] = {
+            "job_id": job_id,
+            "status": "running",
+            "progress": "Scanning Telegram tutes & streaming Sinhala PDFs to R2...",
+            "created": time.time(),
+        }
+
+        async def _run_wt():
+            try:
+                result = await ingest_whole_tutes_from_telegram(
+                    tute_link=req.tute_link,
+                    year=req.year,
+                    category=req.category,
+                    teacher_id=req.teacher_id,
+                    lesson_id=req.lesson_id,
+                )
+                INGEST_JOBS[job_id]["progress"] = "Saving tutes to Firebase..."
+                await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
+                INGEST_JOBS[job_id].update({"status": "done", "result": result, "progress": "Completed!"})
+            except Exception as exc:
+                INGEST_JOBS[job_id].update({"status": "error", "error": str(exc)})
+            finally:
+                gc.collect()
+
+        asyncio.create_task(_run_wt())
+        return {"job_id": job_id, "status": "running"}
+
     try:
         result = await ingest_whole_tutes_from_telegram(
             tute_link=req.tute_link,
@@ -353,6 +430,7 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
             lesson_id=req.lesson_id,
         )
         await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
+        gc.collect()
         return result
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -407,9 +485,11 @@ INGEST_JOBS: dict = {}
 
 def _prune_old_jobs():
     now = time.time()
-    stale = [jid for jid, j in INGEST_JOBS.items() if now - j.get("created", now) > 1800]
+    stale = [jid for jid, j in INGEST_JOBS.items() if now - j.get("created", now) > 600]
     for jid in stale:
         INGEST_JOBS.pop(jid, None)
+    if stale:
+        gc.collect()
 
 
 @app.get("/api/v1/ingest/job/{job_id}")
@@ -451,6 +531,8 @@ async def ingest_lesson_pack_2026_endpoint(req: LessonPack2026Request):
             INGEST_JOBS[job_id].update({"status": "done", "result": result, "progress": "Completed!"})
         except Exception as exc:
             INGEST_JOBS[job_id].update({"status": "error", "error": str(exc)})
+        finally:
+            gc.collect()
 
     asyncio.create_task(_run())
     return {"job_id": job_id, "status": "running"}
@@ -463,6 +545,7 @@ class SmartQuoteBlocksRequest(BaseModel):
     teacher_id: str
     fallback_lesson_id: str = ""
     cross_theory: bool = False
+    syllabus_lessons: Optional[list] = None
 
 
 def _save_smart_quote_blocks_rtdb(req: SmartQuoteBlocksRequest, routed: list):
@@ -538,7 +621,7 @@ async def ingest_smart_quote_blocks_endpoint(req: SmartQuoteBlocksRequest):
                 category=req.category,
                 teacher_id=req.teacher_id,
                 fallback_lesson_id=req.fallback_lesson_id,
-                    syllabus_lessons=req.syllabus_lessons,
+                syllabus_lessons=getattr(req, "syllabus_lessons", None),
                 progress_cb=_on_prog,
             )
             INGEST_JOBS[job_id]["progress"] = "Saving routed lessons & tutes to Firebase..."

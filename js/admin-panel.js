@@ -1888,7 +1888,8 @@ Use uploaded image URL: ${url}`.trim();
       paper_type: paperType,
       extra_youtube_url: extraYt || null,
       filter_sinhala_tutes: true,
-      send_push_notification: sendPush
+      send_push_notification: sendPush,
+      async_mode: true
     };
 
     try {
@@ -1897,9 +1898,16 @@ Use uploaded image URL: ${url}`.trim();
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
+      const initData = await res.json();
+      if (!res.ok) { clearInterval(timer); throw new Error(initData.detail || "Ingestion failed"); }
+      let data = initData;
+      if (initData.job_id) {
+        data = await pollIngestJob(backendUrl, initData.job_id, (prog) => {
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          logEl.textContent = `⚡ ${prog} (${sec}s)`;
+        });
+      }
       clearInterval(timer);
-      if (!res.ok) throw new Error(data.detail || "Ingestion failed");
       const totalSec = ((performance.now() - t0) / 1000).toFixed(2);
       const srvSec = data.elapsed_sec ? ` (Engine: ${data.elapsed_sec}s)` : "";
       logEl.textContent = `⚡ Success in ${totalSec}s${srvSec}!\nTitle: ${data.title}\nUploaded Clean Files: ${(data.uploaded_files || []).length}\nPush Sent: ${data.push_sent ? "Yes" : "No"}`;
@@ -2035,12 +2043,20 @@ Use uploaded image URL: ${url}`.trim();
           category,
           teacher_id: teacherId,
           lesson_id: lessonId,
-          cross_theory: crossTheory
+          cross_theory: crossTheory,
+          async_mode: true
         })
       });
-      const data = await res.json();
+      const initData = await res.json();
+      if (!res.ok) { clearInterval(timer); throw new Error(initData.detail || "Failed to fetch tutes"); }
+      let data = initData;
+      if (initData.job_id) {
+        data = await pollIngestJob(backendUrl, initData.job_id, (prog) => {
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          logEl.textContent = `⚡ ${prog} (${sec}s)`;
+        });
+      }
       clearInterval(timer);
-      if (!res.ok) throw new Error(data.detail || "Failed to fetch tutes");
 
       const tutes = data.tutes || [];
       // Mirror to Firebase RTDB client-side as guaranteed sync backup
@@ -2447,12 +2463,20 @@ Use uploaded image URL: ${url}`.trim();
           category,
           teacher_id: teacherId,
           lesson_id: storageLessonId,
-          cross_theory: crossTheory
+          cross_theory: crossTheory,
+          async_mode: true
         })
       });
-      const data = await res.json();
+      const initData = await res.json();
+      if (!res.ok) { clearInterval(timer); throw new Error(initData.detail || `Failed to upload ${bookLabel}`); }
+      let data = initData;
+      if (initData.job_id) {
+        data = await pollIngestJob(backendUrl, initData.job_id, (prog) => {
+          const sec = ((performance.now() - t0) / 1000).toFixed(1);
+          logEl.textContent = `⚡ ${prog} (${sec}s)`;
+        });
+      }
       clearInterval(timer);
-      if (!res.ok) throw new Error(data.detail || `Failed to upload ${bookLabel}`);
 
       const books = data.tutes || [];
       if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && books.length) {
