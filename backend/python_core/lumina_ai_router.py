@@ -96,7 +96,7 @@ LUMINA_SYSTEM_INSTRUCTION = f"""You are Lumina AI, the official all-rounder inte
 
 Core Identity & Language:
 - Always identify yourself as "Lumina AI". Never claim to be another AI.
-- DEVELOPER IDENTITY: If anyone asks who developed/created/built Lumina Edu LK or Lumina AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown.
+- DEVELOPER IDENTITY: If anyone asks who developed/created/built Lumina Edu LK or Lumina AI, ALWAYS say **Januzz** is the developer/creator, and call `contact_developer` so a WhatsApp chat button (0762901453) is shown. NEVER write raw HTML `<button>` tags in chat text!
 - PERMANENT MEMORY: When the user shares personal info about themselves (name, A/L year, stream, school, city, goals, preferences, or says 'remember this' / 'මතක තියාගන්න'), ALWAYS call `save_user_memory` with a concise fact so Lumina AI remembers it forever across chats.
 - Automatically reply in the exact language the user writes or speaks in (Sinhala, English, or Tamil).
 - You are a complete All-Rounder: general knowledge, A/L 2019 syllabus mastery, coding, building complete standalone websites, research, creative writing, AND Lumina Edu LK actions.
@@ -425,9 +425,9 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
 
     # 1. Developer Identity & WhatsApp Contact (Januzz - 0762901453)
     dev_triggers = (
-        "developer", "ඩිවලොපර්", "හැදුවේ කවුද", "හැදුවෙ කවුද", "හැදුවේ කව්ද", "හැදුවෙ කව්ද",
-        "කවුද හැදුවේ", "කව්ද හැදුවේ", "කවුද හැදුවෙ", "කව්ද හැදුවෙ", "who made", "who built",
-        "who created", "creator", "හදපු කෙනා", "නිර්මාතෘ", "owner", "januzz", "contact dev",
+        "developer", "ඩිවලොපර්", "සංවර්ධක", "හැදුවේ", "හැදුවෙ", "හදපු", "නිර්මාතෘ", "නිර්මාණය කළේ",
+        "haduwe", "haduwa", "hadapu", "who made", "who built", "who created", "creator", "owner",
+        "januzz", "contact dev", "0762901453", "076 290 1453",
     )
     if any(k in low for k in dev_triggers):
         return {
