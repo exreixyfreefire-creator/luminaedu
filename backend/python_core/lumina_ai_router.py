@@ -41,9 +41,28 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-3.8-flash",
+    "fast": "gemini-3.5-flash-lite",
     "balanced": "gemini-helium",
     "deep": "gemini-4-carbon",
+}
+FALLBACK_CHAINS = {
+    "fast": [
+        ("gemini-3.5-flash-lite", False),
+        ("gemini-2.5-flash-lite", False),
+    ],
+    "balanced": [
+        ("gemini-helium", True),
+        ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
+        ("gemini-2.5-flash-lite", False),
+    ],
+    "deep": [
+        ("gemini-4-carbon", True),
+        ("gemini-helium", True),
+        ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
+        ("gemini-2.5-flash-lite", False),
+    ],
 }
 IMAGE_MODEL = "gemini-nano-banana-3"
 VIDEO_MODEL = "gemini-omni-1.2-flash"
@@ -413,25 +432,28 @@ async def lumina_ai_chat(
         dynamic_instruction += f"\nLIVE LUMINA CATALOG:\n{site_context[:12000]}\n"
 
     use_site_tools = _needs_lumina_tools(message, verified_admin)
-    tools: List[types.Tool] = []
-    if use_site_tools:
-        decls = list(BASE_DECLARATIONS)
-        if verified_admin:
-            decls.extend(ADMIN_DECLARATIONS)
-        tools.append(types.Tool(function_declarations=decls))
-    else:
-        if use_search:
-            gs_cls = getattr(types, "GoogleSearch", None)
-            tools.append(types.Tool(google_search=gs_cls() if gs_cls else {}))
-        if use_code_exec:
-            ce_cls = getattr(types, "ToolCodeExecution", None) or getattr(types, "CodeExecution", None)
-            tools.append(types.Tool(code_execution=ce_cls() if ce_cls else {}))
 
-    config = types.GenerateContentConfig(
-        system_instruction=dynamic_instruction,
-        tools=tools if tools else None,
-        temperature=0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
-    )
+    def _build_config(allow_search: bool) -> types.GenerateContentConfig:
+        t_list: List[types.Tool] = []
+        if use_site_tools:
+            decls = list(BASE_DECLARATIONS)
+            if verified_admin:
+                decls.extend(ADMIN_DECLARATIONS)
+            t_list.append(types.Tool(function_declarations=decls))
+        else:
+            if use_search and allow_search:
+                gs_cls = getattr(types, "GoogleSearch", None)
+                t_list.append(types.Tool(google_search=gs_cls() if gs_cls else {}))
+            if use_code_exec and allow_search:
+                ce_cls = getattr(types, "ToolCodeExecution", None) or getattr(types, "CodeExecution", None)
+                t_list.append(types.Tool(code_execution=ce_cls() if ce_cls else {}))
+        return types.GenerateContentConfig(
+            system_instruction=dynamic_instruction,
+            tools=t_list if t_list else None,
+            temperature=0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
+        )
+
+    chain = FALLBACK_CHAINS.get(effective_mode, FALLBACK_CHAINS["balanced"])
 
     async def event_stream() -> AsyncGenerator[str, None]:
         seen_urls: set[str] = set()
@@ -440,13 +462,32 @@ async def lumina_ai_chat(
         emitted_actions: List[dict[str, Any]] = []
 
         try:
-            yield _sse_event("meta", {"model": model_id, "mode": effective_mode, "workspace_mode": workspace_mode})
+            stream = None
+            active_model = model_id
+            last_err: Optional[Exception] = None
 
-            stream = await client.aio.models.generate_content_stream(
-                model=model_id,
-                contents=contents,
-                config=config,
-            )
+            for candidate_model, allow_paid_tools in chain:
+                try:
+                    cfg = _build_config(allow_search=allow_paid_tools)
+                    stream = await client.aio.models.generate_content_stream(
+                        model=candidate_model,
+                        contents=contents,
+                        config=cfg,
+                    )
+                    active_model = candidate_model
+                    break
+                except Exception as exc:
+                    err_str = str(exc)
+                    last_err = exc
+                    # Auto-fallback on Free Tier quota (429) or unsupported paid-tier tools
+                    if any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+                        continue
+                    raise
+
+            if stream is None:
+                raise last_err or RuntimeError("All Gemini models failed to respond.")
+
+            yield _sse_event("meta", {"model": active_model, "mode": effective_mode, "workspace_mode": workspace_mode})
 
             async for chunk in stream:
                 for cand in getattr(chunk, "candidates", None) or []:
