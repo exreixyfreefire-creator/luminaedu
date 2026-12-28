@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=7.7" />
+  <link rel="stylesheet" href="./css/style.css?v=8.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -371,7 +371,7 @@
 
             <div class="chat-active-shell hidden" id="chat-active-shell">
               <div class="chat-room-header glass-surface">
-                <button class="icon-btn mobile-only" id="chat-back-btn"><i class="fa-solid fa-chevron-left"></i></button>
+                <button class="icon-btn" id="chat-back-btn" title="Back"><i class="fa-solid fa-chevron-left"></i></button>
                 <img id="active-room-dp" class="room-avatar" src="" alt="" />
                 <div class="room-meta" id="active-room-meta-trigger">
                   <div class="room-title-row">
@@ -1139,6 +1139,7 @@
     <div class="ios-action-menu">
       <button type="button" class="ios-action-item hidden" id="msg-ctx-fav-sticker"><span>Add to Favorites</span><i class="fa-solid fa-star"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-reply"><span>Reply</span><i class="fa-solid fa-reply"></i></button>
+      <button type="button" class="ios-action-item" id="msg-ctx-ask-ai"><span>Ask Lumina AI</span><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--accent);"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-forward"><span>Forward</span><i class="fa-solid fa-share"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-copy"><span>Copy</span><i class="fa-regular fa-copy"></i></button>
       <button type="button" class="ios-action-item" id="msg-ctx-info"><span>Message Info</span><i class="fa-solid fa-circle-info"></i></button>
@@ -1153,6 +1154,7 @@
       <div class="chat-preview-msgs" id="cp-messages"></div>
     </div>
     <div class="ios-action-menu">
+      <button type="button" class="ios-action-item" id="cp-pin"><span>Pin Chat</span><i class="fa-solid fa-thumbtack"></i></button>
       <button type="button" class="ios-action-item" id="cp-unread"><span>Mark as Unread</span><i class="fa-regular fa-comment-dots"></i></button>
       <button type="button" class="ios-action-item" id="cp-archive"><span>Archive</span><i class="fa-solid fa-box-archive"></i></button>
       <button type="button" class="ios-action-item" id="cp-mute"><span>Mute</span><i class="fa-solid fa-bell-slash"></i></button>
@@ -1546,15 +1548,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=7.4"></script>
-  <script src="./js/syllabus-data.js?v=7.5"></script>
+  <script src="./js/firebase-config.js?v=8.0"></script>
+  <script src="./js/syllabus-data.js?v=8.0"></script>
   <script src="./js/pdf-viewer.js?v=5.5"></script>
-  <script src="./js/video-player.js?v=7.6"></script>
-  <script src="./js/image-cropper.js?v=7.4"></script>
-  <script src="./js/fx-engine.js?v=7.4"></script>
-  <script src="./js/chat-engine.js?v=7.7"></script>
-  <script src="./js/admin-panel.js?v=7.6"></script>
-  <script src="./js/app.js?v=7.7"></script>
-  <script src="./js/lumina-ai.js?v=7.4"></script>
+  <script src="./js/video-player.js?v=8.0"></script>
+  <script src="./js/image-cropper.js?v=8.0"></script>
+  <script src="./js/fx-engine.js?v=8.0"></script>
+  <script src="./js/chat-engine.js?v=8.0"></script>
+  <script src="./js/admin-panel.js?v=8.0"></script>
+  <script src="./js/app.js?v=8.0"></script>
+  <script src="./js/lumina-ai.js?v=8.0"></script>
 </body>
 </html>

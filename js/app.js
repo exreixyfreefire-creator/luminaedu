@@ -1677,6 +1677,36 @@ window.LuminaApp = (() => {
       window.LuminaToast?.("Profile updated!");
     });
 
+    async function compressBlobToCompactDataUrl(blob, maxW, maxH, quality = 0.74) {
+      return new Promise((resolve) => {
+        try {
+          const objUrl = URL.createObjectURL(blob);
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const scale = Math.min(1, maxW / (img.naturalWidth || maxW), maxH / (img.naturalHeight || maxH));
+              const w = Math.max(1, Math.round((img.naturalWidth || maxW) * scale));
+              const h = Math.max(1, Math.round((img.naturalHeight || maxH) * scale));
+              const c = document.createElement("canvas");
+              c.width = w; c.height = h;
+              const ctx = c.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              const dataUrl = c.toDataURL("image/jpeg", quality);
+              URL.revokeObjectURL(objUrl);
+              resolve(dataUrl);
+            } catch (_) {
+              URL.revokeObjectURL(objUrl);
+              resolve(null);
+            }
+          };
+          img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(null); };
+          img.src = objUrl;
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+
     document.getElementById("settings-dp-file")?.addEventListener("change", async (e) => {
       const rawFile = e.target.files?.[0];
       e.target.value = "";
@@ -1691,37 +1721,32 @@ window.LuminaApp = (() => {
       }
       const p = window.LuminaFirebase.profile;
       if (!p?.uid) return window.LuminaToast?.("Please sign in first.");
+      const compactFallback = await compressBlobToCompactDataUrl(file, 360, 360, 0.74) || fallbackDataUrl;
       window.LuminaToast?.("Uploading profile photo...");
+      let finalUrl = null;
       try {
-        let url = await window.LuminaChat.uploadFileToR2(file, "avatars");
-        if (!url && fallbackDataUrl) url = fallbackDataUrl;
-        if (!url) throw new Error("Upload returned empty URL");
-        p.dp = url;
-        window.LuminaFirebase.setProfile(p);
-        document.getElementById("settings-dp-preview").src = url;
-        document.getElementById("top-user-dp").src = url;
-        window.LuminaFirebase.saveAccountToSwitcher?.(p);
-        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-          await window.LuminaFirebase.db.ref(`users/${p.uid}/dp`).set(url);
-        }
-        renderAccountSwitcher();
-        window.LuminaToast?.("Profile photo updated!");
-      } catch (err) {
-        if (fallbackDataUrl) {
-          p.dp = fallbackDataUrl;
-          window.LuminaFirebase.setProfile(p);
-          document.getElementById("settings-dp-preview").src = fallbackDataUrl;
-          document.getElementById("top-user-dp").src = fallbackDataUrl;
-          window.LuminaFirebase.saveAccountToSwitcher?.(p);
-          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-            window.LuminaFirebase.db.ref(`users/${p.uid}/dp`).set(fallbackDataUrl).catch(() => {});
-          }
-          renderAccountSwitcher();
-          window.LuminaToast?.("Profile photo updated!");
+        const uploaded = await window.LuminaChat.uploadFileToR2(file, "avatars");
+        if (uploaded && /^https?:\/\//i.test(uploaded)) {
+          finalUrl = uploaded;
         } else {
-          window.LuminaToast?.(`Profile photo upload failed: ${err?.message || "Please retry"}`);
+          finalUrl = compactFallback || uploaded;
         }
+      } catch (_) {
+        finalUrl = compactFallback;
       }
+      if (!finalUrl) return window.LuminaToast?.("Profile photo upload failed. Please try another photo.");
+      p.dp = finalUrl;
+      window.LuminaFirebase.setProfile(p);
+      const dpPrev = document.getElementById("settings-dp-preview");
+      const topDp = document.getElementById("top-user-dp");
+      if (dpPrev) dpPrev.src = finalUrl;
+      if (topDp) topDp.src = finalUrl;
+      window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`users/${p.uid}/dp`).set(finalUrl).catch(() => {});
+      }
+      renderAccountSwitcher();
+      window.LuminaToast?.("Profile photo updated!");
     });
 
     document.getElementById("settings-cover-file")?.addEventListener("change", async (e) => {
@@ -1738,33 +1763,29 @@ window.LuminaApp = (() => {
       }
       const p = window.LuminaFirebase.profile;
       if (!p?.uid) return window.LuminaToast?.("Please sign in first.");
+      const compactFallback = await compressBlobToCompactDataUrl(file, 768, 320, 0.72) || fallbackDataUrl;
       window.LuminaToast?.("Uploading cover photo...");
+      let finalUrl = null;
       try {
-        let url = await window.LuminaChat.uploadFileToR2(file, "covers");
-        if (!url && fallbackDataUrl) url = fallbackDataUrl;
-        if (!url) throw new Error("Upload returned empty URL");
-        p.cover = url;
-        window.LuminaFirebase.setProfile(p);
-        document.getElementById("settings-cover-preview").src = url;
-        window.LuminaFirebase.saveAccountToSwitcher?.(p);
-        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-          await window.LuminaFirebase.db.ref(`users/${p.uid}/cover`).set(url);
-        }
-        window.LuminaToast?.("Cover photo updated!");
-      } catch (err) {
-        if (fallbackDataUrl) {
-          p.cover = fallbackDataUrl;
-          window.LuminaFirebase.setProfile(p);
-          document.getElementById("settings-cover-preview").src = fallbackDataUrl;
-          window.LuminaFirebase.saveAccountToSwitcher?.(p);
-          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-            window.LuminaFirebase.db.ref(`users/${p.uid}/cover`).set(fallbackDataUrl).catch(() => {});
-          }
-          window.LuminaToast?.("Cover photo updated!");
+        const uploaded = await window.LuminaChat.uploadFileToR2(file, "covers");
+        if (uploaded && /^https?:\/\//i.test(uploaded)) {
+          finalUrl = uploaded;
         } else {
-          window.LuminaToast?.(`Cover photo upload failed: ${err?.message || "Please retry"}`);
+          finalUrl = compactFallback || uploaded;
         }
+      } catch (_) {
+        finalUrl = compactFallback;
       }
+      if (!finalUrl) return window.LuminaToast?.("Cover photo upload failed. Please try another photo.");
+      p.cover = finalUrl;
+      window.LuminaFirebase.setProfile(p);
+      const covPrev = document.getElementById("settings-cover-preview");
+      if (covPrev) covPrev.src = finalUrl;
+      window.LuminaFirebase.saveAccountToSwitcher?.(p);
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`users/${p.uid}/cover`).set(finalUrl).catch(() => {});
+      }
+      window.LuminaToast?.("Cover photo updated!");
     });
 
     document.getElementById("settings-dp-preview")?.addEventListener("click", (e) => window.LuminaLightbox.open(e.target.src));

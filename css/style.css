@@ -3013,3 +3013,111 @@ body.low-end-device .ambient-orb {
 }
 
 
+
+
+/* =====================================================================
+   LUMINA EDU LK v8.0 — CHAT PINNING, SYSTEM JOIN PILL, SPRING POPUPS & GEMINI INPUT BAR
+   ===================================================================== */
+
+/* Smooth iOS-style Spring Animation for Long-Press Popups */
+@keyframes iosCtxBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes iosCtxSpringIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.90); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.ios-context-overlay:not(.hidden) {
+  animation: iosCtxBackdropIn 0.2s ease both;
+}
+.ios-context-overlay:not(.hidden) .chat-preview-card,
+.ios-context-overlay:not(.hidden) .ios-context-preview-bubble,
+.ios-context-overlay:not(.hidden) .ios-reaction-bar {
+  animation: iosCtxSpringIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ios-context-overlay:not(.hidden) .ios-action-menu {
+  animation: iosCtxSpringIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+/* Pin Icon on Chat List */
+.chat-pin-icon {
+  color: var(--accent, #38bdf8);
+  font-size: 0.72rem;
+  transform: rotate(35deg);
+  margin-right: 3px;
+  opacity: 0.92;
+}
+
+/* WhatsApp-Style Permanent "<User Name> joined" System Pill + Admin Send History Button */
+.msg-system-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 10px 0;
+  padding: 0 12px;
+}
+.msg-system-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: center;
+  max-width: 86%;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.26);
+}
+.sys-send-history-btn {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 55%, transparent);
+  background: color-mix(in srgb, var(--accent, #38bdf8) 18%, transparent);
+  color: #fff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+.sys-send-history-btn:hover {
+  background: color-mix(in srgb, var(--accent, #38bdf8) 32%, transparent);
+}
+.sys-send-history-btn:active {
+  transform: scale(0.95);
+}
+.sys-history-sent {
+  font-size: 0.72rem;
+  color: #4ade80;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Gemini-Style Rounded Pill Chat Composer Bar */
+.chat-composer {
+  gap: 8px;
+  padding: 10px 12px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+.composer-input-wrap {
+  border-radius: 32px !important;
+  padding: 10px 16px !important;
+  background: rgba(18, 24, 42, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.composer-input-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--accent, #38bdf8) 65%, rgba(255,255,255,0.2)) !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34), 0 0 0 3px color-mix(in srgb, var(--accent, #38bdf8) 18%, transparent);
+}

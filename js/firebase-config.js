@@ -465,19 +465,43 @@ window.LuminaFirebase = (() => {
     };
 
     const updates = {};
+    const newlyJoinedRooms = [];
     for (const [chId, meta] of Object.entries(defaults)) {
-      const snap = await db.ref(`rooms/${chId}/name`).once("value").catch(() => null);
-      if (!snap || !snap.val() || snap.val() === "Chat") {
+      const [nameSnap, memSnap] = await Promise.all([
+        db.ref(`rooms/${chId}/name`).once("value").catch(() => null),
+        db.ref(`rooms/${chId}/members/${uid}`).once("value").catch(() => null),
+      ]);
+      if (!nameSnap || !nameSnap.val() || nameSnap.val() === "Chat") {
         updates[`rooms/${chId}/name`] = meta.name;
         updates[`rooms/${chId}/type`] = meta.type;
         updates[`rooms/${chId}/verified`] = true;
         updates[`rooms/${chId}/dp`] = meta.dp;
         updates[`rooms/${chId}/description`] = meta.description;
       }
+      const alreadyMember = !!(memSnap && memSnap.exists());
       updates[`rooms/${chId}/members/${uid}`] = true;
       updates[`userRooms/${uid}/${chId}`] = true;
+      if (!alreadyMember) {
+        updates[`rooms/${chId}/memberJoinedAt/${uid}`] = Date.now();
+        newlyJoinedRooms.push(chId);
+      }
     }
     await db.ref().update(updates).catch(() => {});
+    if (newlyJoinedRooms.length) {
+      const joinName = currentProfile?.name || currentProfile?.username || "New Member";
+      for (const chId of newlyJoinedRooms) {
+        db.ref(`messages/${chId}`).push({
+          type: "system",
+          subtype: "member_joined",
+          text: `${joinName} joined`,
+          joinedUid: uid,
+          joinedName: joinName,
+          senderId: "system",
+          senderName: "System",
+          ts: Date.now(),
+        }).catch(() => {});
+      }
+    }
   }
 
   function onReady(cb) {

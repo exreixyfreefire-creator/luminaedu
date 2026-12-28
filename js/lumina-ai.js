@@ -687,18 +687,52 @@
       border-radius: 999px;
     }
 
+    .lai-quote-bar {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 14px;
+      margin-bottom: 8px;
+      border-radius: 22px;
+      background: color-mix(in srgb, var(--accent, #38bdf8) 14%, rgba(15, 23, 42, 0.88));
+      border: 1px solid color-mix(in srgb, var(--accent, #38bdf8) 42%, transparent);
+      border-left: 3px solid var(--accent, #38bdf8);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      animation: laiQuoteSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .lai-quote-bar.hidden { display: none !important; }
+    @keyframes laiQuoteSlideIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .lai-quote-meta { min-width: 0; flex: 1; }
+    .lai-quote-sender { font-size: 11.5px; font-weight: 700; color: var(--accent, #38bdf8); margin-bottom: 2px; }
+    .lai-quote-text { font-size: 12.5px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lai-quote-close {
+      width: 26px; height: 26px; border-radius: 50%; border: none;
+      background: rgba(255,255,255,0.1); color: #cbd5e1; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
     .lai-composer {
       width: 100%;
       display: flex;
       align-items: flex-end;
       gap: 8px;
-      padding: 7px 10px;
-      border-radius: 28px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(20, 25, 40, 0.8);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+      padding: 8px 12px;
+      border-radius: 32px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(18, 24, 42, 0.86);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transition: border-color 0.24s ease, box-shadow 0.24s ease;
+    }
+    .lai-composer:focus-within {
+      border-color: color-mix(in srgb, var(--accent, #38bdf8) 65%, rgba(255,255,255,0.2));
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), 0 0 0 3px color-mix(in srgb, var(--accent, #38bdf8) 18%, transparent);
     }
     .lai-input {
       flex: 1;
@@ -1160,6 +1194,13 @@
             <span id="lai-dm-banner-text">💬 Direct Message</span>
             <button type="button" id="lai-dm-cancel" title="Cancel Direct Message">✕</button>
           </div>
+          <div class="lai-quote-bar hidden" id="lai-quote-bar">
+            <div class="lai-quote-meta">
+              <div class="lai-quote-sender" id="lai-quote-sender"></div>
+              <div class="lai-quote-text" id="lai-quote-text"></div>
+            </div>
+            <button type="button" class="lai-quote-close" id="lai-quote-close" title="Clear quote">✕</button>
+          </div>
           <div class="lai-composer">
             <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
@@ -1232,6 +1273,23 @@
     const notifBody = document.getElementById("lai-notif-body");
     const messagesEl = document.getElementById("lai-messages");
     const inputEl = document.getElementById("lai-input");
+    const quoteBarEl = document.getElementById("lai-quote-bar");
+    const quoteSenderEl = document.getElementById("lai-quote-sender");
+    const quoteTextEl = document.getElementById("lai-quote-text");
+    const quoteCloseBtn = document.getElementById("lai-quote-close");
+    let activeQuotedMsg = null;
+    function setQuotedMessage(q) {
+      activeQuotedMsg = q || null;
+      if (!quoteBarEl) return;
+      if (!activeQuotedMsg) {
+        quoteBarEl.classList.add("hidden");
+        return;
+      }
+      if (quoteSenderEl) quoteSenderEl.textContent = `Asking about ${activeQuotedMsg.sender || "Message"} (${activeQuotedMsg.roomName || "Chat"})`;
+      if (quoteTextEl) quoteTextEl.textContent = activeQuotedMsg.text || "";
+      quoteBarEl.classList.remove("hidden");
+    }
+    if (quoteCloseBtn) quoteCloseBtn.onclick = () => setQuotedMessage(null);
     const sendBtn = document.getElementById("lai-send-btn");
     const micBtn = document.getElementById("lai-mic-btn");
     const plusBtn = document.getElementById("lai-plus-btn");
@@ -2341,8 +2399,15 @@
 
     async function handleSend() {
       if (isStreaming) return;
-      const text = inputEl.value.trim();
-      if (!text && !pendingFiles.length) return;
+      const rawInput = inputEl.value.trim();
+      if (!rawInput && !pendingFiles.length) return;
+      const quotedSnapshot = activeQuotedMsg ? { ...activeQuotedMsg } : null;
+      if (quotedSnapshot) setQuotedMessage(null);
+      const text = quotedSnapshot
+        ? `[Quoted message from ${quotedSnapshot.sender} in "${quotedSnapshot.roomName}"]: "${quotedSnapshot.text}"
+
+${rawInput}`
+        : rawInput;
 
       if (activeDmTarget && text) {
         const target = activeDmTarget;
@@ -2753,9 +2818,17 @@
     }
     fab.onclick = safeOpenShell;
 
+    function askAboutMessage(quoteObj) {
+      safeOpenShell();
+      setQuotedMessage(quoteObj);
+      setTimeout(() => { try { inputEl.focus(); } catch (_) {} }, 180);
+    }
+
     window.LuminaAI = {
       open: safeOpenShell,
       close: () => closeShell(false),
+      askAboutMessage,
+      clearQuotedMessage: () => setQuotedMessage(null),
       reloadForAccount,
       reapplySavedColor,
       clearSavedColorForThemePick: () => applyUserAppColor(null, { silent: true }),

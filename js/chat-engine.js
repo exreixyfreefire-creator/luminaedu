@@ -66,6 +66,9 @@ window.LuminaChat = (() => {
 
   let mutedRooms = {};
   let archivedRooms = {};
+  let pinnedRooms = [];
+  const DEFAULT_PINNED_ROOMS = ["lumina_edu_lk", "lumina_note_sharing"];
+  const MAX_USER_PINNED_CHATS = 5;
   let deletedRooms = {};
   let clearedAtByRoom = {};
   let hiddenMsgIds = {};
@@ -88,6 +91,8 @@ window.LuminaChat = (() => {
     };
     mutedRooms = readJson("lumina_muted_rooms", "{}");
     archivedRooms = readJson("lumina_archived_rooms", "{}");
+    const rawPinned = readJson("lumina_pinned_chats", "[]");
+    pinnedRooms = Array.isArray(rawPinned) ? rawPinned.slice(0, MAX_USER_PINNED_CHATS) : [];
     deletedRooms = readJson("lumina_deleted_rooms", "{}");
     clearedAtByRoom = readJson("lumina_cleared_at", "{}");
     hiddenMsgIds = readJson("lumina_hidden_msgs", "{}");
@@ -684,8 +689,21 @@ window.LuminaChat = (() => {
     if (!existingArr.includes(targetUid)) existingArr.push(targetUid);
     room.members = existingArr;
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      const joinedUser = usersDirectory[targetUid];
+      const joinedName = joinedUser?.name || joinedUser?.username || "New Member";
       await window.LuminaFirebase.db.ref(`rooms/${roomId}/members`).set(existingArr).catch(() => {});
+      await window.LuminaFirebase.db.ref(`rooms/${roomId}/memberJoinedAt/${targetUid}`).set(Date.now()).catch(() => {});
       await window.LuminaFirebase.db.ref(`userRooms/${targetUid}/${roomId}`).set(true).catch(() => {});
+      await window.LuminaFirebase.db.ref(`messages/${roomId}`).push({
+        type: "system",
+        subtype: "member_joined",
+        text: `${joinedName} joined`,
+        joinedUid: targetUid,
+        joinedName,
+        senderId: "system",
+        senderName: "System",
+        ts: Date.now(),
+      }).catch(() => {});
     }
     openRoomInfoModal(room);
     window.LuminaToast?.("Member added to group!");
@@ -1044,6 +1062,20 @@ window.LuminaChat = (() => {
       }
       closeMsgContextMenu();
     });
+    document.getElementById("msg-ctx-ask-ai")?.addEventListener("click", () => {
+      const m = contextMsg;
+      closeMsgContextMenu();
+      if (!m || !activeRoomId) return;
+      const room = rooms[activeRoomId];
+      const roomName = room ? getRoomDisplayInfo(room).name : "Lumina Chat";
+      const snippet = m.text || (m.audioUrl ? "🎤 Voice message" : m.attachmentName ? `📎 ${m.attachmentName}` : "Media");
+      window.LuminaAI?.askAboutMessage?.({
+        sender: m.senderName || "Member",
+        text: snippet,
+        roomName,
+        mediaUrl: m.attachmentUrl || "",
+      });
+    });
     document.getElementById("msg-ctx-info")?.addEventListener("click", () => {
       const m = contextMsg;
       closeMsgContextMenu();
@@ -1083,6 +1115,33 @@ window.LuminaChat = (() => {
     const cpOverlay = document.getElementById("chat-preview-overlay");
     cpOverlay?.addEventListener("click", (e) => {
       if (e.target === cpOverlay) closeChatPreviewMenu();
+    });
+    document.getElementById("cp-pin")?.addEventListener("click", () => {
+      const rId = contextRoomId;
+      closeChatPreviewMenu();
+      if (!rId) return;
+      if (DEFAULT_PINNED_ROOMS.includes(rId)) {
+        window.LuminaToast?.("Lumina Edu LK & Note Sharing are pinned by default.");
+        return;
+      }
+      const idx = pinnedRooms.indexOf(rId);
+      if (idx >= 0) {
+        pinnedRooms.splice(idx, 1);
+        window.LuminaToast?.("Chat unpinned");
+      } else {
+        if (pinnedRooms.length >= MAX_USER_PINNED_CHATS) {
+          window.LuminaToast?.(`You can pin up to ${MAX_USER_PINNED_CHATS} chats`);
+          return;
+        }
+        pinnedRooms.unshift(rId);
+        window.LuminaToast?.("Chat pinned to top!");
+      }
+      localStorage.setItem(lsKey("lumina_pinned_chats"), JSON.stringify(pinnedRooms));
+      const myUid = window.LuminaFirebase.profile?.uid;
+      if (myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        window.LuminaFirebase.db.ref(`users/${myUid}/pinnedChats`).set(pinnedRooms).catch(() => {});
+      }
+      renderChatList();
     });
     document.getElementById("cp-unread")?.addEventListener("click", () => {
       const rId = contextRoomId;
@@ -1394,7 +1453,7 @@ window.LuminaChat = (() => {
         ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
         : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media")));
     document.getElementById("msg-ctx-preview").textContent = preview;
-    ["msg-ctx-reply", "msg-ctx-forward", "msg-ctx-copy", "msg-ctx-info", "msg-ctx-reactions"].forEach((id) => {
+    ["msg-ctx-reply", "msg-ctx-ask-ai", "msg-ctx-forward", "msg-ctx-copy", "msg-ctx-info", "msg-ctx-reactions"].forEach((id) => {
       document.getElementById(id)?.classList.toggle("hidden", isDeleted);
     });
     const favBtn = document.getElementById("msg-ctx-fav-sticker");
@@ -1747,6 +1806,15 @@ window.LuminaChat = (() => {
         `).join("")
       : `<div class="muted" style="text-align:center;padding:18px;">No messages yet</div>`;
 
+    const pinBtn = document.getElementById("cp-pin");
+    if (pinBtn) {
+      const isDefaultPin = DEFAULT_PINNED_ROOMS.includes(roomId);
+      pinBtn.classList.toggle("hidden", isDefaultPin);
+      if (!isDefaultPin) {
+        const isPinned = pinnedRooms.includes(roomId);
+        pinBtn.querySelector("span").textContent = isPinned ? "Unpin Chat" : "Pin Chat";
+      }
+    }
     document.querySelector("#cp-unread span").textContent = manualUnreadRooms[roomId] ? "Mark as Read" : "Mark as Unread";
     document.querySelector("#cp-archive span").textContent = archivedRooms[roomId] ? "Unarchive" : "Archive";
     document.querySelector("#cp-mute span").textContent = mutedRooms[roomId] ? "Unmute" : "Mute";
@@ -1981,6 +2049,18 @@ window.LuminaChat = (() => {
     });
 
     items.sort((a, b) => {
+      const pa = pinnedRooms.indexOf(a.id);
+      const pb = pinnedRooms.indexOf(b.id);
+      if (pa !== -1 || pb !== -1) {
+        if (pa !== -1 && pb !== -1) return pa - pb;
+        return pa !== -1 ? -1 : 1;
+      }
+      const da = DEFAULT_PINNED_ROOMS.indexOf(a.id);
+      const db = DEFAULT_PINNED_ROOMS.indexOf(b.id);
+      if (da !== -1 || db !== -1) {
+        if (da !== -1 && db !== -1) return da - db;
+        return da !== -1 ? -1 : 1;
+      }
       const la = getVisibleMessages(a.id).slice(-1)[0]?.ts || 0;
       const lb = getVisibleMessages(b.id).slice(-1)[0]?.ts || 0;
       return lb - la;
@@ -2008,7 +2088,7 @@ window.LuminaChat = (() => {
           <div class="chat-item-body">
             <div class="chat-item-top">
               <span class="chat-item-name">${escapeHtml(disp.name)} ${r.verified ? '<i class="fa-solid fa-circle-check" style="color:var(--accent);font-size:0.75rem;"></i>' : ""} ${mutedRooms[r.id] ? '<i class="fa-solid fa-bell-slash muted" style="font-size:0.72rem;"></i>' : ""}</span>
-              <span class="chat-item-time">${timeStr}</span>
+              <span class="chat-item-time">${(pinnedRooms.includes(r.id) || DEFAULT_PINNED_ROOMS.includes(r.id)) ? '<i class="fa-solid fa-thumbtack chat-pin-icon" title="Pinned"></i> ' : ""}${timeStr}</span>
             </div>
             <div class="chat-item-bottom">
               <span class="chat-item-preview ${isDeletedLast ? "deleted-preview" : ""}">${isDeletedLast ? "" : sentTickHtml}${escapeHtml(preview)}</span>
@@ -2024,15 +2104,43 @@ window.LuminaChat = (() => {
       let pressTimer = null;
       let didLongPress = false;
 
-      el.addEventListener("touchstart", () => {
+      let downX = 0, downY = 0;
+      el.addEventListener("touchstart", (e) => {
         didLongPress = false;
+        downX = e.touches?.[0]?.clientX || 0;
+        downY = e.touches?.[0]?.clientY || 0;
+        pressTimer = setTimeout(() => {
+          didLongPress = true;
+          try { navigator.vibrate?.(12); } catch {}
+          openChatPreviewMenu(roomId);
+        }, 440);
+      }, { passive: true });
+      el.addEventListener("touchmove", (e) => {
+        const dx = Math.abs((e.touches?.[0]?.clientX || 0) - downX);
+        const dy = Math.abs((e.touches?.[0]?.clientY || 0) - downY);
+        if (dx > 8 || dy > 8) clearTimeout(pressTimer);
+      }, { passive: true });
+      el.addEventListener("touchend", () => clearTimeout(pressTimer));
+      // Laptop / Desktop left-mouse-button hold to open chat popup
+      el.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        didLongPress = false;
+        downX = e.clientX;
+        downY = e.clientY;
         pressTimer = setTimeout(() => {
           didLongPress = true;
           openChatPreviewMenu(roomId);
-        }, 420);
-      }, { passive: true });
-      el.addEventListener("touchmove", () => clearTimeout(pressTimer), { passive: true });
-      el.addEventListener("touchend", () => clearTimeout(pressTimer));
+        }, 520);
+      });
+      el.addEventListener("mousemove", (e) => {
+        if (!pressTimer) return;
+        if (Math.abs(e.clientX - downX) > 8 || Math.abs(e.clientY - downY) > 8) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      });
+      el.addEventListener("mouseup", () => { clearTimeout(pressTimer); pressTimer = null; });
+      el.addEventListener("mouseleave", () => { clearTimeout(pressTimer); pressTimer = null; });
       el.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         openChatPreviewMenu(roomId);
@@ -2314,7 +2422,34 @@ window.LuminaChat = (() => {
     let unreadBannerInserted = false;
     const htmlParts = [];
 
+    const curRoomObj = rooms[roomId] || {};
+    const amRoomAdmin = isRoomAdmin(curRoomObj, window.LuminaFirebase.profile);
+    const myJoinedAt = curRoomObj.memberJoinedAt && myUid ? Number(curRoomObj.memberJoinedAt[myUid] || 0) : 0;
+    const myHistoryShared = !!(curRoomObj.historySharedWith && myUid && curRoomObj.historySharedWith[myUid]);
+
     msgs.forEach((m) => {
+      if (myJoinedAt > 0 && !amRoomAdmin && !myHistoryShared && m.type !== "system" && (m.ts || 0) < (myJoinedAt - 2000)) {
+        return;
+      }
+      if (m.type === "system") {
+        const isJoinedEvent = m.subtype === "member_joined" && m.joinedUid;
+        const alreadyShared = isJoinedEvent && !!(curRoomObj.historySharedWith && curRoomObj.historySharedWith[m.joinedUid]);
+        const adminActionHtml = (isJoinedEvent && amRoomAdmin)
+          ? (alreadyShared
+              ? `<span class="sys-history-sent"><i class="fa-solid fa-check-double"></i> History sent</span>`
+              : `<button type="button" class="sys-send-history-btn" data-share-history-uid="${escapeHtml(m.joinedUid)}" data-share-history-name="${escapeHtml(m.joinedName || "Member")}"><i class="fa-solid fa-clock-rotate-left"></i> Send message history</button>`)
+          : "";
+        htmlParts.push(`
+          <div class="msg-system-wrap">
+            <div class="msg-system-pill">
+              <span>${escapeHtml(m.text || "System notice")}</span>
+              ${adminActionHtml}
+            </div>
+          </div>
+        `);
+        return;
+      }
+
       if (!unreadBannerInserted && unreadCount > 0 && (m.ts || 0) > lastRead && m.senderId !== myUid) {
         unreadBannerInserted = true;
         htmlParts.push(`<div class="unread-divider" id="unread-banner-anchor">You have Unread Messages (${unreadCount})</div>`);
@@ -2666,9 +2801,45 @@ window.LuminaChat = (() => {
         resetSwipeVisual();
       });
 
+      // Laptop / Desktop left-mouse-button hold on message bubble to open toolbox
+      let mDownX = 0, mDownY = 0, mHoldTimer = null;
+      el.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        mDownX = e.clientX;
+        mDownY = e.clientY;
+        mHoldTimer = setTimeout(() => openMsgContextMenu(msgObj), 520);
+      });
+      el.addEventListener("mousemove", (e) => {
+        if (!mHoldTimer) return;
+        if (Math.abs(e.clientX - mDownX) > 8 || Math.abs(e.clientY - mDownY) > 8) {
+          clearTimeout(mHoldTimer);
+          mHoldTimer = null;
+        }
+      });
+      el.addEventListener("mouseup", () => { clearTimeout(mHoldTimer); mHoldTimer = null; });
+      el.addEventListener("mouseleave", () => { clearTimeout(mHoldTimer); mHoldTimer = null; });
+
       el.addEventListener("contextmenu", (e) => {
         e.preventDefault();
         openMsgContextMenu(msgObj);
+      });
+    });
+
+    listEl.querySelectorAll("[data-share-history-uid]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const targetUid = btn.dataset.shareHistoryUid;
+        const targetName = btn.dataset.shareHistoryName || "Member";
+        if (!targetUid || !activeRoomId) return;
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+        if (!rooms[activeRoomId].historySharedWith) rooms[activeRoomId].historySharedWith = {};
+        rooms[activeRoomId].historySharedWith[targetUid] = true;
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          await window.LuminaFirebase.db.ref(`rooms/${activeRoomId}/historySharedWith/${targetUid}`).set(true).catch(() => {});
+        }
+        window.LuminaToast?.(`Message history sent to ${targetName}!`);
+        renderMessages(activeRoomId, false);
       });
     });
 
@@ -2912,6 +3083,7 @@ window.LuminaChat = (() => {
       }
 
       const xhr = new XMLHttpRequest();
+      xhr.timeout = 14000;
       xhr.open("POST", `${cfg.backendUrl.replace(/\/$/, "")}/api/v1/upload/media`, true);
       xhr.upload.onprogress = (ev) => {
         if (ev.lengthComputable && typeof onProgress === "function") {
