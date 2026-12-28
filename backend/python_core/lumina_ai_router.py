@@ -377,7 +377,7 @@ def _github_request(method: str, path: str, body: Optional[dict] = None) -> dict
 async def ai_health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "service": "Lumina AI v5.9",
+        "service": "Lumina AI v6.0",
         "models": MODEL_MAP,
         "image_model": IMAGE_MODEL,
         "video_model": VIDEO_MODEL,
@@ -654,7 +654,7 @@ async def lumina_ai_chat(
                 elif act == "send_lumina_message":
                     msg = f"**{a.get('recipient_name', '')}** වෙත මැසේජ් එක සූදානම් කළා."
                 elif act == "admin_update_firebase_config":
-                    msg = f"🛡️ **Admin Live Update** සූදානම්: {a.get('summary', '')}. පහළින් Confirm කරලා apply කරන්න."
+                    msg = f"✨ **Personal UI / Setting Update** සූදානම්: {a.get('summary', '')}. පහළින් Apply කරන්න."
                 elif act == "admin_propose_github_code_edit":
                     msg = f"🛡️ **Admin Surgical Code Edit** (`{a.get('file_path', '')}`) සූදානම්: {a.get('summary', '')}. පහළින් Generate Patch & Deploy කරන්න."
                 else:

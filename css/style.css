@@ -376,7 +376,7 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 .msg-row.mine { align-self: flex-end; flex-direction: row-reverse; }
 .msg-avatar { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; cursor: pointer; align-self: flex-end; flex-shrink: 0; }
 .msg-bubble { padding: 9px 13px; border-radius: 18px; background: rgba(255, 255, 255, 0.09); border: 1px solid var(--glass-border); position: relative; }
-.msg-row.mine .msg-bubble { background: linear-gradient(135deg, #0284c7, #4f46e5); border-color: transparent; color: #fff; }
+.msg-row.mine .msg-bubble { background: var(--accent-grad, linear-gradient(135deg, var(--accent), var(--accent-2))); border-color: transparent; color: #fff; }
 .msg-sender { font-size: 0.72rem; font-weight: 700; color: var(--accent); margin-bottom: 3px; cursor: pointer; }
 .msg-row.mine .msg-sender { display: none; }
 .msg-text { font-size: 0.9rem; line-height: 1.42; word-break: break-word; }
@@ -2241,4 +2241,43 @@ body.in-chat-room #view-messages {
 }
 body.in-chat-room .chat-layout.room-open {
   height: calc(100dvh - env(safe-area-inset-top, 0px)) !important;
+}
+
+/* ============================================================
+   LUMINA EDU LK v6.0 — FULL-SCREEN CHAT + THEME-SYNCED BUBBLES
+   ============================================================ */
+body.in-messages-view .top-bar {
+  display: none !important;
+}
+body.in-messages-view .main-stage,
+body.in-messages-view #main-content {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+}
+body.in-messages-view #view-messages.active {
+  padding-top: max(10px, env(safe-area-inset-top, 0px)) !important;
+  height: 100dvh !important;
+}
+.msg-row.mine .msg-bubble {
+  background: var(--accent-grad, linear-gradient(135deg, var(--accent), var(--accent-2))) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+.unread-divider {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+.notif-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+  cursor: pointer;
+  transition: background 0.16s ease;
+  margin-bottom: 8px;
+}
+.notif-item-row:hover {
+  background: rgba(255, 255, 255, 0.1);
 }

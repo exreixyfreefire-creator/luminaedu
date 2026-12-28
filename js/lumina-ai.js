@@ -1472,13 +1472,9 @@
             <button class="lai-suggest-btn" data-task="Build a sleek modern liquid glass portfolio website with dark mode">
               <span>🌐</span><span>Task: Modern Portfolio Website එකක් හදන්න</span>
             </button>
-            ${isAdmin ? `
-            <button class="lai-suggest-btn" data-task="Admin: Site එකේ Theme එක Obsidian Gold වලට මාරු කරන්න">
-              <span>🛡️</span><span>Admin: Site Theme / UI එක chat එකෙන් වෙනස් කරන්න</span>
-            </button>` : `
-            <button class="lai-suggest-btn" data-q="Organic Chemistry Unit 07 ප්‍රධාන සමීකරණ කෙටියෙන් කියලා දෙන්න">
-              <span>🧪</span><span>Organic Chemistry Unit 07 ප්‍රධාන සමීකරණ</span>
-            </button>`}
+            <button class="lai-suggest-btn" data-q="මට පාට සෙට් එකක් දෙන්න ලුමිනා එකේ UI එකේ පාට මාරු කරගන්න">
+              <span>🎨</span><span>Lumina UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
+            </button>
             <button class="lai-suggest-btn" data-video="A cinematic 3D animation of light dispersing through a crystal prism">
               <span>🎬</span><span>3D Prism Video එකක් Generate කරන්න</span>
             </button>
@@ -1647,7 +1643,11 @@
     // ------------------------------------------------------------------
     // User UI Color Palette Switcher (5 Colors + Want More Colors)
     // ------------------------------------------------------------------
-    const STORE_USER_COLOR = "lumina_user_custom_color_v1";
+    const getUserColorKey = () => {
+      const uid = window.LuminaFirebase?.profile?.uid || window.firebase?.auth?.()?.currentUser?.uid || "guest";
+      return `lumina_user_custom_color_${uid}`;
+    };
+    const STORE_USER_COLOR = getUserColorKey();
     const COLOR_PALETTES = [
       { id: "electric_cyan", name: "Electric Cyan", accent: "#38bdf8", accent2: "#6366f1", bg: "#070b14", elev: "rgba(14, 24, 42, 0.78)" },
       { id: "royal_amethyst", name: "Royal Amethyst", accent: "#a855f7", accent2: "#ec4899", bg: "#0d0718", elev: "rgba(28, 15, 48, 0.78)" },
@@ -1672,7 +1672,7 @@
         ["--accent", "--accent-2", "--accent-grad", "--bg-base", "--bg-elevated", "--glass-border"].forEach((v) =>
           rootEl.style.removeProperty(v)
         );
-        localStorage.removeItem(STORE_USER_COLOR);
+        localStorage.removeItem(getUserColorKey());
         window.LuminaToast?.("Lumina Edu UI පාට Default එකට මාරු කළා!");
         return;
       }
@@ -1684,12 +1684,12 @@
       rootEl.style.setProperty("--glass-border", `${palette.accent}44`);
       document.querySelectorAll(".orb-1").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent}55, transparent 70%)`));
       document.querySelectorAll(".orb-2").forEach((el) => (el.style.background = `radial-gradient(circle, ${palette.accent2}55, transparent 70%)`));
-      localStorage.setItem(STORE_USER_COLOR, JSON.stringify(palette));
+      localStorage.setItem(getUserColorKey(), JSON.stringify(palette));
       window.LuminaToast?.(`🎨 Lumina Edu UI පාට ${palette.name} වලට මාරු කළා!`);
     }
 
     try {
-      const savedCol = JSON.parse(localStorage.getItem(STORE_USER_COLOR) || "null");
+      const savedCol = JSON.parse(localStorage.getItem(getUserColorKey()) || "null");
       if (savedCol && savedCol.accent) applyUserAppColor(savedCol);
     } catch {}
 
@@ -1715,7 +1715,7 @@
         const viewBtn = card.querySelector(".lai-view-app-color-btn");
 
         const renderButtons = () => {
-          const activeId = (() => { try { return JSON.parse(localStorage.getItem(STORE_USER_COLOR) || "null")?.id; } catch { return null; } })();
+          const activeId = (() => { try { return JSON.parse(localStorage.getItem(getUserColorKey()) || "null")?.id; } catch { return null; } })();
           grid.innerHTML = "";
           COLOR_PALETTES.slice(0, shownCount).forEach((pal) => {
             const b = document.createElement("button");

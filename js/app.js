@@ -594,6 +594,7 @@ window.LuminaApp = (() => {
   }
 
   function switchView(viewName) {
+    document.body.classList.toggle("in-messages-view", viewName === "messages");
     if (viewName !== "messages") {
       window.LuminaChat?.stopAllChatMedia?.();
       document.body.classList.remove("in-chat-room");
@@ -1448,6 +1449,92 @@ window.LuminaApp = (() => {
     });
 
     document.getElementById("admin-quick-btn")?.addEventListener("click", () => window.LuminaAdmin.requestOpenAdmin());
+
+    // Notification Bell Center (v6.0)
+    function renderNotificationsModal() {
+      const listEl = document.getElementById("notif-modal-list");
+      const badge = document.getElementById("notif-badge");
+      if (!listEl) return;
+      const items = [];
+
+      // 1. Unread / Offline Missed Chat Messages
+      const unreadChats = window.LuminaChat?.getUnreadNotifications?.() || [];
+      unreadChats.forEach((u) => {
+        items.push({
+          type: "chat",
+          roomId: u.roomId,
+          icon: "fa-comment-dots",
+          title: `${u.roomName} (${u.count} new)`,
+          body: u.lastText || "New message",
+          time: u.lastTs ? new Date(u.lastTs).toLocaleString() : "",
+        });
+      });
+
+      // 2. Active Official InfoBox Notice
+      const info = getInfoBoxConfig();
+      if (info && info.enabled && (info.title || info.si || info.en)) {
+        items.push({
+          type: "info",
+          icon: "fa-bullhorn",
+          title: info.title || "Official Notice",
+          body: (info.si || info.en || "").slice(0, 140),
+          time: "Announcement",
+        });
+      }
+
+      if (badge) badge.classList.toggle("hidden", unreadChats.length === 0);
+
+      if (!items.length) {
+        listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px 10px;">🎉 අලුත් Notifications මොකුත් නැහැ!</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((it, idx) => `
+        <div class="notif-item-row" data-notif-idx="${idx}">
+          <div style="width:34px;height:34px;border-radius:10px;background:var(--accent-grad);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <i class="fa-solid ${it.icon}"></i>
+          </div>
+          <div style="min-width:0;flex:1;">
+            <div style="font-size:0.9rem;font-weight:700;">${String(it.title).replace(/</g, "&lt;")}</div>
+            <div class="muted" style="font-size:0.8rem;margin-top:2px;word-break:break-word;">${String(it.body).replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.7rem;opacity:0.6;margin-top:3px;">${it.time}</div>
+          </div>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll(".notif-item-row").forEach((row) => {
+        row.addEventListener("click", () => {
+          const it = items[Number(row.dataset.notifIdx)];
+          document.getElementById("notifications-modal")?.classList.add("hidden");
+          if (it?.type === "chat" && it.roomId) {
+            switchView("messages");
+            setTimeout(() => window.LuminaChat?.openRoom?.(it.roomId), 80);
+          } else if (it?.type === "info") {
+            openTrilingualInfoBox();
+          }
+        });
+      });
+    }
+
+    document.getElementById("notif-bell-btn")?.addEventListener("click", () => {
+      renderNotificationsModal();
+      document.getElementById("notifications-modal")?.classList.remove("hidden");
+    });
+    document.getElementById("close-notif-modal")?.addEventListener("click", () => {
+      document.getElementById("notifications-modal")?.classList.add("hidden");
+    });
+    document.getElementById("notifications-modal")?.addEventListener("click", (e) => {
+      if (e.target.id === "notifications-modal") e.currentTarget.classList.add("hidden");
+    });
+    document.getElementById("notif-enable-push-btn")?.addEventListener("click", async () => {
+      const tok = await window.LuminaFirebase?.requestPushToken?.();
+      window.LuminaToast?.(tok ? "Push notifications enabled!" : "Browser notification permission required.");
+    });
+    document.getElementById("notif-mark-read-btn")?.addEventListener("click", () => {
+      document.getElementById("notif-badge")?.classList.add("hidden");
+      document.getElementById("notifications-modal")?.classList.add("hidden");
+      window.LuminaToast?.("Notifications marked as read.");
+    });
     document.getElementById("top-profile-btn")?.addEventListener("click", () => switchView("settings"));
 
     document.getElementById("enable-push-btn")?.addEventListener("click", async () => {

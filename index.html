@@ -159,6 +159,22 @@
     </div>
   </div>
 
+  <!-- Notifications Center Modal (v6.0) -->
+  <div id="notifications-modal" class="modal-backdrop hidden">
+    <div class="glass-card info-box-card" style="max-width:460px;">
+      <div class="modal-header">
+        <div class="info-badge"><i class="fa-solid fa-bell"></i> Notifications</div>
+        <button class="icon-btn" id="close-notif-modal" aria-label="Close notifications"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <h2 style="margin:6px 0 10px;">Lumina Notifications</h2>
+      <div id="notif-modal-list" style="max-height:52vh;overflow-y:auto;margin-bottom:12px;"></div>
+      <div class="btn-row" style="gap:8px;">
+        <button type="button" class="btn-glass" id="notif-enable-push-btn" style="flex:1;"><i class="fa-solid fa-bell-concierge"></i> Enable Push</button>
+        <button type="button" class="btn-primary" id="notif-mark-read-btn" style="flex:1;"><i class="fa-solid fa-check-double"></i> Mark Read</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Trilingual Info Box Modal -->
   <div id="trilingual-info-modal" class="modal-backdrop hidden">
     <div class="glass-card info-box-card">
@@ -1400,6 +1416,6 @@
   <script src="./js/chat-engine.js?v=5.5"></script>
   <script src="./js/admin-panel.js?v=5.5"></script>
   <script src="./js/app.js?v=5.5"></script>
-  <script src="./js/lumina-ai.js?v=5.9"></script>
+  <script src="./js/lumina-ai.js?v=6.0"></script>
 </body>
 </html>

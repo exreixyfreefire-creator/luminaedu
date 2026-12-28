@@ -173,8 +173,8 @@ window.LuminaChat = (() => {
       : (room.members && typeof room.members === "object" ? Object.keys(room.members) : []);
     if (isDmRoom(room, id)) {
       if (id.endsWith("_self")) return id === `dm_${uid}_self`;
-      // Strict DM isolation: uid MUST be in the deterministic room ID AND in members
-      return id.includes(uid) && membersArr.includes(uid);
+      // Strict DM isolation: uid MUST be in the deterministic room ID (supports legacy rooms where members was array/empty)
+      return id.includes(uid) && (!membersArr.length || membersArr.includes(uid));
     }
     return membersArr.includes(uid);
   }
@@ -348,11 +348,33 @@ window.LuminaChat = (() => {
         }
       }
 
+      // Catch-up for offline/returning accounts: surface unread chats received while offline
+      const lastReadTs = lastReadByRoom[roomId] || 0;
+      const offlineUnread = serverList.filter((m) => (m.ts || 0) > lastReadTs && m.senderId && m.senderId !== activeUid && !blockedUsers[m.senderId]);
+      if (offlineUnread.length > 0) {
+        if (deletedRooms[roomId]) {
+          delete deletedRooms[roomId];
+          localStorage.setItem(lsKey("lumina_deleted_rooms"), JSON.stringify(deletedRooms));
+        }
+        const badge = document.getElementById("notif-badge");
+        if (badge) badge.classList.remove("hidden");
+        if (!window._luminaOfflineToastShown) {
+          window._luminaOfflineToastShown = true;
+          setTimeout(() => {
+            const totalMissed = getUnreadNotifications().reduce((sum, x) => sum + x.count, 0);
+            if (totalMissed > 0) {
+              window.LuminaToast?.(`📩 ඔබ offline සිටි කාලයේ අලුත් මැසේජස් ${totalMissed}ක් ලැබී ඇත!`);
+            }
+          }, 1800);
+        }
+      }
+
       if (activeRoomId === roomId) {
         renderMessages(roomId, false);
         if (list.length > prevLen) scrollToBottom(true);
       }
       renderChatList();
+      updateGlobalUnreadBadge();
     });
   }
 
@@ -413,7 +435,7 @@ window.LuminaChat = (() => {
       const allowedIds = new Set(["lumina_edu_lk", "lumina_note_sharing"]);
       Object.entries(val).forEach(([id, r]) => {
         if (!r || typeof r !== "object") return;
-        const membersArr = r.members ? Object.keys(r.members) : [];
+        const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === 'object' ? Object.keys(r.members) : []);
         const inferredType = r.type || (id.startsWith("dm_") ? "dm" : (id === "lumina_edu_lk" || id === "lumina_note_sharing" ? "channel" : "group"));
         const candidate = { ...r, id, type: inferredType, members: membersArr };
         if (!isUserAllowedInRoom(candidate, uid)) return;
@@ -3971,8 +3993,32 @@ window.LuminaChat = (() => {
     }
   }
 
+  function getUnreadNotifications() {
+    const myUid = window.LuminaFirebase.profile?.uid;
+    if (!myUid) return [];
+    const out = [];
+    Object.values(rooms || {}).forEach((r) => {
+      if (!r || !r.id || deletedRooms[r.id]) return;
+      const msgs = messagesByRoom[r.id] || [];
+      const lr = lastReadByRoom[r.id] || 0;
+      const unread = msgs.filter((m) => (m.ts || 0) > lr && m.senderId && m.senderId !== myUid && !blockedUsers[m.senderId]);
+      if (unread.length > 0) {
+        const last = unread[unread.length - 1];
+        out.push({
+          roomId: r.id,
+          roomName: getRoomDisplayInfo(r).name,
+          count: unread.length,
+          lastText: last.text || (last.mediaType ? `[${last.mediaType}]` : "New message"),
+          lastTs: last.ts || 0,
+        });
+      }
+    });
+    return out.sort((a, b) => b.lastTs - a.lastTs);
+  }
+
   return {
     getRoomsSummary,
+    getUnreadNotifications,
     sendDirectMessageToUser,
     sendMessageByRecipient,
     init,
