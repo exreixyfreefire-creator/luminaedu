@@ -405,7 +405,7 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
 }
 
 .mention-popover, .sticker-popover {
-  position: absolute; left: 12px; right: 12px; bottom: 72px; max-height: 220px; overflow-y: auto; padding: 10px; z-index: 25;
+  position: absolute; left: 12px; right: 12px; bottom: 72px; max-height: 270px; overflow-y: auto; padding: 10px; z-index: 25;
 }
 .mention-popover-header { font-size: 0.74rem; color: var(--text-secondary); padding: 2px 6px 8px; font-weight: 700; }
 .mention-option { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; cursor: pointer; }
@@ -1657,9 +1657,39 @@ body.in-chat-room .liquid-glass-nav { display: none !important; }
   background: rgba(0, 0, 0, 0.62); color: #fbbf24; display: grid; place-items: center;
   font-size: 0.74rem; cursor: pointer; backdrop-filter: blur(8px);
 }
+.sticker-grid.fav-mode {
+  display: flex; flex-direction: column; gap: 14px;
+}
+.sticker-fav-section {
+  display: flex; flex-direction: column; gap: 8px; width: 100%;
+}
+.sticker-section-label {
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-secondary); padding: 2px 4px; display: flex; align-items: center; gap: 6px;
+}
+.sticker-section-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: 100%;
+}
 .sticker-fav-item {
-  position: relative; width: 64px; height: 64px; border-radius: 12px; overflow: hidden;
+  position: relative; width: 100%; aspect-ratio: 1 / 1; height: auto; border-radius: 12px; overflow: hidden;
   border: 1px solid var(--glass-border); cursor: pointer; padding: 0; background: rgba(255,255,255,0.06);
+  box-sizing: border-box;
+}
+.msg-deleted-tombstone {
+  font-family: Georgia, "Times New Roman", "Palatino Linotype", serif;
+  font-style: italic;
+  font-size: 0.86rem;
+  opacity: 0.88;
+  letter-spacing: 0.01em;
+  padding: 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.chat-item-preview.deleted-preview {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  opacity: 0.82;
 }
 .sticker-fav-item img, .sticker-fav-item video { width: 100%; height: 100%; object-fit: cover; display: block; }
 

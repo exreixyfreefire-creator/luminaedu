@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=5.4" />
+  <link rel="stylesheet" href="./css/style.css?v=5.5" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -996,6 +996,28 @@
     </div>
   </div>
 
+  <!-- DELETE MESSAGE CONFIRMATION MODAL -->
+  <div id="delete-msg-confirm-modal" class="modal-backdrop hidden">
+    <div class="glass-card auth-card" style="max-width:340px;">
+      <div class="modal-header">
+        <h3>Delete Message?</h3>
+        <button class="icon-btn" id="close-delete-confirm"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <p class="muted" style="font-size:0.84rem;margin:0 0 14px;">Choose how you want to delete this message.</p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn-glass" id="btn-delete-for-everyone" style="color:#ff6b6b;border-color:rgba(255,107,107,0.4);justify-content:center;font-weight:700;">
+          <i class="fa-solid fa-trash-can"></i> Delete for Everyone
+        </button>
+        <button type="button" class="btn-glass" id="btn-delete-for-me" style="color:#fbbf24;border-color:rgba(251,191,36,0.35);justify-content:center;font-weight:700;">
+          <i class="fa-regular fa-trash-can"></i> Delete for Me
+        </button>
+        <button type="button" class="btn-glass" id="btn-delete-cancel" style="justify-content:center;">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- FORWARD MESSAGE MODAL -->
   <div id="forward-modal" class="modal-backdrop hidden">
     <div class="glass-card auth-card">
@@ -1290,12 +1312,12 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=5.4"></script>
-  <script src="./js/syllabus-data.js?v=5.4"></script>
-  <script src="./js/pdf-viewer.js?v=5.4"></script>
-  <script src="./js/video-player.js?v=5.4"></script>
-  <script src="./js/chat-engine.js?v=5.4"></script>
-  <script src="./js/admin-panel.js?v=5.4"></script>
-  <script src="./js/app.js?v=5.4"></script>
+  <script src="./js/firebase-config.js?v=5.5"></script>
+  <script src="./js/syllabus-data.js?v=5.5"></script>
+  <script src="./js/pdf-viewer.js?v=5.5"></script>
+  <script src="./js/video-player.js?v=5.5"></script>
+  <script src="./js/chat-engine.js?v=5.5"></script>
+  <script src="./js/admin-panel.js?v=5.5"></script>
+  <script src="./js/app.js?v=5.5"></script>
 </body>
 </html>

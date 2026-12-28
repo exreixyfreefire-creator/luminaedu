@@ -966,7 +966,26 @@ window.LuminaChat = (() => {
     document.getElementById("msg-ctx-delete")?.addEventListener("click", () => {
       const m = contextMsg;
       closeMsgContextMenu();
-      if (m) deleteMessage(activeRoomId, m);
+      if (m) openDeleteConfirmModal(activeRoomId, m);
+    });
+
+    const delModal = document.getElementById("delete-msg-confirm-modal");
+    const closeDelModal = () => {
+      pendingDeleteTarget = null;
+      delModal?.classList.add("hidden");
+    };
+    document.getElementById("close-delete-confirm")?.addEventListener("click", closeDelModal);
+    document.getElementById("btn-delete-cancel")?.addEventListener("click", closeDelModal);
+    delModal?.addEventListener("click", (e) => { if (e.target === delModal) closeDelModal(); });
+    document.getElementById("btn-delete-for-me")?.addEventListener("click", () => {
+      const target = pendingDeleteTarget;
+      closeDelModal();
+      if (target) deleteMessage(target.roomId, target.msg, "me");
+    });
+    document.getElementById("btn-delete-for-everyone")?.addEventListener("click", () => {
+      const target = pendingDeleteTarget;
+      closeDelModal();
+      if (target) deleteMessage(target.roomId, target.msg, "everyone");
     });
 
     // Chat List Long-Press Preview & Actions
@@ -1163,17 +1182,43 @@ window.LuminaChat = (() => {
     const grid = document.getElementById("sticker-grid");
     if (!grid) return;
     if (activeStickerTab === "favorites") {
+      grid.classList.add("fav-mode");
       if (!favoriteStickers.length) {
-        grid.innerHTML = `<div class="muted" style="grid-column:1/-1;text-align:center;padding:14px 6px;font-size:0.78rem;">No favorite stickers yet. Tap <strong>+ Photo / Video</strong> or press &amp; hold any sticker in chat to add!</div>`;
+        grid.innerHTML = `<div class="muted" style="text-align:center;padding:14px 6px;font-size:0.78rem;">No favorite stickers yet. Tap <strong>+ Photo / Video</strong> or press &amp; hold any sticker in chat to add!</div>`;
         return;
       }
-      grid.innerHTML = favoriteStickers.map((s, idx) => `
-        <button type="button" class="sticker-fav-item" data-fav-idx="${idx}" title="Tap to send • Hold to remove">
-          ${s.type === "video"
-            ? `<video data-blob-video="${s.url}" muted loop autoplay playsinline webkit-playsinline preload="auto"></video>`
-            : `<img src="${s.url}" alt="Sticker" />`}
-        </button>
-      `).join("");
+      const soundStickers = favoriteStickers.map((s, idx) => ({ ...s, idx })).filter((s) => s.type === "video");
+      const photoStickers = favoriteStickers.map((s, idx) => ({ ...s, idx })).filter((s) => s.type !== "video");
+      const sectionsHtml = [];
+      if (soundStickers.length) {
+        sectionsHtml.push(`
+          <div class="sticker-fav-section">
+            <div class="sticker-section-label"><i class="fa-solid fa-volume-high" style="color:var(--accent);"></i> Sound Stickers (${soundStickers.length})</div>
+            <div class="sticker-section-grid">
+              ${soundStickers.map((s) => `
+                <button type="button" class="sticker-fav-item" data-fav-idx="${s.idx}" title="Tap to send • Hold to remove">
+                  <video data-blob-video="${s.url}" muted loop autoplay playsinline webkit-playsinline preload="auto"></video>
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `);
+      }
+      if (photoStickers.length) {
+        sectionsHtml.push(`
+          <div class="sticker-fav-section">
+            <div class="sticker-section-label"><i class="fa-regular fa-image" style="color:var(--accent);"></i> Photo Stickers (${photoStickers.length})</div>
+            <div class="sticker-section-grid">
+              ${photoStickers.map((s) => `
+                <button type="button" class="sticker-fav-item" data-fav-idx="${s.idx}" title="Tap to send • Hold to remove">
+                  <img src="${s.url}" alt="Sticker" />
+                </button>
+              `).join("")}
+            </div>
+          </div>
+        `);
+      }
+      grid.innerHTML = sectionsHtml.join("");
       grid.querySelectorAll("[data-fav-idx]").forEach((btn) => {
         let holdTimer = null;
         let longPressed = false;
@@ -1207,6 +1252,7 @@ window.LuminaChat = (() => {
       return;
     }
 
+    grid.classList.remove("fav-mode");
     grid.innerHTML = STICKERS.map((s) => `<button type="button" class="sticker-btn" data-sticker="${s}">${s}</button>`).join("");
     grid.querySelectorAll("[data-sticker]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1241,15 +1287,27 @@ window.LuminaChat = (() => {
     }
   }
 
+  function getDeletedByDisplayName(m) {
+    const uid = m?.deletedByUid || m?.senderId;
+    const dirUser = uid ? usersDirectory[uid] : null;
+    return dirUser?.name || m?.deletedByName || m?.senderName || "User";
+  }
+
   function openMsgContextMenu(msg) {
     contextMsg = msg;
-    const preview = msg.stickerUrl
-      ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
-      : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media"));
+    const isDeleted = !!msg.deletedForEveryone;
+    const preview = isDeleted
+      ? `This Message Deleted By "${getDeletedByDisplayName(msg)}"`
+      : (msg.stickerUrl
+        ? (msg.stickerType === "video" ? "🎬 Video Sticker" : "🖼️ Photo Sticker")
+        : (msg.text || (msg.audioUrl ? "🎤 Voice message" : msg.attachmentName || "📎 Media")));
     document.getElementById("msg-ctx-preview").textContent = preview;
+    ["msg-ctx-reply", "msg-ctx-forward", "msg-ctx-copy", "msg-ctx-info", "msg-ctx-reactions"].forEach((id) => {
+      document.getElementById(id)?.classList.toggle("hidden", isDeleted);
+    });
     const favBtn = document.getElementById("msg-ctx-fav-sticker");
     if (favBtn) {
-      if (msg.stickerUrl) {
+      if (!isDeleted && msg.stickerUrl) {
         const alreadyFav = favoriteStickers.some((s) => s.url === msg.stickerUrl);
         favBtn.innerHTML = alreadyFav
           ? '<span>Remove from Favorites</span><i class="fa-solid fa-star-half-stroke"></i>'
@@ -1319,16 +1377,59 @@ window.LuminaChat = (() => {
     document.getElementById("forward-modal").classList.remove("hidden");
   }
 
-  async function deleteMessage(roomId, msg) {
+  let pendingDeleteTarget = null;
+
+  function openDeleteConfirmModal(roomId, msg) {
+    if (!roomId || !msg) return;
+    pendingDeleteTarget = { roomId, msg };
     const myUid = window.LuminaFirebase.profile?.uid;
-    if (msg.senderId === myUid && window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      await window.LuminaFirebase.db.ref(`messages/${roomId}/${msg.id}`).remove().catch(() => {});
+    const canDeleteEveryone = !!(myUid && msg.senderId === myUid && !msg.deletedForEveryone);
+    const btnEveryone = document.getElementById("btn-delete-for-everyone");
+    if (btnEveryone) btnEveryone.classList.toggle("hidden", !canDeleteEveryone);
+    document.getElementById("delete-msg-confirm-modal")?.classList.remove("hidden");
+  }
+
+  async function deleteMessage(roomId, msg, mode = "me") {
+    const myProfile = window.LuminaFirebase.profile || {};
+    const myUid = myProfile.uid;
+    if (mode === "everyone" && myUid && msg.senderId === myUid) {
+      const deleterName = myProfile.name || myProfile.username || msg.senderName || "User";
+      const tombstone = {
+        deletedForEveryone: true,
+        deletedByUid: myUid,
+        deletedByName: deleterName,
+        deletedAt: Date.now(),
+        text: "",
+        attachmentUrl: null,
+        attachmentName: null,
+        attachmentType: null,
+        audioUrl: null,
+        audioType: null,
+        audioDuration: null,
+        stickerUrl: null,
+        stickerType: null,
+        album: null,
+        isSticker: false,
+        reactions: null,
+        replyTo: null,
+        forwarded: false
+      };
+      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+        await window.LuminaFirebase.db.ref(`messages/${roomId}/${msg.id}`).update(tombstone).catch(() => {});
+      }
+      if (Array.isArray(messagesByRoom[roomId])) {
+        const idx = messagesByRoom[roomId].findIndex((x) => x.id === msg.id);
+        if (idx >= 0) messagesByRoom[roomId][idx] = { ...messagesByRoom[roomId][idx], ...tombstone };
+      }
+      renderMessages(roomId, false);
+      renderChatList();
       window.LuminaToast?.("Deleted for everyone");
     } else {
       hiddenMsgIds[msg.id] = true;
       localStorage.setItem(lsKey("lumina_hidden_msgs"), JSON.stringify(hiddenMsgIds));
       renderMessages(roomId, false);
-      window.LuminaToast?.("Deleted for you");
+      renderChatList();
+      window.LuminaToast?.("Deleted for me");
     }
   }
 
@@ -1602,7 +1703,8 @@ window.LuminaChat = (() => {
       const timeStr = last ? new Date(last.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       const myUid = window.LuminaFirebase.profile?.uid;
       const sentTickHtml = (last && myUid && last.senderId === myUid) ? `<span class="chat-list-tick">${renderTickIcon(last)}</span>` : "";
-      const preview = last ? (last.text || (last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media")) : "Tap to start chatting";
+      const isDeletedLast = !!last?.deletedForEveryone;
+      const preview = last ? (isDeletedLast ? `This Message Deleted By "${getDeletedByDisplayName(last)}"` : (last.text || (last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media"))) : "Tap to start chatting";
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
           <img src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
@@ -1612,7 +1714,7 @@ window.LuminaChat = (() => {
               <span class="chat-item-time">${timeStr}</span>
             </div>
             <div class="chat-item-bottom">
-              <span class="chat-item-preview">${sentTickHtml}${escapeHtml(preview)}</span>
+              <span class="chat-item-preview ${isDeletedLast ? "deleted-preview" : ""}">${isDeletedLast ? "" : sentTickHtml}${escapeHtml(preview)}</span>
               ${unread > 0 ? `<span class="unread-pill">${unread}</span>` : ""}
             </div>
           </div>
@@ -1847,6 +1949,19 @@ window.LuminaChat = (() => {
 
       const mine = m.senderId === myUid;
       const timeStr = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (m.deletedForEveryone) {
+        const deletedByName = getDeletedByDisplayName(m);
+        htmlParts.push(`
+          <div class="msg-row ${mine ? "mine" : ""}">
+            ${!mine ? `<img class="msg-avatar" src="${m.senderDp || "./assets/lumina-logo.png"}" data-profile-uid="${m.senderId}" alt="" />` : ""}
+            <div class="msg-bubble" data-msg-id="${m.id}">
+              <div class="msg-deleted-tombstone"><i class="fa-solid fa-ban" style="font-size:0.78rem;opacity:0.75;"></i><span>This Message Deleted By &ldquo;${escapeHtml(deletedByName)}&rdquo;</span></div>
+              <div class="msg-meta"><span>${timeStr}</span></div>
+            </div>
+          </div>
+        `);
+        return;
+      }
       const formattedText = (m.isSticker && !m.stickerUrl)
         ? `<div class="sticker-msg">${escapeHtml(m.text)}</div>`
         : formatMessageWithMentions(m.text || "");
@@ -2033,7 +2148,7 @@ window.LuminaChat = (() => {
           renderChatList();
           window.LuminaToast?.("Deleted for me");
         },
-        onDeleteEveryone: () => deleteMessage(roomId, msgObj)
+        onDeleteEveryone: () => deleteMessage(roomId, msgObj, "everyone")
       });
     };
     listEl.querySelectorAll("[data-open-photo-msg]").forEach((el) => {
@@ -2061,7 +2176,7 @@ window.LuminaChat = (() => {
             renderChatList();
             window.LuminaToast?.("Deleted for me");
           },
-          onDeleteEveryone: () => deleteMessage(roomId, mObj)
+          onDeleteEveryone: () => deleteMessage(roomId, mObj, "everyone")
         });
       });
     });
@@ -2148,7 +2263,20 @@ window.LuminaChat = (() => {
 
     mentionQueryStart = caret - match[0].length;
     const query = match[1].toLowerCase();
-    const candidates = Object.values(usersDirectory)
+    const room = rooms[activeRoomId];
+    const myUid = window.LuminaFirebase.profile?.uid;
+    let allowedUids = [];
+    if (room) {
+      if (isDmRoom(room, activeRoomId)) {
+        const otherUid = getOtherUserIdInDM(room);
+        if (otherUid && otherUid !== myUid) allowedUids = [otherUid];
+      } else {
+        const rawMembers = Array.isArray(room.members) ? room.members : Object.keys(room.members || {});
+        allowedUids = rawMembers.filter((u) => u && u !== myUid && u !== "self");
+      }
+    }
+    const candidates = allowedUids
+      .map((uid) => usersDirectory[uid])
       .filter(Boolean)
       .filter((u) => (u.username || "").toLowerCase().includes(query) || (u.name || "").toLowerCase().includes(query));
 
