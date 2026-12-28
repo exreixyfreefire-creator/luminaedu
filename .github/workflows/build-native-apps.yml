@@ -1,0 +1,142 @@
+name: Build Lumina Edu LK Native Apps (APK, IPA, Windows)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-android-apk:
+    name: Build Android APK (lk.lumina.app)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Prepare Web Bundle & Capacitor Android
+        run: |
+          mkdir -p www
+          cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "LUMINA Edu LK" "lk.lumina.app" --web-dir=www
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUMINA-Edu-LK-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-ios-ipa:
+    name: Build iOS IPA (lk.lumina.app - Unsigned for Sideloadly/AltStore)
+    runs-on: macos-14
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Prepare Web Bundle & Capacitor iOS
+        run: |
+          mkdir -p www
+          cp -r index.html manifest.json firebase-messaging-sw.js assets css js www/
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/ios
+          npx cap init "LUMINA Edu LK" "lk.lumina.app" --web-dir=www
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build Unsigned iOS IPA
+        run: |
+          cd ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CONFIGURATION_BUILD_DIR=build clean build
+          mkdir -p Payload
+          cp -r build/App.app Payload/
+          zip -qr LUMINA-Edu-LK-iOS.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUMINA-Edu-LK-iOS-IPA
+          path: ios/App/LUMINA-Edu-LK-iOS.ipa
+
+  build-windows-app:
+    name: Build Windows Desktop App (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Lumina Edu LK
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Prepare Electron Windows Wrapper
+        run: |
+          mkdir win_app
+          Copy-Item index.html, manifest.json, firebase-messaging-sw.js -Destination win_app\
+          Copy-Item assets, css, js -Destination win_app\ -Recurse
+          @'
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+          app.whenReady().then(() => {
+            const win = new BrowserWindow({
+              width: 1200,
+              height: 820,
+              title: 'LUMINA Edu LK',
+              icon: path.join(__dirname, 'assets/icon-512.png'),
+              autoHideMenuBar: true,
+              webPreferences: { contextIsolation: true }
+            });
+            win.loadFile(path.join(__dirname, 'index.html'));
+          });
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          '@ | Set-Content win_app\electron-main.js
+          @'
+          {
+            "name": "lumina-edu-lk",
+            "version": "5.6.0",
+            "main": "electron-main.js",
+            "scripts": { "dist": "electron-builder --win portable" },
+            "build": {
+              "appId": "ProjectsByJanuzz.LUMINAEduLK",
+              "productName": "LUMINA Edu LK",
+              "win": { "target": "portable", "icon": "assets/icon-512.png" }
+            }
+          }
+          '@ | Set-Content win_app\package.json
+          cd win_app
+          npm install --save-dev electron electron-builder
+          npm run dist
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LUMINA-Edu-LK-Windows-EXE
+          path: win_app/dist/*.exe
