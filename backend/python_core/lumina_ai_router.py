@@ -49,12 +49,15 @@ FALLBACK_CHAINS = {
     "fast": [
         ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-flash-lite", False),
+        ("gemini-2.0-flash-lite", False),
+        ("gemini-2.0-flash", False),
     ],
     "balanced": [
-        ("gemini-helium", True),
-        ("gemini-3.8-flash", False),
         ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-flash-lite", False),
+        ("gemini-3.8-flash", False),
+        ("gemini-helium", True),
+        ("gemini-2.0-flash", False),
     ],
     "deep": [
         ("gemini-4-carbon", True),
@@ -462,8 +465,7 @@ async def lumina_ai_chat(
         emitted_actions: List[dict[str, Any]] = []
 
         try:
-            stream = None
-            active_model = model_id
+            succeeded = False
             last_err: Optional[Exception] = None
 
             for candidate_model, allow_paid_tools in chain:
@@ -474,54 +476,56 @@ async def lumina_ai_chat(
                         contents=contents,
                         config=cfg,
                     )
-                    active_model = candidate_model
+                    sent_meta = False
+                    async for chunk in stream:
+                        if not sent_meta:
+                            sent_meta = True
+                            yield _sse_event("meta", {"model": candidate_model, "mode": effective_mode, "workspace_mode": workspace_mode})
+
+                        for cand in getattr(chunk, "candidates", None) or []:
+                            for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+                                text_val = getattr(part, "text", None)
+                                if text_val:
+                                    emitted_text = True
+                                    yield _sse_event("delta", {"text": text_val})
+
+                                fn_call = getattr(part, "function_call", None)
+                                if fn_call and getattr(fn_call, "name", None):
+                                    args_dict = dict(fn_call.args) if getattr(fn_call, "args", None) else {}
+                                    action_payload = {"action": fn_call.name, "args": args_dict}
+                                    emitted_actions.append(action_payload)
+                                    yield _sse_event("action", action_payload)
+
+                                exec_code = getattr(part, "executable_code", None)
+                                if exec_code and getattr(exec_code, "code", None):
+                                    yield _sse_event(
+                                        "code",
+                                        {"language": str(getattr(exec_code, "language", "python")).lower(), "code": exec_code.code},
+                                    )
+
+                                code_res = getattr(part, "code_execution_result", None)
+                                if code_res and getattr(code_res, "output", None):
+                                    yield _sse_event(
+                                        "code_result",
+                                        {"outcome": str(getattr(code_res, "outcome", "")), "output": code_res.output},
+                                    )
+
+                        for src in _extract_grounding_sources(chunk):
+                            if src["url"] not in seen_urls:
+                                seen_urls.add(src["url"])
+                                collected_sources.append(src)
+
+                    succeeded = True
                     break
                 except Exception as exc:
                     err_str = str(exc)
                     last_err = exc
-                    # Auto-fallback on Free Tier quota (429) or unsupported paid-tier tools
-                    if any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
+                    if not emitted_text and any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400")):
                         continue
                     raise
 
-            if stream is None:
-                raise last_err or RuntimeError("All Gemini models failed to respond.")
-
-            yield _sse_event("meta", {"model": active_model, "mode": effective_mode, "workspace_mode": workspace_mode})
-
-            async for chunk in stream:
-                for cand in getattr(chunk, "candidates", None) or []:
-                    for part in getattr(getattr(cand, "content", None), "parts", None) or []:
-                        text_val = getattr(part, "text", None)
-                        if text_val:
-                            emitted_text = True
-                            yield _sse_event("delta", {"text": text_val})
-
-                        fn_call = getattr(part, "function_call", None)
-                        if fn_call and getattr(fn_call, "name", None):
-                            args_dict = dict(fn_call.args) if getattr(fn_call, "args", None) else {}
-                            action_payload = {"action": fn_call.name, "args": args_dict}
-                            emitted_actions.append(action_payload)
-                            yield _sse_event("action", action_payload)
-
-                        exec_code = getattr(part, "executable_code", None)
-                        if exec_code and getattr(exec_code, "code", None):
-                            yield _sse_event(
-                                "code",
-                                {"language": str(getattr(exec_code, "language", "python")).lower(), "code": exec_code.code},
-                            )
-
-                        code_res = getattr(part, "code_execution_result", None)
-                        if code_res and getattr(code_res, "output", None):
-                            yield _sse_event(
-                                "code_result",
-                                {"outcome": str(getattr(code_res, "outcome", "")), "output": code_res.output},
-                            )
-
-                for src in _extract_grounding_sources(chunk):
-                    if src["url"] not in seen_urls:
-                        seen_urls.add(src["url"])
-                        collected_sources.append(src)
+            if not succeeded:
+                raise last_err or RuntimeError("All Gemini models returned quota/tier errors.")
 
             if not emitted_text and emitted_actions:
                 first = emitted_actions[0]
