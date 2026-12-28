@@ -6,14 +6,18 @@ Lumina Edu LK v5.0 — Firebase Cloud Messaging (FCM) Push Notification Engine
 - High-priority @mention notifications bypass room mute
 """
 
+import json
 import os
 from typing import List, Optional
 
 import firebase_admin
 from firebase_admin import credentials, db, messaging
 
-FIREBASE_CRED_PATH = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "serviceAccountKey.json")
-FIREBASE_DB_URL = os.getenv("FIREBASE_DATABASE_URL", "")
+FIREBASE_CRED_RAW = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "serviceAccountKey.json")
+FIREBASE_DB_URL = os.getenv(
+    "FIREBASE_DATABASE_URL",
+    "https://lumina-edu-lk-default-rtdb.asia-southeast1.firebasedatabase.app",
+)
 
 _initialized = False
 
@@ -22,12 +26,23 @@ def init_firebase_admin() -> bool:
     global _initialized
     if _initialized:
         return True
-    if os.path.exists(FIREBASE_CRED_PATH) and FIREBASE_DB_URL:
-        cred = credentials.Certificate(FIREBASE_CRED_PATH)
-        firebase_admin.initialize_app(cred, {"databaseURL": FIREBASE_DB_URL})
-        _initialized = True
-        return True
-    return False
+    if not FIREBASE_DB_URL:
+        return False
+    cred = None
+    raw = (FIREBASE_CRED_RAW or "").strip()
+    if raw.startswith("{"):
+        try:
+            cred = credentials.Certificate(json.loads(raw))
+        except Exception as e:
+            print(f"[Firebase Admin] Invalid inline JSON cred: {e}")
+            return False
+    elif raw and os.path.exists(raw):
+        cred = credentials.Certificate(raw)
+    if cred is None:
+        return False
+    firebase_admin.initialize_app(cred, {"databaseURL": FIREBASE_DB_URL})
+    _initialized = True
+    return True
 
 
 def send_topic_notification(

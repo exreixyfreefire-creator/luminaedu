@@ -953,16 +953,70 @@ SYLLABUS_KEYWORD_MAP: Dict[str, List[Tuple[str, List[str]]]] = {
 SYLLABUS_KEYWORD_MAP["phy_anuradha"] = SYLLABUS_KEYWORD_MAP["phy_darshana"]
 
 
+def _canonical_yt_id(url: str) -> str:
+    """Extract canonical 11-char YouTube video ID so youtu.be/X and watch?v=X deduplicate accurately."""
+    if not url:
+        return ""
+    m = re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?.*v=|live/|shorts/|embed/))([A-Za-z0-9_-]{11})", url)
+    return m.group(1) if m else url.strip().rstrip("/")
+
+
 def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: str = "") -> List[str]:
-    low = (title or "").lower()
+    """
+    Advanced Weighted Specificity Lesson Matcher:
+      1. Explicit unit/lesson number boost (Unit 04 / Lesson 4 / පාඩම 4 -> +28)
+      2. Phrase & word-boundary specificity scoring (longer exact matches beat weak 1-word matches)
+      3. Returns ONLY the highest-scoring lesson (no false cross-lesson mixing!)
+    """
+    raw = unicodedata.normalize("NFKC", title or "")
+    low = raw.lower()
+    # Strip noise like channel handles and dates before matching
+    low = re.sub(r"@\w+[\w\-]*", " ", low)
+    low = re.sub(r"20\d{2}[./-]\d{1,2}[./-]\d{1,2}", " ", low)
     rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
-    matched: List[str] = []
+
+    explicit_num = None
+    m_num = re.search(r"(?:unit|lesson|පාඩම|ඒකකය)\s*[-:.#]?\s*0*(\d{1,2})\b", low)
+    if m_num:
+        explicit_num = int(m_num.group(1))
+
+    scored: List[tuple] = []
     for lesson_id, keywords in rules:
-        if any(kw.lower() in low for kw in keywords):
-            if lesson_id not in matched:
-                matched.append(lesson_id)
-    if matched:
-        return matched
+        score = 0
+        # Explicit unit/lesson number match against trailing digits of lesson_id (e.g. chem_04 -> 4)
+        if explicit_num is not None:
+            m_lid = re.search(r"0*(\d{1,2})$", lesson_id)
+            if m_lid and int(m_lid.group(1)) == explicit_num:
+                score += 28
+
+        for kw in keywords:
+            k = unicodedata.normalize("NFKC", kw or "").lower().strip()
+            if not k:
+                continue
+            if len(k.split()) > 1:
+                if k in low:
+                    score += 18 + len(k)
+            else:
+                # Word-boundary check for ASCII keywords; substring check for Sinhala Unicode
+                is_ascii = all(ord(ch) < 128 for ch in k)
+                if is_ascii:
+                    if re.search(rf"\b{re.escape(k)}\b", low):
+                        score += 8 + len(k)
+                    elif len(k) >= 6 and k in low:
+                        score += 3 + len(k) // 2
+                else:
+                    if k in low:
+                        score += 10 + len(k)
+        if score > 0:
+            scored.append((score, lesson_id))
+
+    if scored:
+        scored.sort(key=lambda x: x[0], reverse=True)
+        top_score = scored[0][0]
+        # Keep strictly the best lesson (only include a 2nd if virtually tied at >= 92% of top score)
+        best = [lid for sc, lid in scored if sc >= max(top_score * 0.92, top_score - 2)]
+        return best[:2] if len(best) > 1 and best[0] != best[1] else [scored[0][1]]
+
     if fallback_lesson_id:
         return [fallback_lesson_id]
     return [rules[0][0]] if rules else ["general"]
@@ -1110,26 +1164,32 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
         block_links = [u for u in url_entities if a["offset"] <= u["offset"] < next_offset]
 
         video_url = a.get("video_url", "")
-        pdf_url = ""
+        pdf_urls: List[str] = []
+        seen_pdfs = set()
         for bl in block_links:
-            if bl["url"] == video_url:
+            if bl["url"] == video_url or (_canonical_yt_id(bl["url"]) and _canonical_yt_id(bl["url"]) == _canonical_yt_id(video_url)):
                 continue
             lbl_up = _norm_label(bl["label"])
             u_low = bl["url"].lower()
-            # Also check short text immediately preceding the link on the same line (handles "PDF :. Access" where only "Access" or "." is linked)
-            pre_start = max(a["offset"], bl["offset"] - 28) * 2
+            pre_start = max(a["offset"], bl["offset"] - 32) * 2
             pre_ctx = _norm_label(utf16[pre_start:bl["offset"] * 2].decode("utf-16-le", errors="ignore"))
             last_pre_line = pre_ctx.splitlines()[-1] if pre_ctx else ""
 
             is_yt = ("youtu.be/" in u_low) or ("youtube.com/" in u_low)
             is_video_label = (
-                ("WATCH" in lbl_up or "VIDEO" in lbl_up)
-                and not any(k in lbl_up for k in ("PDF", "TUTE", "ACCESS", "NOTE"))
+                ("WATCH" in lbl_up or "VIDEO" in lbl_up or "RECORDING" in lbl_up)
+                and not any(k in lbl_up for k in ("PDF", "TUTE", "ACCESS", "NOTE", "BOOK"))
             )
+            # Filter out bare channel promo links (e.g. https://t.me/ChannelName without message ID or invite)
+            is_tme_resource = bool(re.search(r"t\.me/(?:c/\d+/\d+|\+[\w-]+|joinchat/[\w-]+|[\w_]+/\d+)", u_low))
+            is_bare_channel = ("t.me/" in u_low) and not is_tme_resource
+            if is_bare_channel and not any(k in lbl_up for k in ("PDF", "TUTE", "NOTE", "ACCESS", "DOWNLOAD")):
+                continue
+
             is_pdf_hint = (
-                any(k in lbl_up for k in ("ACCESS", "PDF", "TUTE", "NOTE", "DOWNLOAD", "SHEET", "BOOK"))
-                or any(k in last_pre_line for k in ("PDF", "TUTE", "NOTE", "ACCESS", "DOWNLOAD"))
-                or "t.me/" in u_low
+                any(k in lbl_up for k in ("ACCESS", "PDF", "TUTE", "NOTE", "DOWNLOAD", "SHEET", "BOOK", "PAPER", "MARKING"))
+                or any(k in last_pre_line for k in ("PDF", "TUTE", "NOTE", "ACCESS", "DOWNLOAD", "SHEET", "BOOK"))
+                or is_tme_resource
                 or "drive.google.com/" in u_low
                 or u_low.split("?")[0].endswith(".pdf")
             )
@@ -1137,15 +1197,18 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
                 if not video_url:
                     video_url = bl["url"]
             elif is_pdf_hint:
-                if not pdf_url:
-                    pdf_url = bl["url"]
+                norm_u = bl["url"].strip().rstrip("/")
+                if norm_u not in seen_pdfs:
+                    seen_pdfs.add(norm_u)
+                    pdf_urls.append(norm_u)
 
         # Require a real video_url for lesson entries (prevents month/channel banner headers from becoming fake recordings)
         if a["title"] and video_url:
             blocks.append({
                 "title": a["title"],
                 "video_url": video_url,
-                "pdf_url": pdf_url,
+                "pdf_url": pdf_urls[0] if pdf_urls else "",
+                "pdf_urls": pdf_urls,
             })
 
     return blocks

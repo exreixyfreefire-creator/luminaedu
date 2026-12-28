@@ -2068,7 +2068,11 @@ window.LuminaAdmin = (() => {
             const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
             let changed = false;
             for (const rec of newRecs) {
-              const matchIdx = existing.findIndex((x) => x && rec.videoUrl && x.videoUrl === rec.videoUrl);
+              const ytKey = (u) => {
+                const m = String(u || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|live\/|shorts\/|embed\/))([A-Za-z0-9_-]{11})/);
+                return m ? m[1] : String(u || "").trim().replace(/\/+$/, "");
+              };
+              const matchIdx = existing.findIndex((x) => x && rec.videoUrl && ytKey(x.videoUrl) === ytKey(rec.videoUrl));
               if (matchIdx === -1) {
                 existing.push(rec);
                 changed = true;
@@ -2192,11 +2196,16 @@ window.LuminaAdmin = (() => {
             const rRef = window.LuminaFirebase.db.ref(`resources/${key}`);
             const rSnap = await rRef.once("value");
             const existing = Array.isArray(rSnap.val()) ? rSnap.val() : Object.values(rSnap.val() || {});
-            const seenV = new Set(existing.map((x) => x && x.videoUrl));
+            const ytIdOf = (u) => {
+              const m = String(u || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|live\/|shorts\/|embed\/))([A-Za-z0-9_-]{11})/);
+              return m ? m[1] : String(u || "").trim().replace(/\/+$/, "");
+            };
+            const seenV = new Set(existing.map((x) => x && ytIdOf(x.videoUrl)));
             recs.forEach((r) => {
-              if (r && r.videoUrl && !seenV.has(r.videoUrl)) {
+              const keyV = r && ytIdOf(r.videoUrl);
+              if (r && r.videoUrl && !seenV.has(keyV)) {
                 existing.push(r);
-                seenV.add(r.videoUrl);
+                seenV.add(keyV);
               }
             });
             await rRef.set(existing);
