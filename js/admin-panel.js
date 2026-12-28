@@ -1165,13 +1165,22 @@ window.LuminaAdmin = (() => {
 
     try {
       const db = window.LuminaFirebase.db;
-      const [newSnap, repSnap] = await Promise.all([
+      const [newSnap, repSnap, presSnap] = await Promise.all([
         db.ref("adminLoginLogs/newLogins").once("value"),
-        db.ref("adminLoginLogs/repeatLogins").once("value")
+        db.ref("adminLoginLogs/repeatLogins").once("value"),
+        db.ref("presence").once("value")
       ]);
+      const presMap = presSnap.val() || {};
+      const onlineUids = new Set(Object.entries(presMap).filter(([, p]) => p && p.online).map(([u]) => u));
       const newArr = Object.values(newSnap.val() || {}).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       const repArr = Object.values(repSnap.val() || {}).sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
+      const signedOutCount = newArr.filter((u) => !onlineUids.has(u.uid)).length;
+      const totalReturnCount = repArr.reduce((acc, u) => acc + Math.max(0, (u.count || 1) - 1), 0);
 
+      if (document.getElementById("admin-kpi-online")) document.getElementById("admin-kpi-online").textContent = String(onlineUids.size);
+      if (document.getElementById("admin-kpi-new")) document.getElementById("admin-kpi-new").textContent = String(newArr.length);
+      if (document.getElementById("admin-kpi-returnings")) document.getElementById("admin-kpi-returnings").textContent = String(totalReturnCount);
+      if (document.getElementById("admin-kpi-signedout")) document.getElementById("admin-kpi-signedout").textContent = String(signedOutCount);
       if (newCntEl) newCntEl.textContent = String(newArr.length);
       if (repCntEl) repCntEl.textContent = String(repArr.length);
 
@@ -1193,7 +1202,7 @@ window.LuminaAdmin = (() => {
                 <div><i class="fa-regular fa-clock"></i> Joined: ${fmt(u.createdAt)}</div>
               </div>
             </div>
-            <span class="admin-login-badge">NEW</span>
+            <span class="admin-login-badge" style="background:${onlineUids.has(u.uid) ? "linear-gradient(135deg,#16a34a,#22c55e)" : "rgba(244,63,94,0.22);color:#fda4af"};">${onlineUids.has(u.uid) ? "ONLINE" : "SIGNED OUT"}</span>
           </div>
         `).join("");
       } else {
@@ -1223,7 +1232,109 @@ window.LuminaAdmin = (() => {
     }
   }
 
+
+  // === v11.0 Manage Classes Bulk Actions & AI Site Editor Photo Upload ===
+  function bindV11AdminExtras() {
+    if (window._luminaV11ExtrasBound) return;
+    window._luminaV11ExtrasBound = true;
+
+    const getMgrContext = () => {
+      const year = document.getElementById("mgr-year")?.value || "2027";
+      const category = document.getElementById("mgr-category")?.value || "theory";
+      const teacherId = document.getElementById("mgr-teacher")?.value || "";
+      const lessonId = document.getElementById("mgr-lesson")?.value || "";
+      const teacher = (window.LuminaSyllabus.teachers || []).find((t) => t.id === teacherId);
+      return { year, category, teacherId, lessonId, subjectId: teacher?.subjectId || "", key: `${year}_${category}_${teacherId}_${lessonId}` };
+    };
+
+    const moveSelectedLesson = (delta) => {
+      const ctx = getMgrContext();
+      if (!ctx.subjectId || !ctx.lessonId) return window.LuminaToast?.("Select a lesson first.");
+      const lessons = [...(window.LuminaApp.getSyllabusForSubject?.(ctx.subjectId) || [])];
+      const idx = lessons.findIndex((l) => l.id === ctx.lessonId);
+      const nextIdx = idx + delta;
+      if (idx === -1 || nextIdx < 0 || nextIdx >= lessons.length) return;
+      [lessons[idx], lessons[nextIdx]] = [lessons[nextIdx], lessons[idx]];
+      window.LuminaApp.saveSyllabusForSubject?.(ctx.subjectId, lessons);
+      populateManageDropdowns();
+      const sel = document.getElementById("mgr-lesson");
+      if (sel) sel.value = ctx.lessonId;
+      renderManageList();
+      window.LuminaToast?.("Lesson order updated!");
+    };
+    document.getElementById("mgr-move-lesson-up-btn")?.addEventListener("click", () => moveSelectedLesson(-1));
+    document.getElementById("mgr-move-lesson-down-btn")?.addEventListener("click", () => moveSelectedLesson(1));
+
+    document.getElementById("mgr-rename-lesson-btn")?.addEventListener("click", () => {
+      const ctx = getMgrContext();
+      if (!ctx.subjectId || !ctx.lessonId) return window.LuminaToast?.("Select a lesson first.");
+      const lessons = [...(window.LuminaApp.getSyllabusForSubject?.(ctx.subjectId) || [])];
+      const idx = lessons.findIndex((l) => l.id === ctx.lessonId);
+      if (idx === -1) return window.LuminaToast?.("Lesson not found.");
+      const nextName = prompt("Enter new lesson title:", lessons[idx].title);
+      if (!nextName || !nextName.trim()) return;
+      lessons[idx] = { ...lessons[idx], title: nextName.trim() };
+      window.LuminaApp.saveSyllabusForSubject?.(ctx.subjectId, lessons);
+      populateManageDropdowns();
+      window.LuminaToast?.("Lesson renamed!");
+    });
+
+    document.getElementById("mgr-delete-all-recs-btn")?.addEventListener("click", async () => {
+      const ctx = getMgrContext();
+      if (!confirm(`Delete ALL recordings in ${ctx.key}?`)) return;
+      if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`resources/${ctx.key}`).set([]).catch(() => {});
+      }
+      populateManageDropdowns();
+      window.LuminaToast?.("All recordings in this lesson deleted.");
+    });
+
+    document.getElementById("mgr-delete-all-tutes-btn")?.addEventListener("click", async () => {
+      const ctx = getMgrContext();
+      if (!confirm(`Delete ALL tutes in ${ctx.key}?`)) return;
+      if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`lessonTutes/${ctx.key}`).set([]).catch(() => {});
+      }
+      populateManageDropdowns();
+      window.LuminaToast?.("All tutes in this lesson deleted.");
+    });
+
+    document.getElementById("mgr-delete-lesson-btn")?.addEventListener("click", async () => {
+      const ctx = getMgrContext();
+      if (!ctx.subjectId || !ctx.lessonId) return window.LuminaToast?.("Select a lesson first.");
+      if (!confirm("Delete this entire lesson along with its recordings and tutes?")) return;
+      if (window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        await window.LuminaFirebase.db.ref(`resources/${ctx.key}`).remove().catch(() => {});
+        await window.LuminaFirebase.db.ref(`lessonTutes/${ctx.key}`).remove().catch(() => {});
+      }
+      const lessons = (window.LuminaApp.getSyllabusForSubject?.(ctx.subjectId) || []).filter((l) => l.id !== ctx.lessonId);
+      window.LuminaApp.saveSyllabusForSubject?.(ctx.subjectId, lessons);
+      populateManageDropdowns();
+      window.LuminaToast?.("Entire lesson deleted.");
+    });
+
+    document.getElementById("ai-edit-photo-file")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const prev = document.getElementById("ai-edit-photo-url-preview");
+      if (prev) prev.textContent = "Uploading image to R2...";
+      try {
+        const url = await window.LuminaChat?.uploadFileToR2?.(file, "site_assets");
+        if (url) {
+          if (prev) prev.innerHTML = `Uploaded: <code style="color:var(--accent);">${url}</code> (added to command!)`;
+          const cmd = document.getElementById("ai-edit-command");
+          if (cmd) cmd.value = `${cmd.value.trim()}
+Use uploaded image URL: ${url}`.trim();
+          window.LuminaToast?.("Image uploaded for AI Site Editor!");
+        }
+      } catch (err) {
+        if (prev) prev.textContent = "Upload failed. Try again.";
+      }
+    });
+  }
+
   function bindTabs() {
+    bindV11AdminExtras();
     document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         if (!isSessionValid()) return;
@@ -1497,6 +1608,8 @@ window.LuminaAdmin = (() => {
               <div class="muted" style="font-size:0.76rem;">${item.date || ""}${item.paperType ? ` • ${item.paperType}` : ""}${item.videoUrl ? " • Video" : ""}${item.pdfUrl ? " • PDF" : ""}</div>
             </div>
             <div style="display:flex;gap:8px;flex-shrink:0;">
+              <button type="button" class="btn-glass sm" data-mgr-up="${idx}" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+              <button type="button" class="btn-glass sm" data-mgr-down="${idx}" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
               <button type="button" class="btn-glass sm" data-mgr-edit="${idx}"><i class="fa-solid fa-pen"></i> Edit</button>
               ${cat !== "papers" && item.pdfUrl ? `<button type="button" class="btn-glass sm" style="color:#fbbf24;border-color:rgba(251,191,36,0.4);" data-mgr-del-pdf="${idx}"><i class="fa-solid fa-file-circle-xmark"></i> Remove PDF</button>` : ""}
               <button type="button" class="btn-glass sm" style="color:#ff453a;border-color:rgba(255,69,58,0.4);" data-mgr-del="${idx}"><i class="fa-solid fa-trash"></i> Delete</button>
@@ -1523,6 +1636,20 @@ window.LuminaAdmin = (() => {
         </div>
       `).join("");
 
+      const swapMgrItem = async (idx, delta) => {
+        const nextIdx = idx + delta;
+        if (nextIdx < 0 || nextIdx >= items.length) return;
+        [items[idx], items[nextIdx]] = [items[nextIdx], items[idx]];
+        await window.LuminaFirebase.db.ref(`resources/${key}`).set(items);
+        window.LuminaToast?.("Order updated!");
+        renderManageList();
+      };
+      listEl.querySelectorAll("[data-mgr-up]").forEach((btn) => {
+        btn.addEventListener("click", () => swapMgrItem(Number(btn.dataset.mgrUp), -1));
+      });
+      listEl.querySelectorAll("[data-mgr-down]").forEach((btn) => {
+        btn.addEventListener("click", () => swapMgrItem(Number(btn.dataset.mgrDown), 1));
+      });
       listEl.querySelectorAll("[data-mgr-edit]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const form = document.getElementById(`mgr-edit-form-${btn.dataset.mgrEdit}`);
@@ -2054,7 +2181,12 @@ window.LuminaAdmin = (() => {
           category,
           teacher_id: teacherId,
           fallback_lesson_id: fallbackLessonId,
-          cross_theory: crossTheory
+          cross_theory: crossTheory,
+          syllabus_lessons: (() => {
+            const t = (window.LuminaSyllabus.teachers || []).find((x) => x.id === teacherId);
+            const subj = t?.subjectId || "";
+            return (window.LuminaApp.getSyllabusForSubject?.(subj) || []).map((l) => ({ id: l.id, title: l.title }));
+          })()
         })
       });
       const initData = await res.json();
@@ -2359,7 +2491,27 @@ window.LuminaAdmin = (() => {
   }
 
   let selectedUiDesignId = "";
+  let selectedUiColorId = localStorage.getItem("lumina_ui_color") || "ocean";
   function renderThemePicker() {
+    const colorGrid = document.getElementById("admin-color-grid");
+    const colors = window.LuminaSyllabus.uiColors || [];
+    if (colorGrid && colors.length) {
+      colorGrid.innerHTML = colors.map((c) => `
+        <button type="button" class="color-pill-card ${c.id === selectedUiColorId ? "active" : ""}" data-color-pick="${c.id}">
+          <span class="color-dot-preview" style="background:${c.swatch};"></span>
+          <span>${c.name}</span>
+        </button>
+      `).join("");
+      colorGrid.querySelectorAll("[data-color-pick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          selectedUiColorId = btn.dataset.colorPick;
+          window.LuminaApp.saveUiColor?.(selectedUiColorId);
+          renderThemePicker();
+          window.LuminaToast?.(`Site UI color updated live for all users!`);
+        });
+      });
+    }
+
     const grid = document.getElementById("admin-theme-grid");
     if (!grid) return;
     selectedUiDesignId = selectedUiDesignId || window.LuminaApp.getUiDesign();
@@ -2379,8 +2531,9 @@ window.LuminaAdmin = (() => {
     grid.querySelectorAll("[data-theme-pick]").forEach((card) => {
       card.addEventListener("click", () => {
         selectedUiDesignId = card.dataset.themePick;
-        window.LuminaApp.applyUiDesign(selectedUiDesignId);
+        window.LuminaApp.saveUiDesign?.(selectedUiDesignId);
         renderThemePicker();
+        window.LuminaToast?.(`UI design applied live for all users!`);
       });
     });
   }

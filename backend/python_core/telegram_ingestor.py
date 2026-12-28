@@ -141,15 +141,13 @@ def normalize_paper_section_label(raw_label: str, is_video: bool) -> str:
     up = clean_text_label(raw_label).upper()
 
     if is_video or "DISCUSSION" in up or "VIDEO" in up or "WATCH" in up:
+        pm = re.search(r"PART\s*0*(\d+)", up)
+        part_suffix = f" PART {int(pm.group(1)):02d}" if pm else ""
         if "MCQ" in up:
-            return "MCQ DISCUSSION"
+            return f"MCQ DISCUSSION{part_suffix}"
         if "ESSAY" in up:
-            return "ESSAY DISCUSSION"
-        if "EM" in up or "ENGLISH" in up:
-            return "DISCUSSION (ENGLISH MEDIUM)"
-        if "SM" in up or "SINHALA" in up:
-            return "DISCUSSION (SINHALA MEDIUM)"
-        return "PAPER DISCUSSION"
+            return f"ESSAY DISCUSSION{part_suffix}"
+        return f"PAPER DISCUSSION{part_suffix}"
 
     if "MCQ" in up and ("MARKING" in up or "REVIEW" in up or "SCHEME" in up):
         return "MCQ MARKINGS"
@@ -187,6 +185,16 @@ def clean_filename(raw_name: str, fallback_title: str, unique_id: Optional[objec
         name += ".pdf"
     return f"Lumina_{name.replace(' ', '_')}"
 
+
+
+def is_non_sinhala_medium(text: str) -> bool:
+    """Return True ONLY when text explicitly marks English Medium (EM) or Tamil Medium (TM)."""
+    t = unicodedata.normalize("NFKC", text or "")
+    if re.search(r"\(\s*(?:EM|TM)\s*\)|\[\s*(?:EM|TM)\s*\]|\b(?:EM|TM)\b|ENGLISH\s+MEDIUM|TAMIL\s+MEDIUM", t, re.IGNORECASE):
+        if re.search(r"\(\s*SM\s*\)|\[\s*SM\s*\]|\bSM\b|SINHALA\s+MEDIUM", t, re.IGNORECASE):
+            return False
+        return True
+    return False
 
 def detect_medium(text: str) -> str:
     for code, pat in MEDIUM_PATTERNS.items():
@@ -395,7 +403,7 @@ async def ingest_telegram_message(
                                 if yt_m:
                                     final_vid_url = yt_m.group(0)
                     med = detect_medium(lbl_clean)
-                    if bio_sinhala_only and med != "sm":
+                    if is_non_sinhala_medium(lbl_clean) or med in ("em", "tm"):
                         return None
                     return {
                         "label": normalize_paper_section_label(lbl_clean, is_video=True),
@@ -411,7 +419,7 @@ async def ingest_telegram_message(
                 pdf_tasks = []
                 for fname, doc_msg in album_docs:
                     med = detect_medium(fname)
-                    if bio_sinhala_only and med != "sm":
+                    if is_non_sinhala_medium(fname) or med in ("em", "tm"):
                         continue
                     pdf_tasks.append(
                         process_single_pdf(
@@ -961,7 +969,7 @@ def _canonical_yt_id(url: str) -> str:
     return m.group(1) if m else url.strip().rstrip("/")
 
 
-def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: str = "") -> List[str]:
+def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: str = "", dynamic_lessons: Optional[List[Dict]] = None) -> List[str]:
     """
     Advanced Weighted Specificity Lesson Matcher:
       1. Explicit unit/lesson number boost (Unit 04 / Lesson 4 / පාඩම 4 -> +28)
@@ -973,7 +981,19 @@ def _match_lessons_for_title(title: str, teacher_id: str, fallback_lesson_id: st
     # Strip noise like channel handles and dates before matching
     low = re.sub(r"@\w+[\w\-]*", " ", low)
     low = re.sub(r"20\d{2}[./-]\d{1,2}[./-]\d{1,2}", " ", low)
-    rules = SYLLABUS_KEYWORD_MAP.get(teacher_id, [])
+    rules = list(SYLLABUS_KEYWORD_MAP.get(teacher_id, []))
+    if dynamic_lessons:
+        existing_ids = {r[0] for r in rules}
+        for dl in dynamic_lessons:
+            lid = str(dl.get("id") or "").strip()
+            ltitle = str(dl.get("title") or "").strip()
+            if not lid or not ltitle:
+                continue
+            tokens = [tok for tok in re.split(r"[\s\-—|:/(),.]+", ltitle) if len(tok) >= 3 and not tok.isdigit()]
+            if lid in existing_ids:
+                rules = [(r_id, list(set(r_kws + tokens))) if r_id == lid else (r_id, r_kws) for r_id, r_kws in rules]
+            else:
+                rules.append((lid, tokens))
 
     explicit_num = None
     m_num = re.search(r"(?:unit|lesson|පාඩම|ඒකකය)\s*[-:.#]?\s*0*(\d{1,2})\b", low)
@@ -1202,6 +1222,9 @@ def _parse_quote_blocks_utf16(msg) -> List[Dict]:
                     seen_pdfs.add(norm_u)
                     pdf_urls.append(norm_u)
 
+        # Skip English Medium (EM) / Tamil Medium (TM) recordings
+        if is_non_sinhala_medium(a["title"]):
+            continue
         # Require a real video_url for lesson entries (prevents month/channel banner headers from becoming fake recordings)
         if a["title"] and video_url:
             blocks.append({
@@ -1221,6 +1244,7 @@ async def ingest_quote_blocks_smart(
     teacher_id: str,
     fallback_lesson_id: str = "",
     progress_cb=None,
+    syllabus_lessons: Optional[List[Dict]] = None,
 ) -> Dict:
     """
     Smart Quote-Block Auto-Router:
@@ -1256,7 +1280,7 @@ async def ingest_quote_blocks_smart(
     base_ts = int(time.time() * 1000)
 
     # Pre-match target lessons for all blocks and fetch all unique PDF links IN PARALLEL (no Render timeout!)
-    block_targets = [_match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id) for blk in blocks]
+    block_targets = [_match_lessons_for_title(blk["title"], teacher_id, fallback_lesson_id, syllabus_lessons) for blk in blocks]
     unique_pdf_urls: Dict[str, str] = {}
     pdf_url_target_lessons: Dict[str, set] = {}
     pdf_url_block_count: Dict[str, int] = {}

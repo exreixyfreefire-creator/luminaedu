@@ -3468,3 +3468,67 @@ body.low-end-device .ambient-orb {
   white-space: nowrap;
 }
 
+/* === v11.0 Admin Logins KPI Grid & 5 UI Colors + 10 UI Designs === */
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.admin-kpi-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.12);
+}
+.admin-kpi-label {
+  font-size: 0.74rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-kpi-val {
+  font-size: 1.55rem;
+  font-weight: 800;
+  margin-top: 4px;
+  color: var(--text-primary);
+}
+.admin-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.color-pill-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.16);
+  background: rgba(255,255,255,0.06);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.2s ease;
+}
+.color-pill-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(56,189,248,0.28);
+}
+.color-dot-preview {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+/* Additional UI Designs (05-10) */
+html[data-ui-design="aurora-prism"] { --bg-base: #050f1a; --accent: #06b6d4; --accent-2: #8b5cf6; }
+html[data-ui-design="frosted-pearl"] { --bg-base: #f4f7fb; --text-primary: #0f172a; --text-secondary: #475569; --accent: #0284c7; }
+html[data-ui-design="cyber-indigo"] { --bg-base: #070517; --accent: #6366f1; --accent-2: #818cf8; }
+html[data-ui-design="velvet-noir"] { --bg-base: #000000; --accent: #38bdf8; --accent-2: #0ea5e9; }
+html[data-ui-design="solar-dawn"] { --bg-base: #140b07; --accent: #f97316; --accent-2: #fbbf24; }
+html[data-ui-design="arctic-mist"] { --bg-base: #eef2f6; --text-primary: #0f172a; --text-secondary: #475569; --accent: #2563eb; }
+

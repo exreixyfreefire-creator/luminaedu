@@ -439,6 +439,22 @@ window.LuminaApp = (() => {
     });
   }
 
+  function applyUiColor(colorId) {
+    const colors = window.LuminaSyllabus.uiColors || [];
+    const meta = colors.find((c) => c.id === colorId);
+    if (!meta) return;
+    localStorage.setItem("lumina_ui_color", meta.id);
+    document.documentElement.style.setProperty("--accent", meta.accent);
+    document.documentElement.style.setProperty("--accent-2", meta.accent2);
+  }
+
+  function saveUiColor(colorId) {
+    applyUiColor(colorId);
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/uiColor").set(colorId).catch(() => {});
+    }
+  }
+
   function saveUiDesign(designId) {
     applyUiDesign(designId);
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
@@ -1444,6 +1460,7 @@ window.LuminaApp = (() => {
     if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
     if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
     if (cfg.uiDesign && !localStorage.getItem("lumina_user_ui_design")) applyUiDesign(cfg.uiDesign);
+    if (cfg.uiColor) applyUiColor(cfg.uiColor);
   }
 
   function initAnimations() {
@@ -2303,6 +2320,8 @@ window.LuminaApp = (() => {
     getUiDesign,
     saveUiDesign,
     applyUiDesign,
+    applyUiColor,
+    saveUiColor,
     switchView,
     updateBackButton,
     openOnboardingModal,

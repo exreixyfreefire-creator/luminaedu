@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=10.3" />
+  <link rel="stylesheet" href="./css/style.css?v=11.0" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -670,20 +670,18 @@
           </div>
 
           <div class="admin-tabs">
-            <button class="admin-tab active" data-admin-tab="ingest"><i class="fa-solid fa-file-pdf"></i> Papers Auto-Upload</button>
-            <button class="admin-tab" data-admin-tab="recordings"><i class="fa-solid fa-video"></i> Recordings & Tutes</button>
-            <button class="admin-tab" data-admin-tab="discussions"><i class="fa-brands fa-youtube"></i> Paper Discussions</button>
-            <button class="admin-tab" data-admin-tab="manage"><i class="fa-solid fa-pen-to-square"></i> Manage / Delete</button>
-            <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> Syllabus & Visibility</button>
-            <button class="admin-tab" data-admin-tab="logins"><i class="fa-solid fa-user-check"></i> Logins</button>
-            <button class="admin-tab" data-admin-tab="users"><i class="fa-solid fa-users"></i> Logged-In Users</button>
-            <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> Push Broadcast</button>
-            <button class="admin-tab" data-admin-tab="themes"><i class="fa-solid fa-palette"></i> UI Designs</button>
-            <button class="admin-tab" data-admin-tab="ai-editor"><i class="fa-solid fa-wand-magic-sparkles"></i> AI Site Editor</button>
-            <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> Sheets, Links & Lock</button>
+            <button class="admin-tab active" data-admin-tab="recordings"><i class="fa-solid fa-video"></i> 01. Theory &amp; Revision Upload</button>
+            <button class="admin-tab" data-admin-tab="ingest"><i class="fa-solid fa-file-pdf"></i> 02. Papers Upload</button>
+            <button class="admin-tab" data-admin-tab="manage"><i class="fa-solid fa-pen-to-square"></i> 03. Manage Classes</button>
+            <button class="admin-tab" data-admin-tab="syllabus"><i class="fa-solid fa-book"></i> 04. Syllabus &amp; Visibility</button>
+            <button class="admin-tab" data-admin-tab="logins"><i class="fa-solid fa-user-check"></i> 05. Logins</button>
+            <button class="admin-tab" data-admin-tab="push"><i class="fa-solid fa-bell"></i> 06. Push Notifications</button>
+            <button class="admin-tab" data-admin-tab="themes"><i class="fa-solid fa-palette"></i> 07. UI Designs</button>
+            <button class="admin-tab" data-admin-tab="ai-editor"><i class="fa-solid fa-wand-magic-sparkles"></i> 08. AI Site Editor</button>
+            <button class="admin-tab" data-admin-tab="integrations"><i class="fa-solid fa-plug"></i> 09. Sheets, Links &amp; Lock</button>
           </div>
 
-          <div class="admin-panel-tab active" id="admin-tab-ingest">
+          <div class="admin-panel-tab" id="admin-tab-ingest">
             <div class="glass-card">
               <h3>Papers Smart Telegram Auto-Upload</h3>
               <p class="muted">Paste a Telegram Paper message link. Auto-extracts MCQ/Essay Papers, Markings, and YouTube Discussion links with clean labels & SM/EM/TM buttons.</p>
@@ -717,7 +715,7 @@
             </div>
           </div>
 
-          <div class="admin-panel-tab" id="admin-tab-recordings">
+          <div class="admin-panel-tab active" id="admin-tab-recordings">
             <div class="glass-card">
               <h3>Upload Theory / Revision Recording & Tute</h3>
               <p class="muted">Classic Lumina workflow: add YouTube recordings, lesson tutes (opens in our built-in PDF viewer), whole-unit tutes, or cross-publish 2026 Revision recordings directly into 2026 Theory.</p>
@@ -899,6 +897,14 @@
               </div>
               <div style="margin-top:14px;">
                 <h4 style="font-size:0.9rem;margin-bottom:8px;">Uploaded Items</h4>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+                  <button type="button" class="btn-glass sm" id="mgr-move-lesson-up-btn" title="Move Lesson Up"><i class="fa-solid fa-arrow-up"></i> Lesson Up</button>
+              <button type="button" class="btn-glass sm" id="mgr-move-lesson-down-btn" title="Move Lesson Down"><i class="fa-solid fa-arrow-down"></i> Lesson Down</button>
+              <button type="button" class="btn-glass sm" id="mgr-rename-lesson-btn"><i class="fa-solid fa-pen"></i> Rename Lesson</button>
+                  <button type="button" class="btn-danger sm" id="mgr-delete-all-recs-btn"><i class="fa-solid fa-trash"></i> Delete All Recordings</button>
+                  <button type="button" class="btn-danger sm" id="mgr-delete-all-tutes-btn"><i class="fa-solid fa-file-circle-xmark"></i> Delete All Tutes</button>
+                  <button type="button" class="btn-danger sm" id="mgr-delete-lesson-btn"><i class="fa-solid fa-folder-minus"></i> Delete Entire Lesson</button>
+                </div>
                 <div id="mgr-items-list" style="display:flex;flex-direction:column;gap:10px;"></div>
               </div>
               <div id="mgr-tutes-section" class="hidden" style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.12);">
@@ -941,15 +947,33 @@
           <div class="admin-panel-tab" id="admin-tab-logins">
             <div class="glass-card">
               <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-                <h3 style="margin:0;"><i class="fa-solid fa-user-check" style="color:var(--accent);"></i> Login Activity Tracker</h3>
+                <h3 style="margin:0;"><i class="fa-solid fa-user-check" style="color:var(--accent);"></i> Live Logins &amp; Online Tracker</h3>
                 <button type="button" class="btn-glass sm" id="admin-refresh-logins-btn"><i class="fa-solid fa-rotate"></i> Refresh</button>
               </div>
-              <div class="admin-logins-subtabs">
+              <div class="admin-kpi-grid">
+                <div class="admin-kpi-card">
+                  <div class="admin-kpi-label"><i class="fa-solid fa-circle" style="color:#22c55e;font-size:0.65rem;"></i> Online Now</div>
+                  <div class="admin-kpi-val" id="admin-kpi-online">0</div>
+                </div>
+                <div class="admin-kpi-card">
+                  <div class="admin-kpi-label"><i class="fa-solid fa-user-plus" style="color:var(--accent);"></i> New Logins</div>
+                  <div class="admin-kpi-val" id="admin-kpi-new">0</div>
+                </div>
+                <div class="admin-kpi-card">
+                  <div class="admin-kpi-label"><i class="fa-solid fa-clock-rotate-left" style="color:#c084fc;"></i> Returnings</div>
+                  <div class="admin-kpi-val" id="admin-kpi-returnings">0</div>
+                </div>
+                <div class="admin-kpi-card">
+                  <div class="admin-kpi-label"><i class="fa-solid fa-right-from-bracket" style="color:#fb7185;"></i> Signed Out</div>
+                  <div class="admin-kpi-val" id="admin-kpi-signedout">0</div>
+                </div>
+              </div>
+              <div class="admin-logins-subtabs" style="margin-top:14px;">
                 <button type="button" class="nc-tab-btn active" id="admin-subtab-new-logins">
                   <i class="fa-solid fa-user-plus"></i> New Logins <span class="nc-tab-count" id="admin-new-logins-count">0</span>
                 </button>
                 <button type="button" class="nc-tab-btn" id="admin-subtab-repeat-logins">
-                  <i class="fa-solid fa-clock-rotate-left"></i> Again &amp; Again Login <span class="nc-tab-count" id="admin-repeat-logins-count">0</span>
+                  <i class="fa-solid fa-clock-rotate-left"></i> Returnings <span class="nc-tab-count" id="admin-repeat-logins-count">0</span>
                 </button>
               </div>
               <div id="admin-logins-list" class="admin-logins-list" style="margin-top:12px;"></div>
@@ -986,6 +1010,11 @@
             <div class="glass-card">
               <h3><i class="fa-solid fa-palette" style="color:var(--accent);"></i> Global User UI Designs (5 Themes)</h3>
               <p class="muted">Select one of the 5 curated UI designs below and click Apply. Every Lumina user's app will switch to the chosen design in real time.</p>
+              <div style="margin-bottom:16px;">
+                <label style="display:block;font-size:0.84rem;font-weight:700;margin-bottom:8px;">5 UI Accent Colors (One-Click Live Switch)</label>
+                <div id="admin-color-grid" class="admin-color-grid"></div>
+              </div>
+              <label style="display:block;font-size:0.84rem;font-weight:700;margin-bottom:8px;">10 UI Designs (One-Click Live Switch)</label>
               <div id="admin-theme-grid" class="theme-picker-grid"></div>
               <button type="button" class="btn-primary full-width" id="apply-ui-theme-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> Apply Selected UI Design Globally</button>
             </div>
@@ -1021,7 +1050,12 @@
               </div>
 
               <div class="btn-row" style="margin-top:10px;flex-wrap:wrap;gap:8px;">
-                <button type="button" class="btn-primary" id="ai-edit-propose-btn"><i class="fa-solid fa-sparkles"></i> Generate Surgical Patch</button>
+                <div class="input-group" style="margin-bottom:10px;">
+                <label for="ai-edit-photo-file"><i class="fa-solid fa-image"></i> Optional: Upload Photo / Logo (auto-uploads to R2 for AI command)</label>
+                <input type="file" id="ai-edit-photo-file" accept="image/*" />
+                <div id="ai-edit-photo-url-preview" class="muted" style="font-size:0.76rem;margin-top:4px;"></div>
+              </div>
+              <button type="button" class="btn-primary" id="ai-edit-propose-btn"><i class="fa-solid fa-sparkles"></i> Generate Surgical Patch</button>
                 <button type="button" class="btn-glass" id="ai-edit-toggle-manual-btn"><i class="fa-solid fa-paste"></i> Paste Gemini Pro Patch</button>
               </div>
 
@@ -1675,16 +1709,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=10.3"></script>
-  <script src="./js/syllabus-data.js?v=10.3"></script>
+  <script src="./js/firebase-config.js?v=11.0"></script>
+  <script src="./js/syllabus-data.js?v=11.0"></script>
   <script src="./js/pdf-viewer.js?v=5.5"></script>
-  <script src="./js/video-player.js?v=10.3"></script>
-  <script src="./js/image-cropper.js?v=10.3"></script>
-  <script src="./js/fx-engine.js?v=10.3"></script>
-  <script src="./js/chat-engine.js?v=10.3"></script>
-  <script src="./js/admin-panel.js?v=10.3"></script>
-  <script src="./js/app.js?v=10.3"></script>
-  <script src="./js/lumina-ai.js?v=10.3"></script>
+  <script src="./js/video-player.js?v=11.0"></script>
+  <script src="./js/image-cropper.js?v=11.0"></script>
+  <script src="./js/fx-engine.js?v=11.0"></script>
+  <script src="./js/chat-engine.js?v=11.0"></script>
+  <script src="./js/admin-panel.js?v=11.0"></script>
+  <script src="./js/app.js?v=11.0"></script>
+  <script src="./js/lumina-ai.js?v=11.0"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">

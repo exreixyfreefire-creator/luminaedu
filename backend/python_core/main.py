@@ -538,6 +538,7 @@ async def ingest_smart_quote_blocks_endpoint(req: SmartQuoteBlocksRequest):
                 category=req.category,
                 teacher_id=req.teacher_id,
                 fallback_lesson_id=req.fallback_lesson_id,
+                    syllabus_lessons=req.syllabus_lessons,
                 progress_cb=_on_prog,
             )
             INGEST_JOBS[job_id]["progress"] = "Saving routed lessons & tutes to Firebase..."
