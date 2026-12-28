@@ -1109,6 +1109,13 @@
     // ------------------------------------------------------------------
     function isInsideChat() {
       if (manualChatHide) return true;
+      const splash = document.getElementById("lumina-splash");
+      if (splash) {
+        const style = window.getComputedStyle(splash);
+        if (style.display !== "none" && style.opacity !== "0" && !splash.classList.contains("fade-out") && !splash.classList.contains("hidden")) {
+          return true;
+        }
+      }
       if (document.body.classList.contains("in-chat-room")) return true;
       if (window.LuminaChat?.isRoomOpen?.()) return true;
       const msgView = document.getElementById("view-messages");
@@ -1118,6 +1125,12 @@
 
     function syncFabVisibility() {
       fab.classList.toggle("lai-hidden", shell.classList.contains("open") || isInsideChat());
+    }
+    const splashEl = document.getElementById("lumina-splash");
+    if (splashEl) {
+      new MutationObserver(syncFabVisibility).observe(splashEl, {
+        attributes: true, attributeFilter: ["class", "style"],
+      });
     }
     new MutationObserver(syncFabVisibility).observe(document.body, {
       attributes: true, subtree: true, attributeFilter: ["class"],
