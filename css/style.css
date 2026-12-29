@@ -3613,3 +3613,21 @@ html[data-ui-design="arctic-mist"] { --bg-base: #eef2f6; --text-primary: #0f172a
 }
 .sv-all-viewed-popup.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .sv-all-viewed-popup i { color: #38bdf8; }
+
+
+.vis-teachers-divider {
+  margin: 10px 0 6px; padding-top: 8px; border-top: 1px solid var(--glass-border);
+  font-size: 0.75rem; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.vis-teacher-block {
+  padding: 7px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07); margin-bottom: 6px;
+}
+.vis-teacher-name { font-size: 0.79rem; font-weight: 700; margin-bottom: 5px; }
+.vis-teacher-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.vis-mini-chk {
+  display: inline-flex; align-items: center; gap: 6px; font-size: 0.74rem;
+  color: var(--text-secondary); cursor: pointer;
+}
+.vis-mini-chk input { width: 15px; height: 15px; accent-color: var(--accent); }
+.lesson-tutes-top-btn { margin-bottom: 10px; }

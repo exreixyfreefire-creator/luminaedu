@@ -627,6 +627,7 @@ async def ingest_whole_tutes_from_telegram(
     teacher_id: str,
     lesson_id: str,
     max_files: int = 80,
+    filter_sinhala_only: bool = True,
 ) -> Dict:
     """
     Fetches ALL PDF tutes from:
@@ -711,13 +712,22 @@ async def ingest_whole_tutes_from_telegram(
     if not doc_entries:
         raise ValueError("No PDF tutes found at that Telegram link. Make sure the Telegram session account is a member of this group.")
 
-    # Deduplicate by message ID while preserving order
+    # Deduplicate by message ID while preserving order & filter Sinhala Medium (SM) tutes
     seen_ids = set()
     unique_docs = []
     for fname, m in doc_entries:
-        if m.id not in seen_ids:
-            seen_ids.add(m.id)
-            unique_docs.append((fname, m))
+        if m.id in seen_ids:
+            continue
+        if filter_sinhala_only:
+            check_text = f"{fname or ''} {getattr(m, 'message', '') or ''}"
+            med = detect_medium(check_text)
+            if is_non_sinhala_medium(check_text) or med in ("em", "tm"):
+                continue
+        seen_ids.add(m.id)
+        unique_docs.append((fname, m))
+
+    if not unique_docs:
+        raise ValueError("No Sinhala Medium (SM) PDF tutes found at that Telegram link.")
 
     base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
     sem = asyncio.Semaphore(3)

@@ -1379,7 +1379,7 @@ Use uploaded image URL: ${url}`.trim();
         const lessonSel = document.getElementById("rec-lesson");
         if (lessonSel) {
           const spOpt = teacher?.hasSuperPracticals
-            ? `<option value="phy_super_practicals">★ Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</option>`
+            ? `<option value="phy_super_practicals">★ Super Practicals</option>`
             : "";
           lessonSel.innerHTML = spOpt + lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
         }
@@ -1519,7 +1519,7 @@ Use uploaded image URL: ${url}`.trim();
       const t = allowed.find((x) => x.id === teacherSel.value);
       const lessons = t ? window.LuminaApp.getSyllabusForSubject(t.subjectId) : [];
       const spOpt = t?.hasSuperPracticals
-        ? `<option value="phy_super_practicals">★ Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</option>`
+        ? `<option value="phy_super_practicals">★ Super Practicals</option>`
         : "";
       lessonSel.innerHTML = spOpt + lessons.map((l) => `<option value="${l.id}">${l.title}</option>`).join("");
       renderManageList();
@@ -2044,6 +2044,7 @@ Use uploaded image URL: ${url}`.trim();
           teacher_id: teacherId,
           lesson_id: lessonId,
           cross_theory: crossTheory,
+          filter_sinhala_only: true,
           async_mode: true
         })
       });
@@ -2627,20 +2628,46 @@ Use uploaded image URL: ${url}`.trim();
     const box = document.getElementById("admin-visibility-matrix");
     if (!box) return;
     const vis = window.LuminaApp.getVisibilityConfig();
+    const teachers = window.LuminaSyllabus.teachers || [];
+    const cats = [
+      { id: "theory", label: "Theory" },
+      { id: "papers", label: "Papers" },
+      { id: "revision", label: "Revision" },
+      { id: "rapid_revision", label: "Rapid" }
+    ];
 
     box.innerHTML = window.LuminaSyllabus.years.map((y) => {
       const yCfg = vis[y] || { visible: true, theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, halfPaper: true };
-      const hasRapid = y === "2026" || y === "2027";
+      const yTeachers = yCfg.teachers || {};
+      const teacherRowsHtml = teachers.map((t) => {
+        const tCfg = yTeachers[t.id] || {};
+        return `
+          <div class="vis-teacher-block">
+            <div class="vis-teacher-name">${t.name} <span class="muted">(${t.subjectName})</span></div>
+            <div class="vis-teacher-checks">
+              ${cats.map((c) => {
+                const isChecked = typeof tCfg[c.id] === "boolean"
+                  ? tCfg[c.id]
+                  : (!t.supports || t.supports[c.id] !== false);
+                return `<label class="vis-mini-chk"><input type="checkbox" data-tvis="${y}.${t.id}.${c.id}" ${isChecked ? "checked" : ""} /><span>${c.label}</span></label>`;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }).join("");
+
       return `
         <div class="vis-card">
           <strong>Batch ${y}</strong>
           <label class="vis-row"><span>Show ${y} Home Button</span><input type="checkbox" data-vis="${y}.visible" ${yCfg.visible !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>${y} Theory</span><input type="checkbox" data-vis="${y}.theory" ${yCfg.theory !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>${y} Revision</span><input type="checkbox" data-vis="${y}.revision" ${yCfg.revision !== false ? "checked" : ""} /></label>
-          ${hasRapid ? `<label class="vis-row"><span>${y} Rapid Revision</span><input type="checkbox" data-vis="${y}.rapid_revision" ${yCfg.rapid_revision !== false ? "checked" : ""} /></label>` : ""}
+          <label class="vis-row"><span>${y} Rapid Revision</span><input type="checkbox" data-vis="${y}.rapid_revision" ${yCfg.rapid_revision !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>${y} Papers</span><input type="checkbox" data-vis="${y}.papers" ${yCfg.papers !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>Full Papers</span><input type="checkbox" data-vis="${y}.fullPaper" ${yCfg.fullPaper !== false ? "checked" : ""} /></label>
           <label class="vis-row"><span>Half Papers</span><input type="checkbox" data-vis="${y}.halfPaper" ${yCfg.halfPaper !== false ? "checked" : ""} /></label>
+          <div class="vis-teachers-divider">Per-Teacher Buttons (${y})</div>
+          ${teacherRowsHtml}
         </div>
       `;
     }).join("");
@@ -2653,6 +2680,20 @@ Use uploaded image URL: ${url}`.trim();
         updated[year][key] = cb.checked;
         window.LuminaApp.saveVisibilityConfig(updated);
         window.LuminaToast?.(`Updated ${year} ${key.replace(/_/g, " ")} visibility`);
+      });
+    });
+
+    box.querySelectorAll("[data-tvis]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const [year, teacherId, catId] = cb.dataset.tvis.split(".");
+        const updated = window.LuminaApp.getVisibilityConfig();
+        updated[year] = updated[year] || { visible: true, theory: true, revision: true, rapid_revision: true, papers: true, fullPaper: true, halfPaper: true };
+        updated[year].teachers = updated[year].teachers || {};
+        updated[year].teachers[teacherId] = updated[year].teachers[teacherId] || {};
+        updated[year].teachers[teacherId][catId] = cb.checked;
+        window.LuminaApp.saveVisibilityConfig(updated);
+        const tObj = teachers.find((x) => x.id === teacherId);
+        window.LuminaToast?.(`Updated ${year} ${tObj?.name || teacherId} — ${catId.replace(/_/g, " ")}`);
       });
     });
   }

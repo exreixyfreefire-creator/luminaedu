@@ -13,7 +13,7 @@ window.LuminaSyllabus = {
   categories: [
     { id: "theory", label: "Theory", icon: "fa-book-open", desc: "Complete syllabus theory lessons & tutes" },
     { id: "revision", label: "Revision", icon: "fa-bolt", desc: "Fast-track revision recordings & unit reviews" },
-    { id: "rapid_revision", label: "Rapid Revision", icon: "fa-forward-fast", desc: "Intensive Physics & Chemistry rapid revision lessons", years: ["2026", "2027"] },
+    { id: "rapid_revision", label: "Rapid Revision", icon: "fa-forward-fast", desc: "Intensive rapid revision lessons & unit reviews" },
     { id: "papers", label: "Papers", icon: "fa-file-lines", desc: "Full Papers, Main Papers & Markings" }
   ],
 

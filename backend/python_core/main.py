@@ -368,6 +368,7 @@ class WholeTutesRequest(BaseModel):
     teacher_id: str
     lesson_id: str
     cross_theory: bool = False
+    filter_sinhala_only: bool = True
     async_mode: bool = False
 
 
@@ -411,6 +412,7 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
                     category=req.category,
                     teacher_id=req.teacher_id,
                     lesson_id=req.lesson_id,
+                    filter_sinhala_only=req.filter_sinhala_only,
                 )
                 INGEST_JOBS[job_id]["progress"] = "Saving tutes to Firebase..."
                 await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
@@ -430,6 +432,7 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
             category=req.category,
             teacher_id=req.teacher_id,
             lesson_id=req.lesson_id,
+            filter_sinhala_only=req.filter_sinhala_only,
         )
         await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])
         gc.collect()

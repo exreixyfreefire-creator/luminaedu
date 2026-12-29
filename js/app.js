@@ -774,9 +774,14 @@ window.LuminaApp = (() => {
 
     if (!navState.teacherId) {
       const catLabelUpper = formatCategoryLabel(navState.category).toUpperCase();
-      let visibleTeachers = window.LuminaSyllabus.teachers.filter(
-        (t) => !t.supports || t.supports[navState.category] !== false
-      );
+      const yTeacherVis = vis[navState.year]?.teachers || {};
+      let visibleTeachers = window.LuminaSyllabus.teachers.filter((t) => {
+        const tCfg = yTeacherVis[t.id];
+        if (tCfg && typeof tCfg[navState.category] === "boolean") {
+          return tCfg[navState.category];
+        }
+        return !t.supports || t.supports[navState.category] !== false;
+      });
       if (navState.category === "rapid_revision") {
         const order = ["phy_anuradha", "chem_amila"];
         visibleTeachers = [...visibleTeachers].sort((a, b) => {
@@ -954,7 +959,7 @@ window.LuminaApp = (() => {
             <div class="lesson-num" style="background:var(--accent-grad);color:#fff;"><i class="fa-solid fa-flask-vial"></i></div>
             <div>
               <div class="super-practicals-badge"><i class="fa-solid fa-star"></i> Special Practicals</div>
-              <div style="font-weight:800;">Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ</div>
+              <div style="font-weight:800;">Super Practicals</div>
               <div class="lesson-sub-meta">
                 ${renderCountBadge(spCount)}
                 <span class="muted" style="font-size:0.76rem;">${navState.year} ${catLabelUpper} • ${teacher.name}</span>
@@ -1015,6 +1020,48 @@ window.LuminaApp = (() => {
       return list;
     };
 
+    const isSinhalaMediumTute = (t) => {
+      const txt = `${t?.name || ""} ${t?.medium || ""}`.toLowerCase();
+      if (!txt.trim()) return true;
+      if (/\b(em|english\s*medium|tm|tamil\s*medium)\b|\(\s*[et]\s*\)|\[\s*[et]\s*\]/i.test(txt)) {
+        return false;
+      }
+      return true;
+    };
+
+    const allLessonSmTutes = (() => {
+      const list = [];
+      const seen = new Set();
+      sharedTutes.forEach((t) => {
+        if (t && t.url && !seen.has(t.url) && isSinhalaMediumTute(t)) {
+          list.push(t);
+          seen.add(t.url);
+        }
+      });
+      items.forEach((it) => {
+        if (it?.pdfUrl && !seen.has(it.pdfUrl)) {
+          const candidate = { id: it.id + "_pdf", name: `${it.title || "Lesson"} — Tute`, url: it.pdfUrl, date: it.date || "" };
+          if (isSinhalaMediumTute(candidate)) {
+            list.push(candidate);
+            seen.add(it.pdfUrl);
+          }
+        }
+      });
+      return list;
+    })();
+
+    const showLessonTutesBanner = ["theory", "revision", "rapid_revision"].includes(navState.category);
+    const lessonTutesBannerHtml = showLessonTutesBanner ? `
+      <button type="button" class="phy-books-banner-btn lesson-tutes-top-btn" id="open-lesson-tutes-top-btn">
+        <div class="phy-books-icon" style="background:rgba(244,63,94,0.18);color:#fb7185;"><i class="fa-solid fa-file-pdf"></i></div>
+        <div class="phy-books-text">
+          <div class="phy-books-title">Tutes (Sinhala Medium)</div>
+          <div class="phy-books-si">${allLessonSmTutes.length ? `${allLessonSmTutes.length} SM Tute${allLessonSmTutes.length > 1 ? "s" : ""} available • Tap to View or Download` : "Tap to view Sinhala Medium (SM) lesson tutes"}</div>
+        </div>
+        <i class="fa-solid fa-chevron-right" style="color:var(--accent);"></i>
+      </button>
+    ` : "";
+
     const showPhyBooksBanner = teacher.hasShadowReviewBooks && navState.lessonId !== "phy_super_practicals";
     const phyBooksBannerHtml = showPhyBooksBanner ? `
       <button type="button" class="phy-books-banner-btn" id="open-phy-books-btn">
@@ -1027,7 +1074,7 @@ window.LuminaApp = (() => {
       </button>
     ` : "";
 
-    stage.innerHTML = phyBooksBannerHtml + (items.length
+    stage.innerHTML = lessonTutesBannerHtml + phyBooksBannerHtml + (items.length
       ? items.map((item, idx) => {
           const ytId = extractYouTubeId(item.videoUrl);
           const thumbUrl = ytId ? `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` : "";
@@ -1069,6 +1116,15 @@ window.LuminaApp = (() => {
           <p class="muted">Recordings and tutes for this lesson will appear here once published from Admin.</p>
         </div>
       `);
+
+    if (showLessonTutesBanner) {
+      document.getElementById("open-lesson-tutes-top-btn")?.addEventListener("click", () => {
+        const lessonObj = navState.lessonId === "phy_super_practicals"
+          ? { title: "Super Practicals" }
+          : getSyllabusForSubject(teacher.subjectId).find((l) => l.id === navState.lessonId);
+        openLessonTutesModal(`${lessonObj?.title || "Lesson"} — Tutes (SM)`, allLessonSmTutes);
+      });
+    }
 
     if (showPhyBooksBanner) {
       document.getElementById("open-phy-books-btn")?.addEventListener("click", () => {
@@ -1115,6 +1171,11 @@ window.LuminaApp = (() => {
     if (!modal || !listEl) return;
 
     if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-book"></i> ${lessonTitle || "Lesson Tutes"}`;
+    if (!tutes || !tutes.length) {
+      listEl.innerHTML = `<div class="muted" style="text-align:center;padding:24px 12px;font-size:0.86rem;">No Sinhala Medium (SM) tutes uploaded for this lesson yet.</div>`;
+      modal.classList.remove("hidden");
+      return;
+    }
     listEl.innerHTML = tutes.map((t, i) => `
       <div class="tute-list-row">
         <div class="tute-list-info">
@@ -1285,7 +1346,7 @@ window.LuminaApp = (() => {
           matches.push({
             kind: "lesson",
             badge: "Practicals",
-            title: "Super Practicals — සුපිරි ප්‍රායෝගික පරීක්ෂණ",
+            title: "Super Practicals",
             sub: `${activeYear} Theory • ${t.name} (Physics)`,
             action: () => {
               navState = { year: activeYear, category: "theory", teacherId: t.id, paperSubtype: null, lessonId: "phy_super_practicals" };
