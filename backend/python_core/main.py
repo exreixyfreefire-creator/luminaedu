@@ -214,12 +214,13 @@ def _run_ffmpeg_media(src: Path, out_path: Path, mode: str, start_sec: Optional[
     if mode == "sticker":
         cmd = [
             "ffmpeg", "-y", "-threads", "1", *trim_args, "-i", str(src),
-            "-vf", "scale='min(480,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,fps=24,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-max_muxing_queue_size", "1024",
+            "-t", "60",
+            "-vf", "scale='min(384,iw)':'min(384,ih)':force_original_aspect_ratio=decrease,fps=20,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "28", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "80k", "-ar", "44100", "-ac", "2", "-max_muxing_queue_size", "2048",
             "-movflags", "+faststart", str(out_path)
         ]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180)
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=240)
         return res.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
 
     if mode == "video_high":
