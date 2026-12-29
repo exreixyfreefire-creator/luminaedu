@@ -1205,6 +1205,7 @@
             <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
             <textarea class="lai-input" id="lai-input" rows="1" placeholder="Ask Lumina AI..."></textarea>
+            <button class="lai-mini-btn" id="lai-vlang-btn" type="button" title="Switch Voice Language (Sinhala / English / Tamil)" style="padding:5px 8px;font-size:11px;font-weight:800;border-radius:999px;flex-shrink:0;">සිං</button>
             <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing (Sinhala / English)" aria-label="Voice Typing">
               <svg class="lai-mic-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="2" width="6" height="12" rx="3"></rect>
@@ -3024,6 +3025,27 @@ ${rawInput}`
       });
     };
 
+    const vlangBtn = document.getElementById("lai-vlang-btn");
+    const VLANGS = [
+      { code: "si-LK", label: "සිං", name: "Sinhala" },
+      { code: "en-US", label: "EN", name: "English" },
+      { code: "ta-LK", label: "த", name: "Tamil" }
+    ];
+    function syncVlangBtn() {
+      const cur = VLANGS.find((v) => v.code === (prefs.voiceLang || "si-LK")) || VLANGS[0];
+      if (vlangBtn) vlangBtn.textContent = cur.label;
+    }
+    syncVlangBtn();
+    if (vlangBtn) {
+      vlangBtn.onclick = () => {
+        const idx = VLANGS.findIndex((v) => v.code === (prefs.voiceLang || "si-LK"));
+        const next = VLANGS[(idx + 1) % VLANGS.length];
+        prefs.voiceLang = next.code;
+        saveJson(STORE_PREFS, prefs);
+        syncVlangBtn();
+        window.LuminaToast?.(`Voice language: ${next.name}`);
+      };
+    }
     micBtn.onclick = toggleVoice;
     sendBtn.onclick = handleSend;
     inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); } });

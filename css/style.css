@@ -4082,3 +4082,24 @@ html[data-card-design="sculpted-orb"] #classes-stage .cc-graphic-art {
   opacity: 0.42;
 }
 
+
+/* Expandable Multi-Line Chat Composer Textarea (v12.8) */
+.chat-composer { align-items: flex-end !important; }
+.composer-input-wrap { display: flex; align-items: center; }
+#chat-message-input {
+  width: 100%;
+  min-height: 38px;
+  max-height: 136px;
+  resize: none;
+  overflow-y: auto;
+  line-height: 1.42;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text-primary, #f8fafc);
+  font-family: inherit;
+  font-size: 0.94rem;
+  box-sizing: border-box;
+}
+

@@ -1044,13 +1044,19 @@ window.LuminaChat = (() => {
     document.getElementById("chat-send-btn")?.addEventListener("click", () => sendMessage());
 
     const input = document.getElementById("chat-message-input");
-    input?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
-      }
+    const autoResizeChatInput = () => {
+      if (!input) return;
+      input.style.height = "auto";
+      input.style.height = Math.min(136, Math.max(38, input.scrollHeight)) + "px";
+    };
+    window._resetChatInputHeight = () => {
+      if (!input) return;
+      input.style.height = "38px";
+    };
+    input?.addEventListener("input", (e) => {
+      autoResizeChatInput();
+      handleMentionInput(e);
     });
-    input?.addEventListener("input", handleMentionInput);
 
     document.getElementById("chat-sticker-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3273,7 +3279,7 @@ window.LuminaChat = (() => {
       ...payload
     });
 
-    if (payload.text === undefined && input) input.value = "";
+    if (payload.text === undefined && input) input.value = ""; window._resetChatInputHeight?.();
     replyingTo = null;
     document.getElementById("reply-preview-bar")?.classList.add("hidden");
     document.getElementById("mention-popover")?.classList.add("hidden");
@@ -5346,7 +5352,7 @@ window.LuminaChat = (() => {
     if (!replyText || !s) return;
 
     const target = usersDirectory[s.uid] || { uid: s.uid, name: s.name, dp: s.dp };
-    input.value = "";
+    input.value = ""; window._resetChatInputHeight?.();
     closeStatusViewerClean();
 
     await openOrCreateDM(target);

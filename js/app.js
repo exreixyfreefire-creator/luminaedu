@@ -2558,22 +2558,48 @@ window.LuminaApp = (() => {
         } else if (localStorage.getItem(STAY_LOGGED_IN_KEY) !== fbUser.uid) {
           localStorage.removeItem(STAY_LOGGED_IN_KEY);
         }
+        let localPend = {};
+        try {
+          const parsedP = JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}");
+          if (parsedP && (!parsedP.email || parsedP.email.toLowerCase() === (fbUser.email || "").toLowerCase())) {
+            localPend = parsedP;
+          }
+        } catch (_) {}
+        let dbExisting = {};
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+          try {
+            const s = await window.LuminaFirebase.db.ref(`users/${fbUser.uid}`).once("value");
+            dbExisting = s.val() || {};
+          } catch (_) {}
+        }
+        const merged = { ...dbExisting, ...localPend, ...profilePayload };
+        const cleanName = (merged.name && merged.name !== "Lumina Student")
+          ? merged.name
+          : (localPend.name || dbExisting.name || fbUser.displayName || (fbUser.email ? fbUser.email.split("@")[0] : "Student"));
+        const cleanUsername = (merged.username || (fbUser.email || "student").split("@")[0]).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
         const finalProfile = {
           uid: fbUser.uid,
-          email: fbUser.email || profilePayload.email || "",
-          name: profilePayload.name || fbUser.displayName || "Lumina Student",
-          username: (profilePayload.username || (fbUser.email || "student").split("@")[0]).replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_"),
-          phone: profilePayload.phone || "",
-          hidePhone: !!profilePayload.hidePhone,
-          hideEmail: !!profilePayload.hideEmail,
-          batchYear: profilePayload.batchYear || "2027",
-          bio: profilePayload.bio || `A/L ${profilePayload.batchYear || "2027"} Student`,
-          dp: profilePayload.dp || "./assets/lumina-logo.png",
-          cover: profilePayload.cover || "",
+          email: fbUser.email || merged.email || "",
+          name: cleanName,
+          username: cleanUsername,
+          phone: merged.phone || "",
+          hidePhone: !!merged.hidePhone,
+          hideEmail: !!merged.hideEmail,
+          batchYear: merged.batchYear || "2027",
+          bio: merged.bio || `A/L ${merged.batchYear || "2027"} Student`,
+          dp: merged.dp || "./assets/lumina-logo.png",
+          cover: merged.cover || "",
           emailVerified: true,
           online: true,
           lastSeen: Date.now()
         };
+        try {
+          localStorage.setItem(STAY_LOGGED_IN_KEY, fbUser.uid);
+          localStorage.removeItem("lumina_pending_v10_profile");
+        } catch (_) {}
+        if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && cleanUsername) {
+          window.LuminaFirebase.db.ref(`usernames/${cleanUsername}`).set(fbUser.uid).catch(() => {});
+        }
 
         if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
           await window.LuminaFirebase.db.ref(`users/${fbUser.uid}`).update(finalProfile);
@@ -2627,6 +2653,76 @@ window.LuminaApp = (() => {
       document.getElementById("quick-setup-error")?.classList.add("hidden");
       showOnlyStep(quickSetupStep);
     };
+
+    // === DELETE ACCOUNT (Settings Danger Zone — Full Wipe & Release Username) ===
+    const delModal = document.getElementById("delete-account-modal");
+    document.getElementById("delete-account-btn")?.addEventListener("click", () => {
+      delModal?.classList.remove("hidden");
+    });
+    document.getElementById("cancel-delete-account-btn")?.addEventListener("click", () => {
+      delModal?.classList.add("hidden");
+    });
+    document.getElementById("confirm-delete-account-btn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("confirm-delete-account-btn");
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Deleting...'; }
+      try {
+        const auth = window.LuminaFirebase?.auth;
+        const db = window.LuminaFirebase?.db;
+        const fbUser = auth?.currentUser;
+        const prof = window.LuminaFirebase?.profile || {};
+        const uid = fbUser?.uid || prof.uid;
+        const uname = (prof.username || "").replace(/^@/, "").toLowerCase();
+
+        if (db && uid) {
+          if (uname) await db.ref(`usernames/${uname}`).remove().catch(() => {});
+          await Promise.all([
+            db.ref(`users/${uid}`).remove().catch(() => {}),
+            db.ref(`statuses/${uid}`).remove().catch(() => {}),
+            db.ref(`userChats/${uid}`).remove().catch(() => {}),
+            db.ref(`loginActivity/${uid}`).remove().catch(() => {}),
+          ]);
+          try {
+            const roomsSnap = await db.ref("chatRooms").once("value");
+            const allRooms = roomsSnap.val() || {};
+            const wipeOps = [];
+            Object.entries(allRooms).forEach(([rid, r]) => {
+              if (!r) return;
+              const members = r.members || {};
+              if (members[uid] || r.createdBy === uid) {
+                if (r.type === "dm") {
+                  wipeOps.push(db.ref(`chatRooms/${rid}`).remove().catch(() => {}));
+                  wipeOps.push(db.ref(`messages/${rid}`).remove().catch(() => {}));
+                } else {
+                  wipeOps.push(db.ref(`chatRooms/${rid}/members/${uid}`).remove().catch(() => {}));
+                }
+              }
+            });
+            await Promise.all(wipeOps);
+          } catch (_) {}
+        }
+
+        try {
+          Object.keys(localStorage).forEach((k) => {
+            if (k.startsWith("lumina_") || k.startsWith("lai_")) localStorage.removeItem(k);
+          });
+        } catch (_) {}
+
+        if (fbUser) {
+          try {
+            await fbUser.delete();
+          } catch (_) {
+            await auth.signOut().catch(() => {});
+          }
+        }
+        delModal?.classList.add("hidden");
+        window.LuminaToast?.("Account permanently deleted. Username released.");
+        setTimeout(() => window.location.reload(), 650);
+      } catch (err) {
+        window.LuminaToast?.(err?.message || "Could not delete account. Please try again.");
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-trash-can"></i> Yes, Delete'; }
+      }
+    });
 
     // === FIX SIGN OUT BUTTON & ADD ACCOUNT BUTTON ===
     document.getElementById("signout-btn")?.addEventListener("click", async () => {
@@ -2906,22 +3002,32 @@ window.LuminaApp = (() => {
         if (password.length < 6) {
           return showErr("Password must be at least 6 characters.");
         }
-        if (!signupBioCredIdB64 && (pinVal.length < 4 || pinVal.length > 6)) {
-          return showErr("Please register Face ID / Fingerprint OR enter a 4–6 digit PIN before continuing.");
-        }
-
-        signupChosenPin = pinVal;
+        signupChosenPin = "";
         signupRawPassword = password;
 
         if (submitBtn) submitBtn.disabled = true;
-        if (submitLabel) submitLabel.textContent = "Sending 6-digit code...";
+        if (submitLabel) submitLabel.textContent = "Creating account...";
         try {
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            const unameSnap = await window.LuminaFirebase.db.ref(`usernames/${username}`).once("value").catch(() => null);
+            if (unameSnap && unameSnap.exists()) {
+              throw new Error(`Username "@${username}" is already taken. Please choose another username.`);
+            }
+          }
+          // CRITICAL FIX: Save pending profile BEFORE createUser so onAuthStateChanged never falls back to "Lumina Student"!
+          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
+          localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
+
+          await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
           const cred = await auth.createUserWithEmailAndPassword(email, password);
           const user = cred.user;
           try { await user.updateProfile({ displayName: name }); } catch (_) {}
-          const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
-          localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
-          saveDeviceCreds(email, password, pinVal);
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+            await window.LuminaFirebase.db.ref(`users/${user.uid}`).update({
+              uid: user.uid, ...pendingProf, emailVerified: false, lastSeen: Date.now()
+            }).catch(() => {});
+            await window.LuminaFirebase.db.ref(`usernames/${username}`).set(user.uid).catch(() => {});
+          }
 
           await callAuthApi("/api/auth/send-otp", { email, name, purpose: "signup", uid: user.uid });
           enterVerifyStep(user, pendingProf, true, "Verification Code Sent, Please Check Your Emails");
@@ -3011,12 +3117,7 @@ window.LuminaApp = (() => {
           } catch (_) {}
         }
 
-        const existingVault = loadQuickVault();
-        if (isSignupFlow && (!existingVault || existingVault.uid !== pendingVerifyUser.uid)) {
-          enterQuickSetupStep(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
-        } else {
-          await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
-        }
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
       } catch (err) {
         setVerifyInlineStatus("Code invalid", "error");
       } finally {
@@ -3310,7 +3411,13 @@ window.LuminaApp = (() => {
         clearAlerts();
         showOnlyStep(resetStep);
       } catch (err) {
-        showErr(err?.message || "Could not send password reset code.");
+        try {
+          await window.LuminaFirebase.auth.sendPasswordResetEmail(email);
+          clearAlerts();
+          showInfo("Password reset verification email sent! Please check your inbox (and Spam folder) to change your password.");
+        } catch (fbErr) {
+          showErr(fbErr?.message || err?.message || "Could not send password reset email.");
+        }
       } finally {
         if (btn) btn.disabled = false;
       }
@@ -3423,8 +3530,8 @@ window.LuminaApp = (() => {
           });
         }
         try {
-          if (localStorage.getItem("lumina_app_ver") !== "12.7") {
-            localStorage.setItem("lumina_app_ver", "12.7");
+          if (localStorage.getItem("lumina_app_ver") !== "12.8") {
+            localStorage.setItem("lumina_app_ver", "12.8");
             if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
           }
         } catch {}

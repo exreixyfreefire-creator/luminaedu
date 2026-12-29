@@ -42,30 +42,32 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-2.5-flash-lite",
-    "balanced": "gemini-2.5-flash",
-    "deep": "gemini-2.5-pro",
+    "fast": "gemini-3.8-flash",
+    "balanced": "gemini-3.8-flash",
+    "deep": "gemini-4-hydrogen",
 }
 FALLBACK_CHAINS = {
     "fast": [
-        ("gemini-2.5-flash-lite", False),
+        ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-flash", False),
-        ("gemini-2.0-flash", False),
     ],
     "balanced": [
+        ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
+        ("gemini-4-hydrogen", True),
         ("gemini-2.5-flash", False),
-        ("gemini-2.5-flash-lite", False),
-        ("gemini-2.0-flash", False),
     ],
     "deep": [
+        ("gemini-4-hydrogen", True),
+        ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
         ("gemini-2.5-pro", True),
-        ("gemini-2.5-flash", True),
-        ("gemini-2.5-flash-lite", False),
     ],
 }
-IMAGE_MODEL = "gemini-2.5-flash-image-preview"
-VIDEO_MODEL = "veo-2.0-generate-001"
-TRANSCRIBE_MODEL = "gemini-2.5-flash-lite"
+IMAGE_MODEL = "gemini-nano-banana-3"
+VIDEO_MODEL = "gemini-omni-1.2-flash"
+TRANSCRIBE_MODEL = "gemini-3.8-flash"
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 GITHUB_REPO = os.getenv("GITHUB_REPO", "exreixyfreefire-creator/luminaedu")
@@ -715,14 +717,11 @@ async def lumina_ai_chat(
             if use_code_exec and allow_search:
                 ce_cls = getattr(types, "ToolCodeExecution", None) or getattr(types, "CodeExecution", None)
                 t_list.append(types.Tool(code_execution=ce_cls() if ce_cls else {}))
-        cfg_kwargs: dict[str, Any] = {
-            "system_instruction": dynamic_instruction,
-            "tools": t_list if t_list else None,
-            "temperature": 0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
-        }
-        if effective_mode in ("fast", "balanced") and hasattr(types, "ThinkingConfig"):
-            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-        return types.GenerateContentConfig(**cfg_kwargs)
+        return types.GenerateContentConfig(
+            system_instruction=dynamic_instruction,
+            tools=t_list if t_list else None,
+            temperature=0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
+        )
 
     chain = FALLBACK_CHAINS.get(effective_mode, FALLBACK_CHAINS["balanced"])
 
@@ -1243,20 +1242,26 @@ async def lumina_ai_transcribe_voice(
         fname_l = (audio.filename or "").lower()
         raw_mime = "audio/mp4" if (fname_l.endswith(".m4a") or fname_l.endswith(".mp4")) else ("audio/wav" if fname_l.endswith(".wav") else "audio/webm")
     mime_type = raw_mime
-    lang_hint = "Sinhala (සිංහල)" if str(lang or "").lower().startswith("si") else str(lang or "Sinhala/English")
+    lang_code = str(lang or "si-LK").strip().lower()
+    if lang_code.startswith("si"):
+        lang_rule = (
+            "The user selected Sinhala (si-LK). Transcribe Sinhala speech in accurate, natural Sinhala Unicode script (සිංහල). "
+            "Keep any English technical words (like Physics, Chemistry, Optics, React) in English as spoken. "
+            "NEVER transliterate Sinhala into Latin/English letters."
+        )
+    elif lang_code.startswith("ta"):
+        lang_rule = "The user selected Tamil (ta-LK). Transcribe Tamil speech in accurate Tamil Unicode script (தமிழ்)."
+    else:
+        lang_rule = "The user selected English (en-US). Transcribe accurately in clean English (or Sinhala/Tamil script if clearly spoken in that language)."
+
     prompt = (
-        f"Transcribe this audio recording verbatim and accurately. Primary language hint: {lang_hint}. "
-        "If the speaker speaks Sinhala, write clean natural Sinhala script (සිංහල). "
-        "If English or Tamil is spoken, write it accurately. "
-        "Return ONLY the transcribed text with no quotes, timestamps, or extra commentary."
+        f"Transcribe this audio recording verbatim and accurately. {lang_rule} "
+        "Return ONLY the clean transcribed text with no quotes, timestamps, or extra commentary."
     )
-    t_cfg_kwargs: dict[str, Any] = {"temperature": 0.0}
-    if hasattr(types, "ThinkingConfig"):
-        t_cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-    t_cfg = types.GenerateContentConfig(**t_cfg_kwargs)
+    t_cfg = types.GenerateContentConfig(temperature=0.0)
 
     last_err: Optional[Exception] = None
-    for candidate_model in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"):
+    for candidate_model in ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"):
         try:
             resp = await asyncio.wait_for(
                 client.aio.models.generate_content(
@@ -1267,7 +1272,7 @@ async def lumina_ai_transcribe_voice(
                     ],
                     config=t_cfg,
                 ),
-                timeout=12.0,
+                timeout=15.0,
             )
             txt = (getattr(resp, "text", None) or "").strip()
             if txt:

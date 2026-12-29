@@ -166,27 +166,8 @@ window.LuminaFirebase = (() => {
         return;
       }
 
-      // v11.8 Daily 24-Hour Auto-Lock Check (Skipped when "Don't Ask Me Login Details Again" is enabled)
-      try {
-        const stayUid = localStorage.getItem("lumina_stay_logged_in_uid") || "";
-        if (stayUid && stayUid === user.uid) {
-          localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
-        } else {
-          const lastUnlock = Number(localStorage.getItem("lumina_last_unlock_ts") || "0");
-          const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-          if (lastUnlock > 0 && (Date.now() - lastUnlock) >= ONE_DAY_MS) {
-            localStorage.removeItem("lumina_last_unlock_ts");
-            await auth.signOut().catch(() => {});
-            document.getElementById("lumina-splash")?.classList.add("fade-out");
-            document.getElementById("auth-overlay")?.classList.remove("hidden");
-            window.LuminaToast?.("Daily security lock active — please unlock with Face ID, PIN, or Email.");
-            return;
-          }
-          if (!lastUnlock) {
-            localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
-          }
-        }
-      } catch (_) {}
+      // v12.8 Lifetime Persistent Session — once logged in, stay logged in permanently (never auto-signout!)
+      try { localStorage.setItem("lumina_stay_logged_in_uid", user.uid); } catch (_) {}
 
       // v11.2 Strict Email Verification Gate: block unverified Email/Password users from entering the site
       const isPasswordUser = Array.isArray(user.providerData) &&
@@ -199,7 +180,7 @@ window.LuminaFirebase = (() => {
         if (typeof window.LuminaEnterVerifyStep === "function") {
           let pendingProf = {};
           try { pendingProf = JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}"); } catch (_) {}
-          window.LuminaEnterVerifyStep(user, { ...pendingProf, email: user.email, name: pendingProf.name || user.displayName || "Lumina Student" }, false);
+          window.LuminaEnterVerifyStep(user, { ...pendingProf, email: user.email, name: pendingProf.name || user.displayName || (user.email ? user.email.split("@")[0] : "Student") }, !!pendingProf.name);
         }
         return;
       }

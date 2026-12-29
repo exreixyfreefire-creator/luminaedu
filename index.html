@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=12.7" />
+  <link rel="stylesheet" href="./css/style.css?v=12.8" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -118,18 +118,7 @@
               </label>
             </div>
 
-            <!-- Mandatory Biometrics / PIN on Sign Up -->
-            <div style="margin:8px 0 12px;padding:12px;border-radius:14px;background:rgba(245,185,66,0.06);border:1px solid rgba(245,185,66,0.28);">
-              <div style="font-size:0.8rem;font-weight:700;color:var(--accent);margin-bottom:8px;">
-                <i class="fa-solid fa-shield-halved"></i> Quick Login Security (Required — Choose One) <span class="req-star">*</span>
-              </div>
-              <button type="button" id="signup-bio-register-btn" class="btn-glass full-width" style="padding:10px;font-size:0.84rem;font-weight:700;border:1px solid rgba(245,185,66,0.35);margin-bottom:8px;">
-                <i class="fa-solid fa-fingerprint" style="color:var(--accent);"></i> Register Your Face ID / Fingerprint
-              </button>
-              <div id="signup-bio-status" style="font-size:0.78rem;color:#4ade80;font-weight:700;text-align:center;margin-bottom:6px;display:none;"></div>
-              <div style="text-align:center;font-size:0.72rem;color:var(--text-secondary);margin:4px 0 6px;">— OR SET A 4–6 DIGIT PIN —</div>
-              <input type="password" id="signup-pin-input" maxlength="6" inputmode="numeric" placeholder="Enter 4–6 digit PIN (required if no Face ID/Fingerprint)" style="width:100%;text-align:center;letter-spacing:0.22em;font-weight:700;" />
-            </div>
+
           </div>
 
           <div id="auth-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
@@ -140,38 +129,7 @@
             <span id="auth-submit-label">Log In</span>
           </button>
 
-          <!-- QUICK BIOMETRIC / PIN LOGIN (Shown on Log In tab under OR) -->
-          <div id="quick-login-section" style="margin-top:14px;">
-            <div style="display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text-secondary);font-size:0.76rem;font-weight:700;letter-spacing:0.08em;">
-              <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
-              <span>OR</span>
-              <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
-            </div>
-            <button type="button" id="btn-quick-login-trigger" class="btn-glass full-width" style="padding:12px 14px;border:1px solid rgba(245,185,66,0.35);font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;">
-              <i class="fa-solid fa-fingerprint" style="color:var(--accent);font-size:1.1rem;"></i>
-              <span>Scan Face ID / Fingerprint or PIN</span>
-            </button>
 
-            <!-- Inline PIN Login Box (Zero Email Typing Needed) -->
-            <div id="quick-pin-panel" class="hidden" style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);">
-              <div id="quick-pin-account-label" style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:8px;text-align:center;">
-                Enter your saved PIN (no email needed)
-              </div>
-              <input type="password" id="quick-pin-login-input" maxlength="6" inputmode="numeric" placeholder="Enter PIN" style="width:100%;text-align:center;font-size:1.35rem;letter-spacing:0.4em;padding:10px;border-radius:10px;margin-bottom:10px;" />
-              <div style="display:flex;gap:8px;">
-                <button type="button" id="btn-quick-pin-submit" class="btn-primary" style="flex:1;">
-                  <i class="fa-solid fa-unlock"></i> Log In with PIN
-                </button>
-                <button type="button" id="btn-quick-pin-cancel" class="btn-glass">Cancel</button>
-              </div>
-            </div>
-
-            <!-- Don't Ask Me Login Details Again Checkbox -->
-            <label id="stay-logged-in-row" style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px;padding:10px 14px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.12);cursor:pointer;font-size:0.83rem;font-weight:600;color:var(--text-primary);user-select:none;">
-              <input type="checkbox" id="auth-stay-logged-in" style="width:18px;height:18px;accent-color:var(--accent);cursor:pointer;margin:0;flex-shrink:0;" />
-              <span>Don't Ask Me Login Details Again</span>
-            </label>
-          </div>
         </form>
       </div>
 
@@ -787,7 +745,7 @@
                 <button class="icon-btn" id="chat-attach-btn" title="Attach Photos, Album, Video, Music or Files"><i class="fa-solid fa-paperclip"></i></button>
                 <input type="file" id="chat-file-input" class="hidden" multiple accept="*/*" />
                 <div class="composer-input-wrap">
-                  <input type="text" id="chat-message-input" placeholder="Message... Type @ to mention" autocomplete="off" />
+                  <textarea id="chat-message-input" rows="1" placeholder="Message... Type @ to mention" autocomplete="off"></textarea>
                 </div>
                 <button class="icon-btn" id="chat-voice-btn" title="Voice Note"><i class="fa-solid fa-microphone"></i></button>
                 <button class="btn-send" id="chat-send-btn" title="Send"><i class="fa-solid fa-paper-plane"></i></button>
@@ -897,10 +855,7 @@
               <div><strong>Push Notifications</strong><p>Instant alerts with sender DP & @mention bypass</p></div>
               <button class="btn-glass" id="enable-push-btn">Enable</button>
             </div>
-            <div class="setting-row">
-              <div><strong>Biometrics &amp; PIN Quick Login</strong><p>Add or update Face ID, Fingerprint, or PIN for 1-tap login</p></div>
-              <button class="btn-primary sm" id="open-biometrics-settings-btn" style="padding:8px 13px;white-space:nowrap;"><i class="fa-solid fa-fingerprint"></i> Add Biometrics or PIN</button>
-            </div>
+
             <div class="setting-row">
               <div><strong>Theme Mode</strong><p>Switch between Midnight Dark and Crystal Light</p></div>
               <button class="btn-glass" id="toggle-theme-btn"><i class="fa-solid fa-moon"></i> Dark</button>
@@ -908,6 +863,15 @@
             <div class="setting-row">
               <div><strong>Sign Out</strong><p>Sign out from this device</p></div>
               <button class="btn-danger" id="signout-btn">Sign Out</button>
+            </div>
+            <div class="setting-row" style="border-top:1px solid rgba(239,68,68,0.22);margin-top:6px;padding-top:14px;">
+              <div>
+                <strong style="color:#f87171;">Delete Account</strong>
+                <p>Permanently erase your account, chats &amp; release your username</p>
+              </div>
+              <button class="btn-danger" id="delete-account-btn" style="background:rgba(220,38,38,0.22);border:1px solid rgba(248,113,113,0.45);color:#fca5a5;">
+                <i class="fa-solid fa-trash-can"></i> Delete Account
+              </button>
             </div>
           </div>
         </div>
@@ -1997,16 +1961,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=12.7"></script>
-  <script src="./js/syllabus-data.js?v=12.7"></script>
-  <script src="./js/pdf-viewer.js?v=12.7"></script>
-  <script src="./js/video-player.js?v=12.7"></script>
-  <script src="./js/image-cropper.js?v=12.7"></script>
-  <script src="./js/fx-engine.js?v=12.7"></script>
-  <script src="./js/chat-engine.js?v=12.7"></script>
-  <script src="./js/admin-panel.js?v=12.7"></script>
-  <script src="./js/app.js?v=12.7"></script>
-  <script src="./js/lumina-ai.js?v=12.7"></script>
+  <script src="./js/firebase-config.js?v=12.8"></script>
+  <script src="./js/syllabus-data.js?v=12.8"></script>
+  <script src="./js/pdf-viewer.js?v=12.8"></script>
+  <script src="./js/video-player.js?v=12.8"></script>
+  <script src="./js/image-cropper.js?v=12.8"></script>
+  <script src="./js/fx-engine.js?v=12.8"></script>
+  <script src="./js/chat-engine.js?v=12.8"></script>
+  <script src="./js/admin-panel.js?v=12.8"></script>
+  <script src="./js/app.js?v=12.8"></script>
+  <script src="./js/lumina-ai.js?v=12.8"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
@@ -2033,5 +1997,24 @@
     </div>
   </div>
 
+
+  <!-- Delete Account Confirmation Modal -->
+  <div id="delete-account-modal" class="modal-backdrop hidden" style="z-index:99995;">
+    <div class="glass-card" style="max-width:400px;width:92%;padding:24px;text-align:center;">
+      <div style="width:54px;height:54px;border-radius:50%;margin:0 auto 12px;background:rgba(239,68,68,0.16);border:1px solid rgba(248,113,113,0.4);display:flex;align-items:center;justify-content:center;color:#f87171;font-size:1.4rem;">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <h3 style="margin:0 0 8px;color:#fecaca;">Delete Your Account?</h3>
+      <p style="font-size:0.86rem;color:var(--text-secondary);line-height:1.5;margin:0 0 18px;">
+        This will permanently erase your profile, all your chats, and statuses. Your username will immediately become available for anyone else, and re-creating an account with this email will start completely fresh.
+      </p>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="btn-glass" id="cancel-delete-account-btn" style="flex:1;">Cancel</button>
+        <button type="button" class="btn-danger" id="confirm-delete-account-btn" style="flex:1;background:#dc2626;color:#fff;font-weight:700;">
+          <i class="fa-solid fa-trash-can"></i> Yes, Delete
+        </button>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
