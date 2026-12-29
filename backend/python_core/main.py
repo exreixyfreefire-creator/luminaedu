@@ -1102,3 +1102,57 @@ async def api_auth_quick_login_token(req: QuickLoginTokenRequest):
         raise HTTPException(status_code=500, detail=f"Could not mint login token: {exc}")
 
     return {"ok": True, "custom_token": token_str}
+
+
+@app.get("/api/notifications/poll")
+async def api_notifications_poll(uid: str, since: int = 0):
+    """
+    Lightweight background notification poller for Lumina Edu LK Android APK & iOS IPA.
+    Returns unread chat/channel messages newer than `since` (epoch ms) for `uid`.
+    """
+    clean_uid = re.sub(r"[^a-zA-Z0-9_-]", "", (uid or "").strip())[:128]
+    now_ms = int(time.time() * 1000)
+    if not clean_uid:
+        return {"ok": True, "server_ts": now_ms, "items": []}
+    if not init_firebase_admin():
+        return {"ok": False, "server_ts": now_ms, "items": []}
+
+    from firebase_admin import db as fb_db
+    items = []
+    try:
+        user_data = fb_db.reference(f"users/{clean_uid}").get() or {}
+        muted_rooms = user_data.get("mutedRooms") or {}
+        user_rooms = fb_db.reference(f"userRooms/{clean_uid}").get() or {}
+        room_ids = set(user_rooms.keys()) if isinstance(user_rooms, dict) else set()
+        room_ids.update(["lumina_edu_lk", "lumina_note_sharing"])
+
+        rooms_snap = fb_db.reference("rooms").get() or {}
+        for rid in room_ids:
+            if muted_rooms.get(rid):
+                continue
+            r = rooms_snap.get(rid)
+            if not isinstance(r, dict):
+                continue
+            last_ts = int(r.get("lastMessageAt") or r.get("updatedAt") or 0)
+            if last_ts <= since:
+                continue
+            last_sender = str(r.get("lastSenderId") or r.get("lastMessageSenderId") or "")
+            if last_sender and last_sender == clean_uid:
+                continue
+            room_name = str(r.get("name") or "Lumina Messages")
+            sender_name = str(r.get("lastSenderName") or room_name)
+            last_text = str(r.get("lastMessage") or r.get("lastMessageText") or "New message")[:160]
+            title = sender_name if (r.get("type") == "dm" or str(rid).startswith("dm_")) else f"{sender_name} • {room_name}"
+            items.append({
+                "id": f"{rid}_{last_ts}",
+                "roomId": rid,
+                "title": title,
+                "body": last_text,
+                "ts": last_ts,
+            })
+        items.sort(key=lambda x: x["ts"])
+    except Exception as exc:
+        print(f"[NotifPoll] Error for {clean_uid}: {exc}")
+
+    return {"ok": True, "server_ts": now_ms, "items": items[-5:]}
+

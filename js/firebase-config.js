@@ -166,20 +166,25 @@ window.LuminaFirebase = (() => {
         return;
       }
 
-      // v11.5 Daily 24-Hour Auto-Lock Check
+      // v11.8 Daily 24-Hour Auto-Lock Check (Skipped when "Don't Ask Me Login Details Again" is enabled)
       try {
-        const lastUnlock = Number(localStorage.getItem("lumina_last_unlock_ts") || "0");
-        const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-        if (lastUnlock > 0 && (Date.now() - lastUnlock) >= ONE_DAY_MS) {
-          localStorage.removeItem("lumina_last_unlock_ts");
-          await auth.signOut().catch(() => {});
-          document.getElementById("lumina-splash")?.classList.add("fade-out");
-          document.getElementById("auth-overlay")?.classList.remove("hidden");
-          window.LuminaToast?.("Daily security lock active — please unlock with Face ID, PIN, or Email.");
-          return;
-        }
-        if (!lastUnlock) {
+        const stayUid = localStorage.getItem("lumina_stay_logged_in_uid") || "";
+        if (stayUid && stayUid === user.uid) {
           localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
+        } else {
+          const lastUnlock = Number(localStorage.getItem("lumina_last_unlock_ts") || "0");
+          const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+          if (lastUnlock > 0 && (Date.now() - lastUnlock) >= ONE_DAY_MS) {
+            localStorage.removeItem("lumina_last_unlock_ts");
+            await auth.signOut().catch(() => {});
+            document.getElementById("lumina-splash")?.classList.add("fade-out");
+            document.getElementById("auth-overlay")?.classList.remove("hidden");
+            window.LuminaToast?.("Daily security lock active — please unlock with Face ID, PIN, or Email.");
+            return;
+          }
+          if (!lastUnlock) {
+            localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
+          }
         }
       } catch (_) {}
 
@@ -630,9 +635,18 @@ window.LuminaFirebase = (() => {
   }
 
   function setProfile(p) { currentProfile = p; }
+  function syncNativeSessionFromFB(uid) {
+    if (!uid) return;
+    const apiBase = "https://lumina-edu-lk-core.onrender.com";
+    try { window.LuminaNativeNotifications?.syncSession?.(uid, apiBase); } catch (_) {}
+    try { window.webkit?.messageHandlers?.luminaNotifications?.postMessage({ action: "syncSession", uid, apiBase }); } catch (_) {}
+    try { window.LuminaAndroidNotif?.syncSession?.(uid, apiBase); } catch (_) {}
+  }
+
   function notifyVerifiedReady(user, prof) {
     currentUser = user;
     currentProfile = prof;
+    syncNativeSessionFromFB(user?.uid || prof?.uid);
     notifyReady(user, prof);
   }
 
@@ -642,6 +656,7 @@ window.LuminaFirebase = (() => {
     } catch (_) {}
     try { localStorage.removeItem("lumina_last_unlock_ts"); } catch (_) {}
     try { localStorage.removeItem("lumina_active_switch_uid"); } catch (_) {}
+    try { localStorage.removeItem("lumina_stay_logged_in_uid"); } catch (_) {}
     try { window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true }); } catch (_) {}
     try {
       if (auth) await auth.signOut();

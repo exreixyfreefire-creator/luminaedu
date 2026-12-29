@@ -1915,7 +1915,10 @@ window.LuminaApp = (() => {
     const submitIcon = document.getElementById("auth-submit-icon");
 
     const QUICK_VAULT_KEY = "lumina_quick_auth_vault_v11";
+    const QUICK_ACCOUNTS_KEY = "lumina_quick_accounts_v11";
+    const STAY_LOGGED_IN_KEY = "lumina_stay_logged_in_uid";
     const DEVICE_CREDS_KEY = "lumina_device_saved_creds_v11";
+    let activeQuickVaultTarget = null;
 
     const getApiBase = () => {
       try {
@@ -1971,15 +1974,53 @@ window.LuminaApp = (() => {
       return id;
     };
 
-    const loadQuickVault = () => {
+    const loadQuickAccounts = () => {
+      let list = [];
       try {
-        const raw = localStorage.getItem(QUICK_VAULT_KEY);
-        return raw ? JSON.parse(raw) : null;
-      } catch (_) { return null; }
+        const raw = localStorage.getItem(QUICK_ACCOUNTS_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) list = parsed.filter((a) => a && a.uid && a.quickSecret);
+      } catch (_) {}
+      // Auto-migrate legacy single-account vault if present
+      try {
+        const legRaw = localStorage.getItem(QUICK_VAULT_KEY);
+        const leg = legRaw ? JSON.parse(legRaw) : null;
+        if (leg && leg.uid && leg.quickSecret && !list.some((a) => a.uid === leg.uid)) {
+          list.unshift(leg);
+          localStorage.setItem(QUICK_ACCOUNTS_KEY, JSON.stringify(list));
+        }
+      } catch (_) {}
+      list.sort((a, b) => (b.lastUsedAt || b.savedAt || 0) - (a.lastUsedAt || a.savedAt || 0));
+      return list;
+    };
+
+    const upsertQuickAccount = (vaultObj) => {
+      if (!vaultObj || !vaultObj.uid) return;
+      const list = loadQuickAccounts();
+      const idx = list.findIndex((a) => a.uid === vaultObj.uid);
+      const prev = idx >= 0 ? list[idx] : {};
+      const merged = {
+        ...prev,
+        ...vaultObj,
+        credIdB64: vaultObj.credIdB64 || prev.credIdB64 || "",
+        pinHash: vaultObj.pinHash || prev.pinHash || "",
+        lastUsedAt: Date.now(),
+      };
+      if (idx >= 0) list[idx] = merged;
+      else list.unshift(merged);
+      try {
+        localStorage.setItem(QUICK_ACCOUNTS_KEY, JSON.stringify(list));
+        localStorage.setItem(QUICK_VAULT_KEY, JSON.stringify(merged));
+      } catch (_) {}
+    };
+
+    const loadQuickVault = () => {
+      const list = loadQuickAccounts();
+      return list.length ? list[0] : null;
     };
 
     const saveQuickVault = (vaultObj) => {
-      try { localStorage.setItem(QUICK_VAULT_KEY, JSON.stringify(vaultObj)); } catch (_) {}
+      upsertQuickAccount(vaultObj);
     };
 
     // Device-local credential map (stays strictly on this user's own device)
@@ -2075,42 +2116,130 @@ window.LuminaApp = (() => {
       });
     };
 
+    const ensureNativeBiometricBridge = () => {
+      if (window.LuminaNativeBiometric && typeof window.LuminaNativeBiometric.authenticate === "function") {
+        return window.LuminaNativeBiometric;
+      }
+      // Direct fallback auto-wire for iOS WKWebView messageHandler
+      if (window.webkit?.messageHandlers?.luminaBiometric) {
+        const pending = {};
+        let seq = 1;
+        window.__luminaNativeBioResolve = (id, payload) => {
+          const cb = pending[id];
+          if (cb) { delete pending[id]; cb(payload); }
+        };
+        window.LuminaNativeBiometric = {
+          platform: "ios",
+          isAvailable: () => true,
+          authenticate: (reason) => new Promise((resolve) => {
+            const id = "ibio_" + (seq++);
+            pending[id] = resolve;
+            try {
+              window.webkit.messageHandlers.luminaBiometric.postMessage({ id, reason: String(reason || "Unlock Lumina Edu LK") });
+            } catch (e) {
+              delete pending[id];
+              resolve({ success: false, error: e.message || "iOS Face ID bridge error" });
+            }
+          }),
+        };
+        return window.LuminaNativeBiometric;
+      }
+      // Direct fallback auto-wire for Android WebView JavascriptInterface
+      if (window.LuminaAndroidBio && typeof window.LuminaAndroidBio.authenticate === "function") {
+        const pending = {};
+        let seq = 1;
+        window.__luminaNativeBioResolve = (id, payload) => {
+          const cb = pending[id];
+          if (cb) { delete pending[id]; cb(payload); }
+        };
+        window.LuminaNativeBiometric = {
+          platform: "android",
+          isAvailable: () => true,
+          authenticate: (reason) => new Promise((resolve) => {
+            const id = "abio_" + (seq++);
+            pending[id] = resolve;
+            try {
+              window.LuminaAndroidBio.authenticate(id, String(reason || "Unlock Lumina Edu LK"));
+            } catch (e) {
+              delete pending[id];
+              resolve({ success: false, error: e.message || "Android biometric bridge error" });
+            }
+          }),
+        };
+        return window.LuminaNativeBiometric;
+      }
+      return null;
+    };
+
+    const hasNativeBiometricBridge = () => !!ensureNativeBiometricBridge();
+
+    const syncNativeNotificationSession = (uid) => {
+      if (!uid) return;
+      const apiBase = getApiBase();
+      try { window.LuminaNativeNotifications?.syncSession?.(uid, apiBase); } catch (_) {}
+      try { window.webkit?.messageHandlers?.luminaNotifications?.postMessage({ action: "syncSession", uid, apiBase }); } catch (_) {}
+      try { window.LuminaAndroidNotif?.syncSession?.(uid, apiBase); } catch (_) {}
+    };
+
     const createPlatformBiometric = async (uidSeed, emailLabel, displayLabel) => {
+      // 1. Native iOS IPA (Face ID / Touch ID) & Android APK (BiometricPrompt) bridge
+      if (hasNativeBiometricBridge()) {
+        const res = await window.LuminaNativeBiometric.authenticate("Register Face ID / Fingerprint for Lumina Edu LK");
+        if (!res || !res.success) {
+          throw new Error(res?.error || "Face ID / Fingerprint verification cancelled.");
+        }
+        return `native_bio_${res.platform || "app"}_${getDeviceId()}`;
+      }
+
+      // 2. Standard WebAuthn (Safari / Chrome browsers)
       if (!window.PublicKeyCredential || !navigator.credentials?.create) {
-        throw new Error("Face ID / Fingerprint is not supported on this browser. Please set a 4–6 digit PIN.");
+        throw new Error("Face ID / Fingerprint requires the latest Lumina IPA/APK app or a supported browser. You can also set a 4–6 digit PIN below.");
       }
       const challenge = new Uint8Array(32);
       window.crypto.getRandomValues(challenge);
       const userIdBytes = new TextEncoder().encode(String(uidSeed || ("user_" + Date.now())).slice(0, 48));
-      const cred = await navigator.credentials.create({
-        publicKey: {
-          challenge,
-          rp: { name: "Lumina Edu LK", id: window.location.hostname },
-          user: {
-            id: userIdBytes,
-            name: emailLabel || "student@lumina.lk",
-            displayName: displayLabel || "Lumina Student",
+      try {
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: "Lumina Edu LK", id: window.location.hostname },
+            user: {
+              id: userIdBytes,
+              name: emailLabel || "student@lumina.lk",
+              displayName: displayLabel || "Lumina Student",
+            },
+            pubKeyCredParams: [
+              { type: "public-key", alg: -7 },
+              { type: "public-key", alg: -257 },
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required",
+              residentKey: "preferred",
+            },
+            timeout: 60000,
           },
-          pubKeyCredParams: [
-            { type: "public-key", alg: -7 },
-            { type: "public-key", alg: -257 },
-          ],
-          authenticatorSelection: {
-            authenticatorAttachment: "platform",
-            userVerification: "required",
-            residentKey: "preferred",
-          },
-          timeout: 60000,
-        },
-      });
-      if (!cred) throw new Error("Biometric scan cancelled.");
-      return bufToB64(cred.rawId);
+        });
+        if (!cred) throw new Error("Biometric scan cancelled.");
+        return bufToB64(cred.rawId);
+      } catch (err) {
+        if (err?.name === "NotAllowedError" && /iphone|ipad|android/i.test(navigator.userAgent)) {
+          throw new Error("WebView blocks WebAuthn. Please install the updated Lumina IPA/APK for native Face ID / Fingerprint, or set a 4–6 digit PIN below.");
+        }
+        throw err;
+      }
     };
 
     const finishAuthenticatedLogin = async (fbUser, profilePayload, isNewSignup) => {
       showLoggingInPopup(profilePayload.name || fbUser.displayName || "Student");
       try {
         localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
+        const stayCheckbox = document.getElementById("auth-stay-logged-in");
+        if (stayCheckbox?.checked) {
+          localStorage.setItem(STAY_LOGGED_IN_KEY, fbUser.uid);
+        } else if (localStorage.getItem(STAY_LOGGED_IN_KEY) !== fbUser.uid) {
+          localStorage.removeItem(STAY_LOGGED_IN_KEY);
+        }
         const finalProfile = {
           uid: fbUser.uid,
           email: fbUser.email || profilePayload.email || "",
@@ -2138,6 +2267,7 @@ window.LuminaApp = (() => {
 
         window.LuminaFirebase.setProfile(finalProfile);
         window.LuminaFirebase.saveAccountToSwitcher?.(finalProfile, "password");
+        syncNativeNotificationSession(fbUser.uid);
         if (typeof window.LuminaFirebase.notifyVerifiedReady === "function") {
           window.LuminaFirebase.notifyVerifiedReady(fbUser, finalProfile);
         } else {
@@ -2190,6 +2320,7 @@ window.LuminaApp = (() => {
 
     window.LuminaOpenAddAccountModal = () => {
       lastDotComPopupEmail = "";
+      try { localStorage.removeItem(STAY_LOGGED_IN_KEY); } catch (_) {}
       showOnlyStep(formStep);
       clearAlerts();
       document.getElementById("auth-overlay")?.classList.remove("hidden");
@@ -2263,7 +2394,15 @@ window.LuminaApp = (() => {
       const unauthBox = document.getElementById("bio-unauth-creds-box");
       const statusEl = document.getElementById("bio-mgr-status");
       const bottomNav = document.querySelector(".bottom-nav, nav.mobile-nav, #bottom-nav");
-      if (statusEl) { statusEl.textContent = ""; statusEl.style.color = "#f5b942"; }
+      if (statusEl) {
+        if (hasNativeBiometricBridge()) {
+          statusEl.style.color = "#4ade80";
+          statusEl.textContent = "✓ Native Face ID / Fingerprint Bridge Ready";
+        } else {
+          statusEl.textContent = "";
+          statusEl.style.color = "#f5b942";
+        }
+      }
       ["bio-mgr-pin1", "bio-mgr-pin2", "bio-setup-password"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.value = "";
@@ -2673,23 +2812,59 @@ window.LuminaApp = (() => {
       }
     };
 
-    document.getElementById("btn-quick-login-trigger")?.addEventListener("click", async () => {
+    const openQuickPinForVault = (vault) => {
+      activeQuickVaultTarget = vault;
+      const lbl = document.getElementById("quick-pin-account-label");
+      if (lbl) {
+        lbl.textContent = vault?.name ? `Enter PIN for ${vault.name}` : "Enter your saved PIN (no email needed)";
+      }
+      quickPinPanel?.classList.remove("hidden");
+      const pIn = document.getElementById("quick-pin-login-input");
+      if (pIn) { pIn.value = ""; setTimeout(() => pIn.focus(), 80); }
+    };
+
+    const unlockSelectedVault = async (vault) => {
+      activeQuickVaultTarget = vault;
       clearAlerts();
-      const vault = loadQuickVault();
       if (!vault || !vault.uid || !vault.quickSecret) {
-        // Show friendly Sinhala redirect popup -> Settings Biometrics/PIN setup!
         document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
         return;
       }
-      if (vault.mode === "pin" || !vault.credIdB64) {
-        quickPinPanel?.classList.remove("hidden");
-        const pIn = document.getElementById("quick-pin-login-input");
-        if (pIn) { pIn.value = ""; setTimeout(() => pIn.focus(), 80); }
+      // If account only has PIN registered
+      if ((vault.mode === "pin" && !vault.credIdB64) || !vault.credIdB64) {
+        openQuickPinForVault(vault);
         return;
       }
+      // 1. Native iOS IPA (Face ID / Touch ID) or Android APK (BiometricPrompt)
+      if (hasNativeBiometricBridge()) {
+        try {
+          const res = await window.LuminaNativeBiometric.authenticate(`Unlock ${vault.name || "Lumina Edu LK"}`);
+          if (!res || !res.success) throw new Error(res?.error || "Face ID / Fingerprint scan cancelled.");
+          upsertQuickAccount(vault);
+          await executeQuickFirebaseLogin(vault);
+          return;
+        } catch (err) {
+          if (vault.pinHash) {
+            openQuickPinForVault(vault);
+          } else {
+            showErr(err?.message || "Biometric verification cancelled.");
+          }
+          return;
+        }
+      }
+      // 2. If saved via native app but opened in a web browser, fall back to PIN if available
+      if (String(vault.credIdB64).startsWith("native_bio_")) {
+        if (vault.pinHash) {
+          openQuickPinForVault(vault);
+          return;
+        }
+        showErr("Please unlock inside the Lumina app or add a PIN in Settings.");
+        return;
+      }
+      // 3. Standard WebAuthn browser verification
       if (!window.PublicKeyCredential || !navigator.credentials?.get) {
         if (vault.pinHash) {
-          quickPinPanel?.classList.remove("hidden");
+          openQuickPinForVault(vault);
           return;
         }
         document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
@@ -2708,13 +2883,64 @@ window.LuminaApp = (() => {
           },
         });
         if (!assertion) throw new Error("Scan cancelled.");
+        upsertQuickAccount(vault);
         await executeQuickFirebaseLogin(vault);
       } catch (err) {
         if (vault.pinHash) {
-          quickPinPanel?.classList.remove("hidden");
+          openQuickPinForVault(vault);
         } else {
           showErr(err?.name === "NotAllowedError" ? "Face ID / Fingerprint scan cancelled." : (err?.message || "Biometric verification failed."));
         }
+      }
+    };
+
+    const showQuickAccountPicker = (accounts) => {
+      const modal = document.getElementById("quick-account-picker-modal");
+      const listEl = document.getElementById("quick-account-picker-list");
+      if (!modal || !listEl) return unlockSelectedVault(accounts[0]);
+      listEl.innerHTML = "";
+      accounts.forEach((acc) => {
+        const initial = String(acc.name || acc.email || "L").trim().charAt(0).toUpperCase();
+        const badges = [];
+        if (acc.credIdB64) badges.push("Face ID / Fingerprint");
+        if (acc.pinHash) badges.push("PIN");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-glass";
+        btn.style.cssText = "width:100%;display:flex;align-items:center;gap:12px;padding:11px 13px;border-radius:14px;text-align:left;border:1px solid rgba(255,255,255,0.12);";
+        btn.innerHTML = `
+          <div style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#f59e0b);color:#111;font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${initial}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:0.92rem;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.name || "Lumina Student").replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.76rem;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${String(acc.email || "").replace(/</g, "&lt;")}</div>
+            <div style="font-size:0.7rem;color:var(--accent);font-weight:700;margin-top:2px;">${badges.join(" • ") || "Quick Login"}</div>
+          </div>
+          <i class="fa-solid fa-chevron-right" style="color:var(--text-secondary);font-size:0.85rem;"></i>
+        `;
+        btn.onclick = () => {
+          modal.classList.add("hidden");
+          unlockSelectedVault(acc);
+        };
+        listEl.appendChild(btn);
+      });
+      modal.classList.remove("hidden");
+    };
+
+    document.getElementById("close-quick-account-picker")?.addEventListener("click", () => {
+      document.getElementById("quick-account-picker-modal")?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-quick-login-trigger")?.addEventListener("click", async () => {
+      clearAlerts();
+      const accounts = loadQuickAccounts();
+      if (!accounts.length) {
+        document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
+        return;
+      }
+      if (accounts.length === 1) {
+        await unlockSelectedVault(accounts[0]);
+      } else {
+        showQuickAccountPicker(accounts);
       }
     });
 
@@ -2724,7 +2950,7 @@ window.LuminaApp = (() => {
 
     document.getElementById("btn-quick-pin-submit")?.addEventListener("click", async () => {
       clearAlerts();
-      const vault = loadQuickVault();
+      const vault = activeQuickVaultTarget || loadQuickVault();
       if (!vault) {
         document.getElementById("no-bio-redirect-popup")?.classList.remove("hidden");
         return;
@@ -2736,6 +2962,7 @@ window.LuminaApp = (() => {
         return showRedPopup("Incorrect PIN. Please try again.");
       }
       quickPinPanel?.classList.add("hidden");
+      upsertQuickAccount(vault);
       await executeQuickFirebaseLogin(vault, pinHash);
     });
 
