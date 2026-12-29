@@ -258,7 +258,7 @@ window.LuminaChat = (() => {
     notifiedMsgIds = new Set();
     initializedAt = Date.now();
 
-    const msgBox = document.getElementById("chat-messages");
+    const msgBox = document.getElementById("chat-messages-list");
     if (msgBox) msgBox.innerHTML = "";
     const listBox = document.getElementById("chat-list");
     if (listBox) listBox.innerHTML = "";
@@ -2396,18 +2396,23 @@ window.LuminaChat = (() => {
     }
   }
 
-  function stopAllChatMedia() {
-    document.querySelectorAll("#chat-messages video, #sticker-grid video").forEach((v) => {
+  function stopAllChatMedia(hardDetach = false) {
+    document.querySelectorAll("#chat-messages-list video, #chat-messages-list audio, #sticker-grid video, .media-sticker-wrap video").forEach((v) => {
       try {
         v.muted = true;
+        v.volume = 0;
         v.pause();
         v.currentTime = 0;
         const muteBtn = v.parentElement?.querySelector("[data-toggle-stk-mute]");
         if (muteBtn) muteBtn.innerHTML = '<i class="fa-solid fa-volume-xmark"></i>';
+        if (hardDetach && v.closest("#chat-messages-list")) {
+          v.removeAttribute("src");
+          v.load();
+        }
       } catch {}
     });
     if (activeAudioEl) {
-      try { activeAudioEl.pause(); } catch {}
+      try { activeAudioEl.pause(); activeAudioEl.currentTime = 0; } catch {}
       if (activePlayBtn) activePlayBtn.innerHTML = `<i class="fa-solid fa-play"></i>`;
     }
   }
@@ -2509,7 +2514,9 @@ window.LuminaChat = (() => {
   }
 
   function closeRoom() {
-    stopAllChatMedia();
+    stopAllChatMedia(true);
+    const listEl = document.getElementById("chat-messages-list");
+    if (listEl) listEl.innerHTML = "";
     document.querySelector(".chat-layout")?.classList.remove("room-open");
     document.body.classList.remove("in-chat-room");
     activeRoomId = null;
@@ -4597,7 +4604,7 @@ window.LuminaChat = (() => {
         </div>
       `;
       document.getElementById("wa-my-status-tap")?.addEventListener("click", () => {
-        if (myStatuses.length) openUserStatusQueue(myStatuses);
+        if (myStatuses.length) openUserStatusQueue(myStatuses, [myStatuses], 0);
         else document.getElementById("status-composer-modal")?.classList.remove("hidden");
       });
       document.getElementById("wa-quick-cam-status")?.addEventListener("click", (e) => {
@@ -4645,16 +4652,37 @@ window.LuminaChat = (() => {
       `;
     }).join("");
 
+    const allOtherQueues = otherGroups.map((g) => g.arr);
     box.querySelectorAll("[data-open-user-status]").forEach((row) => {
       row.addEventListener("click", () => {
-        const grp = byUser[row.dataset.openUserStatus];
-        if (grp && grp.length) openUserStatusQueue(grp);
+        const uid = row.dataset.openUserStatus;
+        const gIdx = otherGroups.findIndex((g) => g.uid === uid);
+        const grp = byUser[uid];
+        if (grp && grp.length) openUserStatusQueue(grp, allOtherQueues, gIdx >= 0 ? gIdx : 0);
       });
     });
   }
 
   let statusManuallyPaused = false;
   let statusGestureHudTimer = null;
+  let activeStatusGroups = [];
+  let activeStatusGroupIdx = 0;
+
+  function showAllStatusesViewedPopup() {
+    try {
+      document.getElementById("sv-all-viewed-popup")?.remove();
+      const pop = document.createElement("div");
+      pop.id = "sv-all-viewed-popup";
+      pop.className = "sv-all-viewed-popup";
+      pop.innerHTML = '<i class="fa-solid fa-circle-check"></i><span>All statuses viewed</span>';
+      document.body.appendChild(pop);
+      requestAnimationFrame(() => pop.classList.add("show"));
+      setTimeout(() => {
+        pop.classList.remove("show");
+        setTimeout(() => pop.remove(), 250);
+      }, 2200);
+    } catch {}
+  }
 
   function formatStatusSeconds(sec) {
     const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -4731,6 +4759,11 @@ window.LuminaChat = (() => {
     if (activeStatusIdx > 0) {
       activeStatusIdx -= 1;
       openStatusViewer(activeStatusQueue[activeStatusIdx].id);
+    } else if (activeStatusGroupIdx > 0 && activeStatusGroups[activeStatusGroupIdx - 1]?.length) {
+      activeStatusGroupIdx -= 1;
+      activeStatusQueue = activeStatusGroups[activeStatusGroupIdx];
+      activeStatusIdx = activeStatusQueue.length - 1;
+      openStatusViewer(activeStatusQueue[activeStatusIdx].id);
     }
   }
 
@@ -4738,8 +4771,35 @@ window.LuminaChat = (() => {
     if (activeStatusIdx + 1 < activeStatusQueue.length) {
       activeStatusIdx += 1;
       openStatusViewer(activeStatusQueue[activeStatusIdx].id);
+    } else if (activeStatusGroupIdx + 1 < activeStatusGroups.length && activeStatusGroups[activeStatusGroupIdx + 1]?.length) {
+      activeStatusGroupIdx += 1;
+      activeStatusQueue = activeStatusGroups[activeStatusGroupIdx];
+      activeStatusIdx = 0;
+      openStatusViewer(activeStatusQueue[activeStatusIdx].id);
     } else {
       closeStatusViewerClean();
+      showAllStatusesViewedPopup();
+    }
+  }
+
+  function goNextUserStatus() {
+    if (activeStatusGroupIdx + 1 < activeStatusGroups.length && activeStatusGroups[activeStatusGroupIdx + 1]?.length) {
+      activeStatusGroupIdx += 1;
+      activeStatusQueue = activeStatusGroups[activeStatusGroupIdx];
+      activeStatusIdx = 0;
+      openStatusViewer(activeStatusQueue[activeStatusIdx].id);
+    } else {
+      closeStatusViewerClean();
+      showAllStatusesViewedPopup();
+    }
+  }
+
+  function goPrevUserStatus() {
+    if (activeStatusGroupIdx > 0 && activeStatusGroups[activeStatusGroupIdx - 1]?.length) {
+      activeStatusGroupIdx -= 1;
+      activeStatusQueue = activeStatusGroups[activeStatusGroupIdx];
+      activeStatusIdx = 0;
+      openStatusViewer(activeStatusQueue[activeStatusIdx].id);
     }
   }
 
@@ -4757,6 +4817,8 @@ window.LuminaChat = (() => {
     statusManuallyPaused = false;
     activeStatusId = null;
     activeStatusQueue = [];
+    activeStatusGroups = [];
+    activeStatusGroupIdx = 0;
     const modal = document.getElementById("status-viewer-modal");
     if (modal) {
       modal.style.transform = "";
@@ -4917,27 +4979,30 @@ window.LuminaChat = (() => {
         const absY = Math.abs(dy);
         const activeVid = document.getElementById("sv-active-video");
 
-        // Left-zone horizontal drag immediately enters video scrub mode
-        if (g.zone === "left" && activeVid && activeVid.duration && (g.mode === "pending" || g.mode === "scrub")) {
-          if (g.mode === "pending" && absX > 12 && absX > absY * 1.1) {
-            clearHoldTimer();
-            g.mode = "scrub";
-            g.vidStartTime = activeVid.currentTime || 0;
-            pauseStatusPlayback();
+        // Left-zone video scrub (active once left-edge hold enters scrub mode)
+        if (g.mode === "scrub" && activeVid && activeVid.duration) {
+          const scrubSpan = Math.max(activeVid.duration, 10);
+          const deltaSec = (dx / Math.max(g.stageWidth * 0.75, 160)) * scrubSpan;
+          const nextTime = Math.max(0, Math.min(activeVid.duration - 0.05, g.vidStartTime + deltaSec));
+          try { activeVid.currentTime = nextTime; } catch {}
+          const curFill = document.getElementById(`sv-seg-fill-${activeStatusIdx}`);
+          if (curFill && activeVid.duration) {
+            curFill.style.width = `${Math.min(100, (nextTime / activeVid.duration) * 100)}%`;
           }
-          if (g.mode === "scrub") {
-            const scrubSpan = Math.max(activeVid.duration, 10);
-            const deltaSec = (dx / Math.max(g.stageWidth * 0.75, 160)) * scrubSpan;
-            const nextTime = Math.max(0, Math.min(activeVid.duration - 0.05, g.vidStartTime + deltaSec));
-            try { activeVid.currentTime = nextTime; } catch {}
-            const curFill = document.getElementById(`sv-seg-fill-${activeStatusIdx}`);
-            if (curFill && activeVid.duration) {
-              curFill.style.width = `${Math.min(100, (nextTime / activeVid.duration) * 100)}%`;
-            }
-            const icon = dx >= 0 ? '<i class="fa-solid fa-forward"></i>' : '<i class="fa-solid fa-backward"></i>';
-            showStatusGestureHud(`${icon} ${formatStatusSeconds(nextTime)} / ${formatStatusSeconds(activeVid.duration)}`);
-            return;
-          }
+          const icon = dx >= 0 ? '<i class="fa-solid fa-forward"></i>' : '<i class="fa-solid fa-backward"></i>';
+          showStatusGestureHud(`${icon} ${formatStatusSeconds(nextTime)} / ${formatStatusSeconds(activeVid.duration)}`);
+          return;
+        }
+
+        // Quick horizontal swipe -> switch to next/previous person's status
+        if (g.mode === "pending" && absX > 26 && absX > absY * 1.25) {
+          clearHoldTimer();
+          g.mode = "swipeh";
+        }
+        if (g.mode === "swipeh" && modal) {
+          modal.style.transition = "none";
+          modal.style.transform = `translateX(${dx * 0.35}px)`;
+          return;
         }
 
         // Vertical swipe detection (down to close, up to reply/views)
@@ -4965,14 +5030,22 @@ window.LuminaChat = (() => {
 
         if (modal) {
           modal.style.transition = "";
+          modal.style.transform = "";
+          modal.style.opacity = "";
+        }
+
+        if (mode === "swipeh") {
+          if (dx < -55) {
+            goNextUserStatus();
+          } else if (dx > 55) {
+            goPrevUserStatus();
+          }
+          return;
         }
 
         if (mode === "swipedown") {
           if (dy > 75) {
             closeStatusViewerClean();
-          } else if (modal) {
-            modal.style.transform = "";
-            modal.style.opacity = "";
           }
           return;
         }
@@ -5051,11 +5124,13 @@ window.LuminaChat = (() => {
     }
   }
 
-  function openUserStatusQueue(queue) {
+  function openUserStatusQueue(queue, allGroups = null, groupIdx = 0) {
     bindStatusViewerControls();
-    activeStatusQueue = queue;
+    activeStatusGroups = Array.isArray(allGroups) && allGroups.length ? allGroups : [queue];
+    activeStatusGroupIdx = Math.max(0, Math.min(groupIdx || 0, activeStatusGroups.length - 1));
+    activeStatusQueue = activeStatusGroups[activeStatusGroupIdx] || queue;
     activeStatusIdx = 0;
-    openStatusViewer(queue[0].id);
+    openStatusViewer(activeStatusQueue[0].id);
   }
 
   function openStatusViewer(statusId) {
