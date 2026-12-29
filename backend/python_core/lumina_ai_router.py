@@ -178,6 +178,17 @@ BASE_DECLARATIONS = [
         ),
     ),
     types.FunctionDeclaration(
+        name="suggest_card_designs",
+        description="Show the 10 interactive Liquid Glass & Animated Graphic Class Card Designs so the user can change their own account's Classes tabs design in 1 click without affecting other users.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "summary": types.Schema(type=types.Type.STRING, description="Short Sinhala/English intro message"),
+            },
+            required=["summary"],
+        ),
+    ),
+    types.FunctionDeclaration(
         name="open_lumina_section",
         description="Navigate to a section in Lumina Edu LK: home, messages, status, or settings.",
         parameters=types.Schema(
@@ -445,6 +456,20 @@ def _detect_lumina_direct_action(msg: str) -> Optional[dict[str, Any]]:
                 "summary": "Lumina Edu LK සහ Lumina AI නිර්මාණය කළේ **Januzz** විසින්. කෙලින්ම මැසේජ් කරන්න පහළ WhatsApp button එක ඔබන්න!",
             },
             "reply": "Lumina Edu LK සහ Lumina AI හදපු Developer තමයි **Januzz**! ඔයාට Januzz ට කෙලින්ම මැසේජ් කරන්න ඕන නම් පහළ WhatsApp button එක ඔබන්න (**076 290 1453**).",
+        }
+
+    # 1b. Classes Graphic Card Design Switcher Intent (Per-Account)
+    card_design_triggers = (
+        "card design", "card designs", "graphic card", "liquid glass card",
+        "කාඩ් ඩිසයින්", "ටැබ් ඩිසයින්", "classes ටැබ්", "class card", "classes card",
+    )
+    if any(k in low for k in card_design_triggers):
+        return {
+            "action": "suggest_card_designs",
+            "args": {
+                "summary": "කැමති Liquid Glass Graphic Design එකක් තෝරන්න — ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් එවෙලෙම මාරු වෙනවා!",
+            },
+            "reply": "මෙන්න ඔයාගේ **Lumina Classes** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් click කරපු ගමන් ඔයාගේ account එකේ විතරක් apply වෙනවා.",
         }
 
     # 2. UI Color Switcher Intent

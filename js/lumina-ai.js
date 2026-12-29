@@ -1562,6 +1562,9 @@
             <button class="lai-suggest-btn" data-q="මට පාට සෙට් එකක් දෙන්න ලුමිනා එකේ UI එකේ පාට මාරු කරගන්න">
               <span>🎨</span><span>Lumina UI එකේ පාට ඔයාට කැමති පාටකට මාරු කරන්න</span>
             </button>
+            <button class="lai-suggest-btn" data-q="මට Classes ටැබ් වලට දාගන්න Liquid Glass Graphic Card Designs 10 දෙන්න">
+              <span>✨</span><span>Classes Tabs වලට Liquid Glass Card Design 10න් කැමති එකක් දාගන්න</span>
+            </button>
             <button class="lai-suggest-btn" data-video="A cinematic 3D animation of light dispersing through a crystal prism">
               <span>🎬</span><span>3D Prism Video එකක් Generate කරන්න</span>
             </button>
@@ -1925,6 +1928,48 @@
         };
         resetBtn.onclick = () => { applyUserAppColor(null); renderButtons(); };
         viewBtn.onclick = () => closeShell();
+      } else if (action === "suggest_card_designs") {
+        const list = (window.LuminaSyllabus?.cardGraphicDesigns || []).filter((d) => d.id !== "classic");
+        card.innerHTML = `
+          <div class="lai-action-title">✨ Lumina Classes — Liquid Glass Card Designs (Your Account Only)</div>
+          <div class="lai-action-sub">${esc(args.summary || "පහළ තියෙන Liquid Glass & Animated Graphic Design 10න් කැමති එකක් click කරපු ගමන් ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් ලස්සනට මාරු වෙනවා!")}</div>
+          <div class="lai-color-grid" style="margin-top:10px;"></div>
+          <div class="lai-action-row" style="margin-top:12px;">
+            <button type="button" class="lai-mini-btn lai-reset-card-design-btn" style="padding:7px 13px;">↺ Default (Admin)</button>
+            <button type="button" class="lai-action-cta lai-view-classes-design-btn" style="padding:7px 14px;">👁️ View Classes</button>
+          </div>`;
+        const grid = card.querySelector(".lai-color-grid");
+        const resetBtn = card.querySelector(".lai-reset-card-design-btn");
+        const viewBtn = card.querySelector(".lai-view-classes-design-btn");
+
+        const renderDesignButtons = () => {
+          const activeId = window.LuminaApp?.getCardGraphicDesign?.() || "classic";
+          grid.innerHTML = "";
+          list.forEach((d) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = `lai-color-btn${activeId === d.id ? " selected" : ""}`;
+            b.style.width = "100%";
+            b.style.justifyContent = "flex-start";
+            b.innerHTML = `<span class="lai-color-dot" style="background:${d.previewBg};width:22px;height:22px;border-radius:7px;flex-shrink:0;"></span><span style="text-align:left;line-height:1.25;"><b>${esc(d.name)}</b>${activeId === d.id ? " ✓" : ""}<br><small style="opacity:0.72;font-size:11px;">${esc(d.tag || "")}</small></span>`;
+            b.onclick = () => {
+              window.LuminaApp?.applyUserCardGraphicDesign?.(d.id);
+              renderDesignButtons();
+              window.LuminaToast?.(`✨ "${d.name}" applied to your account's Classes tabs!`);
+            };
+            grid.appendChild(b);
+          });
+        };
+        renderDesignButtons();
+        resetBtn.onclick = () => {
+          window.LuminaApp?.applyUserCardGraphicDesign?.(null);
+          renderDesignButtons();
+          window.LuminaToast?.("↺ Reset to Admin's global Classes card design!");
+        };
+        viewBtn.onclick = () => {
+          closeShell();
+          window.LuminaApp?.switchView?.("home");
+        };
       } else if (action === "navigate_to_lesson") {
         card.innerHTML = `
           <div class="lai-action-title">📚 ${esc(args.display_title || args.lesson_name || "Lumina Class")}</div>
@@ -2490,6 +2535,32 @@ ${rawInput}`
           card.querySelector(".lai-action-cta").onclick = () => { closeShell(); window.LuminaApp?.switchView?.("messages"); };
           turn.body.appendChild(card);
         }
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return;
+      }
+
+      const lowQuick = (rawInput || "").toLowerCase();
+      const cardDesignTriggers = [
+        "liquid glass graphic card", "graphic card design", "card design", "card designs",
+        "කාඩ් ඩිසයින්", "ටැබ් ඩිසයින්", "classes ටැබ්", "class card", "classes card",
+        "liquid glass card", "classes tabs"
+      ];
+      if (!pendingFiles.length && cardDesignTriggers.some((t) => lowQuick.includes(t))) {
+        const session = getActiveSession();
+        inputEl.value = "";
+        session.messages.push({ role: "user", text: rawInput });
+        appendUserTurn(rawInput, session.messages.length - 1);
+        const replyText = "මෙන්න ඔයාගේ **Lumina Classes** ටැබ් වලට දාගන්න පුළුවන් **Liquid Glass & Animated Graphic Designs 10**! කැමති එකක් උඩ click කරපු ගමන් **ඔයාගේ account එකේ විතරක්** එවෙලෙම apply වෙනවා (පහළ navigation bar එක වෙනස් වෙන්නේ නෑ).";
+        const actionObj = {
+          action: "suggest_card_designs",
+          args: { summary: "කැමති Liquid Glass Graphic Design එකක් තෝරන්න — ඔයාගේ account එකේ Classes ටැබ් ටික විතරක් එවෙලෙම මාරු වෙනවා!" }
+        };
+        session.messages.push({ role: "model", text: replyText, actions: [actionObj] });
+        if (session.title === "New Chat") session.title = "Classes Card Designs";
+        session.updatedAt = Date.now();
+        saveJson(keyChats(), sessions.slice(0, 60));
+        const turn = appendModelTurn(replyText);
+        renderActionCard(turn.body, actionObj);
         messagesEl.scrollTop = messagesEl.scrollHeight;
         return;
       }

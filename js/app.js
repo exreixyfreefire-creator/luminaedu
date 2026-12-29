@@ -462,23 +462,108 @@ window.LuminaApp = (() => {
     }
   }
 
+  const LEGACY_CARD_MAP = {
+    "poster-vivid": "vivid-glass-poster",
+    "blueprint-grid": "blueprint-studio",
+    "neo-brutal": "liquid-prism",
+    "split-banner": "obsidian-ribbon",
+    "neon-cyber": "cyber-holo",
+    "aurora-mesh": "aurora-silk",
+    "editorial-mag": "editorial-luxe",
+    "neumorph-soft": "sculpted-orb",
+    "diagonal-slash": "diagonal-glass",
+    "hologram-foil": "prism-foil"
+  };
+
+  function normalizeCardDesignId(id) {
+    if (!id) return "classic";
+    return LEGACY_CARD_MAP[id] || id;
+  }
+
+  function getUserCardStorageKey() {
+    const uid = window.LuminaFirebase?.auth?.currentUser?.uid || "guest";
+    return `lumina_user_card_design_${uid}`;
+  }
+
+  function readUserCardPref() {
+    try {
+      const raw = localStorage.getItem(getUserCardStorageKey());
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.id) return { id: normalizeCardDesignId(parsed.id), updatedAt: Number(parsed.updatedAt || 0) };
+    } catch {}
+    return null;
+  }
+
+  function readAdminCardPref() {
+    try {
+      const raw = localStorage.getItem("lumina_admin_card_design_meta");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.id) return { id: normalizeCardDesignId(parsed.id), updatedAt: Number(parsed.updatedAt || 0) };
+      }
+    } catch {}
+    return { id: normalizeCardDesignId(localStorage.getItem("lumina_card_design") || "classic"), updatedAt: 0 };
+  }
+
   function getCardGraphicDesign() {
-    return localStorage.getItem("lumina_user_card_design") || localStorage.getItem("lumina_card_design") || "classic";
+    const userPref = readUserCardPref();
+    const adminPref = readAdminCardPref();
+    if (userPref && userPref.updatedAt >= adminPref.updatedAt) return userPref.id;
+    return adminPref.id || "classic";
   }
 
   function applyCardGraphicDesign(designId, isUserPick = false) {
-    const id = designId || "classic";
-    if (isUserPick) localStorage.setItem("lumina_user_card_design", id);
+    const id = normalizeCardDesignId(designId || "classic");
+    if (isUserPick) {
+      applyUserCardGraphicDesign(id);
+      return;
+    }
     localStorage.setItem("lumina_card_design", id);
     document.documentElement.dataset.cardDesign = id;
     renderSettingsCardDesignPicker();
   }
 
+  function applyUserCardGraphicDesign(designId, opts = {}) {
+    const uid = window.LuminaFirebase?.auth?.currentUser?.uid || null;
+    const key = getUserCardStorageKey();
+    if (!designId) {
+      try { localStorage.removeItem(key); localStorage.removeItem("lumina_user_card_design"); } catch {}
+      if (!opts.skipFirebase && uid && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+        window.LuminaFirebase.db.ref(`users/${uid}/cardGraphicDesign`).remove().catch(() => {});
+      }
+      const fallback = readAdminCardPref().id || "classic";
+      document.documentElement.dataset.cardDesign = fallback;
+      renderSettingsCardDesignPicker();
+      return fallback;
+    }
+    const id = normalizeCardDesignId(designId);
+    const payload = { id, updatedAt: Number(opts.updatedAt || Date.now()) };
+    try { localStorage.setItem(key, JSON.stringify(payload)); } catch {}
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
+    if (!opts.skipFirebase && uid && window.LuminaFirebase?.isLive && window.LuminaFirebase?.db) {
+      window.LuminaFirebase.db.ref(`users/${uid}/cardGraphicDesign`).set(payload).catch(() => {});
+    }
+    return id;
+  }
+
   function saveCardGraphicDesign(designId) {
-    applyCardGraphicDesign(designId, false);
-    try { localStorage.removeItem("lumina_user_card_design"); } catch {}
+    const id = normalizeCardDesignId(designId || "classic");
+    const payload = { id, updatedAt: Date.now() };
+    try {
+      localStorage.setItem("lumina_card_design", id);
+      localStorage.setItem("lumina_admin_card_design_meta", JSON.stringify(payload));
+      localStorage.removeItem(getUserCardStorageKey());
+      localStorage.removeItem("lumina_user_card_design");
+    } catch {}
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
     if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
-      window.LuminaFirebase.db.ref("config/cardGraphicDesign").set(designId).catch(() => {});
+      window.LuminaFirebase.db.ref("config").update({
+        cardGraphicDesign: id,
+        cardGraphicDesignMeta: payload
+      }).catch(() => {});
     }
   }
 
@@ -992,19 +1077,33 @@ window.LuminaApp = (() => {
         const mainCount = allPapers.filter((p) => isMainPaper(p)).length;
         stage.innerHTML = `
           <div class="category-grid">
-            <button class="class-action-card" data-paper-subtype="full">
-              <div class="card-icon-circle" style="color:#38bdf8;background:rgba(56,189,248,0.16);">
-                <i class="fa-solid fa-file-circle-check"></i>
+            <button class="class-action-card" data-paper-subtype="full" data-subject-tone="physics">
+              <div class="cc-graphic-art">${getSubjectGraphicSvg("papers")}</div>
+              <div class="cc-card-content">
+                <div class="card-icon-circle" style="color:#38bdf8;background:rgba(56,189,248,0.16);">
+                  <i class="fa-solid fa-file-circle-check"></i>
+                </div>
+                <div class="cc-pill-row">
+                  <span class="paper-tag">${navState.year} • FULL PAPERS</span>
+                  <span class="cc-count-pill">${fullCount} Papers</span>
+                </div>
+                <h3>Full Papers</h3>
+                <p class="muted">${fullCount} uploaded • MCQ, Essay, Markings &amp; Discussions →</p>
               </div>
-              <h3>Full Papers</h3>
-              <p class="muted">${fullCount} uploaded • MCQ, Essay, Markings &amp; Discussions</p>
             </button>
-            <button class="class-action-card" data-paper-subtype="main">
-              <div class="card-icon-circle" style="color:#f59e0b;background:rgba(245,158,11,0.16);">
-                <i class="fa-solid fa-file-signature"></i>
+            <button class="class-action-card" data-paper-subtype="main" data-subject-tone="chemistry">
+              <div class="cc-graphic-art">${getSubjectGraphicSvg("papers")}</div>
+              <div class="cc-card-content">
+                <div class="card-icon-circle" style="color:#f59e0b;background:rgba(245,158,11,0.16);">
+                  <i class="fa-solid fa-file-signature"></i>
+                </div>
+                <div class="cc-pill-row">
+                  <span class="paper-tag">${navState.year} • MAIN PAPERS</span>
+                  <span class="cc-count-pill">${mainCount} Papers</span>
+                </div>
+                <h3>Main Papers</h3>
+                <p class="muted">${mainCount} uploaded • MCQ, Essay, Markings &amp; Discussions →</p>
               </div>
-              <h3>Main Papers</h3>
-              <p class="muted">${mainCount} uploaded • MCQ, Essay, Markings &amp; Discussions</p>
             </button>
           </div>
         `;
@@ -1666,7 +1765,19 @@ window.LuminaApp = (() => {
     if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
     if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
     if (cfg.uiDesign && !localStorage.getItem("lumina_user_ui_design")) applyUiDesign(cfg.uiDesign);
-    if (cfg.cardGraphicDesign && !localStorage.getItem("lumina_user_card_design")) applyCardGraphicDesign(cfg.cardGraphicDesign);
+    if (cfg.cardGraphicDesign || cfg.cardGraphicDesignMeta?.id) {
+      const adminId = normalizeCardDesignId(cfg.cardGraphicDesignMeta?.id || cfg.cardGraphicDesign);
+      const adminTs = Number(cfg.cardGraphicDesignMeta?.updatedAt || 1);
+      try {
+        localStorage.setItem("lumina_card_design", adminId);
+        localStorage.setItem("lumina_admin_card_design_meta", JSON.stringify({ id: adminId, updatedAt: adminTs }));
+      } catch {}
+      const userPref = readUserCardPref();
+      if (!userPref || adminTs >= userPref.updatedAt) {
+        document.documentElement.dataset.cardDesign = adminId;
+        renderSettingsCardDesignPicker();
+      }
+    }
     if (cfg.uiColor) applyUiColor(cfg.uiColor);
   }
 
@@ -3298,6 +3409,25 @@ window.LuminaApp = (() => {
           renderClassesStage();
           renderHomeFooterWidgets();
         });
+        const uidNow = window.LuminaFirebase.auth?.currentUser?.uid;
+        if (uidNow) {
+          window.LuminaFirebase.db.ref(`users/${uidNow}/cardGraphicDesign`).on("value", (snap) => {
+            const val = snap.val();
+            const adminPref = readAdminCardPref();
+            if (val && val.id && Number(val.updatedAt || 0) >= adminPref.updatedAt) {
+              applyUserCardGraphicDesign(val.id, { skipFirebase: true, updatedAt: val.updatedAt });
+            } else {
+              document.documentElement.dataset.cardDesign = getCardGraphicDesign();
+              renderSettingsCardDesignPicker();
+            }
+          });
+        }
+        try {
+          if (localStorage.getItem("lumina_app_ver") !== "12.6") {
+            localStorage.setItem("lumina_app_ver", "12.6");
+            if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
+          }
+        } catch {}
       }
 
       renderClassesStage();
@@ -3371,6 +3501,7 @@ window.LuminaApp = (() => {
     getCardGraphicDesign,
     saveCardGraphicDesign,
     applyCardGraphicDesign,
+    applyUserCardGraphicDesign,
     applyUiColor,
     saveUiColor,
     switchView,

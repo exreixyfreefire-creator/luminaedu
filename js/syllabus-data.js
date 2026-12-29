@@ -39,17 +39,83 @@ window.LuminaSyllabus = {
   ],
 
   cardGraphicDesigns: [
-    { id: "classic", name: "00. Classic Lumina Glass", desc: "Original frosted glass class cards.", previewBg: "linear-gradient(135deg,#111827,#1e293b)", tag: "Default" },
-    { id: "poster-vivid", name: "01. Vivid Subject Poster", desc: "Full-color subject cards with oversized right-side SVG illustrations & count pills.", previewBg: "linear-gradient(135deg,#0ea5e9 0%,#f59e0b 50%,#10b981 100%)", tag: "Illustrated" },
-    { id: "blueprint-grid", name: "02. Technical Blueprint", desc: "CAD drafting grid, corner crosshairs & wireframe subject graphics.", previewBg: "linear-gradient(135deg,#0b1f3a,#1d4ed8)", tag: "Blueprint" },
-    { id: "neo-brutal", name: "03. Neo-Brutalist Pop", desc: "Bold high-contrast frame, hard offset 3D shadow & sticker badges.", previewBg: "linear-gradient(135deg,#facc15,#fb7185)", tag: "Pop Art" },
-    { id: "split-banner", name: "04. Split Media Ribbon", desc: "Two-tone card with vibrant graphic left art panel & dark frosted info side.", previewBg: "linear-gradient(90deg,#6366f1 38%,#0f172a 38%)", tag: "Split" },
-    { id: "neon-cyber", name: "05. Cyber Circuit HUD", desc: "Angled sci-fi chamfered corners, glowing neon edge trace & HUD tags.", previewBg: "linear-gradient(135deg,#09090b,#06b6d4 70%,#a855f7)", tag: "Sci-Fi" },
-    { id: "aurora-mesh", name: "06. Liquid Aurora Mesh", desc: "Pillowy 26px glass cards with soft multi-color aurora blobs & floating orb.", previewBg: "radial-gradient(circle at 20% 20%,#ec4899,#6366f1 55%,#0ea5e9)", tag: "Mesh" },
-    { id: "editorial-mag", name: "07. Magazine Editorial", desc: "Tall colored accent spine, refined editorial layout & subtle vector watermark.", previewBg: "linear-gradient(90deg,#f59e0b 10%,#18181b 10%)", tag: "Editorial" },
-    { id: "neumorph-soft", name: "08. Sculpted 3D Embossed", desc: "Tactile raised 3D surface with recessed icon well & soft specular depth.", previewBg: "linear-gradient(145deg,#1e293b,#0f172a)", tag: "3D Soft" },
-    { id: "diagonal-slash", name: "09. Dynamic Diagonal Slash", desc: "Bold angled geometric color wedge slicing across the right with SVG art.", previewBg: "linear-gradient(115deg,#0f172a 52%,#10b981 52%)", tag: "Slash" },
-    { id: "hologram-foil", name: "10. Prism Holographic Foil", desc: "Iridescent prism foil border, shimmer band & glowing subject emblem.", previewBg: "linear-gradient(135deg,#38bdf8,#c084fc,#fb7185,#fbbf24)", tag: "Prism" }
+    {
+      id: "classic",
+      name: "Default Classic Cards",
+      tag: "DEFAULT",
+      desc: "Original clean minimal Lumina class cards",
+      previewBg: "linear-gradient(135deg, #0f172a, #1e293b)"
+    },
+    {
+      id: "liquid-prism",
+      name: "01. Liquid Crystal Glass",
+      tag: "LIQUID GLASS",
+      desc: "Apple-style translucent liquid glass with animated specular sheen & floating glowing subject art",
+      previewBg: "linear-gradient(135deg, rgba(14,165,233,0.85), rgba(15,23,42,0.92), rgba(56,189,248,0.65))"
+    },
+    {
+      id: "aurora-silk",
+      name: "02. Animated Aurora Silk",
+      tag: "AURORA",
+      desc: "Slow-drifting northern lights glass orbs with velvety frosted depth & floating line-art",
+      previewBg: "linear-gradient(135deg, #06b6d4, #6366f1, #ec4899)"
+    },
+    {
+      id: "vivid-glass-poster",
+      name: "03. Vivid Illustrated Glass",
+      tag: "POSTER GLASS",
+      desc: "Rich subject-colored glass banners with luminous top specular highlight & animated shimmer",
+      previewBg: "linear-gradient(135deg, #0284c7 0%, #eab308 50%, #16a34a 100%)"
+    },
+    {
+      id: "cyber-holo",
+      name: "04. Holographic HUD Glass",
+      tag: "CYBER HUD",
+      desc: "Chamfered futuristic dark glass with animated laser scanline & glowing neon wireframe art",
+      previewBg: "linear-gradient(135deg, #050816, #0ea5e9, #a855f7)"
+    },
+    {
+      id: "obsidian-ribbon",
+      name: "05. Split Liquid Ribbon",
+      tag: "SPLIT GLASS",
+      desc: "Luminous frosted left icon showcase column paired with a deep obsidian glass content panel",
+      previewBg: "linear-gradient(90deg, #38bdf8 0 36%, #0b1120 36% 100%)"
+    },
+    {
+      id: "prism-foil",
+      name: "06. Iridescent Prism Border",
+      tag: "PRISM 360",
+      desc: "Animated 360° rotating holographic rainbow border around a smoked liquid-glass core",
+      previewBg: "linear-gradient(135deg, #38bdf8, #c084fc, #fb7185, #fbbf24)"
+    },
+    {
+      id: "blueprint-studio",
+      name: "07. Luminous CAD Glass",
+      tag: "BLUEPRINT",
+      desc: "Frosted sapphire glass over an animated drifting blueprint grid with glowing schematic art",
+      previewBg: "linear-gradient(135deg, #071936, #0369a1, #38bdf8)"
+    },
+    {
+      id: "diagonal-glass",
+      name: "08. Kinetic Diagonal Wedge",
+      tag: "KINETIC",
+      desc: "Dark liquid glass sliced by a luminous angled crystal wedge framing floating subject art",
+      previewBg: "linear-gradient(115deg, #0b1120 0 54%, #22c55e 54% 100%)"
+    },
+    {
+      id: "editorial-luxe",
+      name: "09. Editorial Glass Luxe",
+      tag: "EDITORIAL",
+      desc: "Luxury serif magazine layout with glowing liquid-glass accent spine & subtle frosted sheen",
+      previewBg: "linear-gradient(90deg, #f59e0b 0 14%, #111827 14% 100%)"
+    },
+    {
+      id: "sculpted-orb",
+      name: "10. 3D Sculpted Glass Orb",
+      tag: "3D ORB",
+      desc: "Tactile beveled 3D dark glass with a pulsing glowing crystal orb & recessed glass badges",
+      previewBg: "radial-gradient(circle at 75% 50%, #38bdf8, #0f172a 70%)"
+    }
   ],
 
   teachers: [
