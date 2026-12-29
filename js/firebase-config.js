@@ -383,24 +383,7 @@ window.LuminaFirebase = (() => {
         pendingSignupData = null;
       }
       await userRef.update(updates).catch(() => {});
-      async function signOutUser() {
-    try {
-      if (currentProfile?.uid) setPresence(currentProfile.uid, false);
-    } catch (_) {}
-    try { localStorage.removeItem("lumina_last_unlock_ts"); } catch (_) {}
-    try { localStorage.removeItem("lumina_active_switch_uid"); } catch (_) {}
-    try { window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true }); } catch (_) {}
-    try {
-      if (auth) await auth.signOut();
-    } catch (_) {}
-    currentUser = null;
-    currentProfile = null;
-    document.getElementById("admin-quick-btn")?.classList.add("hidden");
-    document.getElementById("auth-overlay")?.classList.remove("hidden");
-    window.LuminaToast?.("Signed out successfully.");
-  }
-
-  return {
+      return {
         profile: { ...existing, ...updates, uid: user.uid, isAdmin: isSuperAdmin(user.email || existing.email) },
         needsOnboarding: false
       };
@@ -483,30 +466,18 @@ window.LuminaFirebase = (() => {
   }
 
   async function addAnotherAccount() {
-    if (!isLive || !auth) return;
     if (currentProfile) {
-      const isGoogle = (currentUser?.providerData || []).some((p) => p.providerId === "google.com");
-      saveAccountToSwitcher(currentProfile, isGoogle ? "google" : "password");
+      saveAccountToSwitcher(currentProfile, "password");
     }
     const saved = getSavedAccounts();
     if (saved.length >= 3) {
       window.LuminaToast?.("You can save up to 3 accounts. Remove one to add another.");
       return;
     }
-    sessionStorage.setItem("lumina_pending_switch", "1");
-    const provider = new firebase.auth.GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    try {
-      await auth.signInWithPopup(provider);
-    } catch (err) {
-      if (err && (err.code === "auth/popup-blocked" || err.code === "auth/operation-not-supported-in-this-environment")) {
-        await auth.signInWithRedirect(provider);
-      } else if (err && err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
-        sessionStorage.removeItem("lumina_pending_switch");
-        window.LuminaToast?.(err.message || "Could not add account.");
-      } else {
-        sessionStorage.removeItem("lumina_pending_switch");
-      }
+    if (typeof window.LuminaOpenAddAccountModal === "function") {
+      window.LuminaOpenAddAccountModal();
+    } else {
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
     }
   }
 
@@ -659,6 +630,28 @@ window.LuminaFirebase = (() => {
   }
 
   function setProfile(p) { currentProfile = p; }
+  function notifyVerifiedReady(user, prof) {
+    currentUser = user;
+    currentProfile = prof;
+    notifyReady(user, prof);
+  }
+
+  async function signOutUser() {
+    try {
+      if (currentProfile?.uid) setPresence(currentProfile.uid, false);
+    } catch (_) {}
+    try { localStorage.removeItem("lumina_last_unlock_ts"); } catch (_) {}
+    try { localStorage.removeItem("lumina_active_switch_uid"); } catch (_) {}
+    try { window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true }); } catch (_) {}
+    try {
+      if (auth) await auth.signOut();
+    } catch (_) {}
+    currentUser = null;
+    currentProfile = null;
+    document.getElementById("admin-quick-btn")?.classList.add("hidden");
+    document.getElementById("auth-overlay")?.classList.remove("hidden");
+    window.LuminaToast?.("Signed out successfully.");
+  }
 
   return {
     init,
@@ -666,6 +659,7 @@ window.LuminaFirebase = (() => {
     enablePushNotifications,
     requestPushToken: enablePushNotifications,
     setProfile,
+    notifyVerifiedReady,
     setPendingSignupData,
     setAuthFlowMode,
     setPresence,
