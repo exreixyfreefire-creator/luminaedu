@@ -702,11 +702,8 @@ def _get_smtp_config():
 
 
 def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
-    smtp_user, smtp_pass, smtp_host, smtp_port = _get_smtp_config()
-    if not smtp_user or not smtp_pass:
-        raise RuntimeError(
-            "SMTP is not configured on Render. Add SMTP_USER (or SMTP_EMAIL) and SMTP_PASS (or SMTP_APP_PASSWORD) in Render Environment Variables."
-        )
+    import json as _json
+    import urllib.request as _urlreq
 
     is_reset = purpose == "reset"
     subject = (
@@ -722,16 +719,11 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
     )
     spaced_code = f"{code[:3]} {code[3:]}"
     safe_name = (name or "Student").strip()
-
-    msg = EmailMessage()
-    msg["Subject"] = subject
-    msg["From"] = f"Lumina Edu LK <{smtp_user}>"
-    msg["To"] = to_email
-    msg.set_content(
-        f"Hello {safe_name},\n\n{intro}\n\nYour 6-digit code: {code}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\n— Lumina Edu LK Team"
+    plain_text = (
+        f"Hello {safe_name},\n\n{intro}\n\nYour 6-digit code: {code}\n\n"
+        "This code expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\n— Lumina Edu LK Team"
     )
-    msg.add_alternative(
-        f"""<!DOCTYPE html>
+    html_body = f"""<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:24px;background:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f1f5f9;">
   <div style="max-width:460px;margin:0 auto;background:#131a2a;border:1px solid rgba(245,185,66,0.28);border-radius:18px;padding:28px 24px;text-align:center;">
@@ -744,21 +736,104 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
     <p style="font-size:12px;color:#94a3b8;margin:0;">This code expires in 10 minutes. Do not share it with anyone.</p>
   </div>
 </body>
-</html>""",
-        subtype="html",
-    )
+</html>"""
 
-    if smtp_port == 465:
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20) as server:
-            server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
-    else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
-            server.ehlo()
-            server.starttls()
-            server.ehlo()
-            server.login(smtp_user, smtp_pass)
-            server.send_message(msg)
+    # Priority 1: Google Apps Script HTTPS Mail Relay (100% Free, Port 443, Main Inbox, never blocked on Render Free)
+    webhook_url = (os.getenv("OTP_MAIL_WEBHOOK_URL") or "").strip()
+    if webhook_url:
+        payload = _json.dumps({
+            "action": "send_otp",
+            "to": to_email,
+            "subject": subject,
+            "text": plain_text,
+            "html": html_body,
+            "senderName": "Lumina Edu LK",
+        }).encode("utf-8")
+        req = _urlreq.Request(
+            webhook_url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with _urlreq.urlopen(req, timeout=15) as resp:
+            body = resp.read().decode("utf-8", errors="ignore")
+            if resp.status >= 400:
+                raise RuntimeError(f"Mail webhook returned HTTP {resp.status}: {body[:160]}")
+            return
+
+    # Priority 2: Brevo HTTP API (Free 300/day, Port 443, works on Render Free)
+    brevo_key = (os.getenv("BREVO_API_KEY") or "").strip()
+    smtp_user, smtp_pass, smtp_host, smtp_port = _get_smtp_config()
+    if brevo_key and smtp_user:
+        payload = _json.dumps({
+            "sender": {"name": "Lumina Edu LK", "email": smtp_user},
+            "to": [{"email": to_email, "name": safe_name}],
+            "subject": subject,
+            "htmlContent": html_body,
+            "textContent": plain_text,
+        }).encode("utf-8")
+        req = _urlreq.Request(
+            "https://api.brevo.com/v3/smtp/email",
+            data=payload,
+            headers={"Content-Type": "application/json", "api-key": brevo_key},
+            method="POST",
+        )
+        with _urlreq.urlopen(req, timeout=15) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"Brevo API returned HTTP {resp.status}")
+            return
+
+    # Priority 3: Resend HTTP API (Port 443)
+    resend_key = (os.getenv("RESEND_API_KEY") or "").strip()
+    if resend_key:
+        sender_addr = (os.getenv("RESEND_FROM") or smtp_user or "Lumina Edu LK <onboarding@resend.dev>").strip()
+        payload = _json.dumps({
+            "from": sender_addr,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": plain_text,
+        }).encode("utf-8")
+        req = _urlreq.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {resend_key}"},
+            method="POST",
+        )
+        with _urlreq.urlopen(req, timeout=15) as resp:
+            if resp.status >= 400:
+                raise RuntimeError(f"Resend API returned HTTP {resp.status}")
+            return
+
+    # Priority 4: Direct SMTP (only works on Render Paid plans — Render Free blocks ports 25/465/587)
+    if not smtp_user or not smtp_pass:
+        raise RuntimeError(
+            "Email relay not configured. Set OTP_MAIL_WEBHOOK_URL (Google Apps Script) or BREVO_API_KEY in Render Environment Variables."
+        )
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"Lumina Edu LK <{smtp_user}>"
+    msg["To"] = to_email
+    msg.set_content(plain_text)
+    msg.add_alternative(html_body, subtype="html")
+
+    try:
+        if smtp_port == 465:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=7) as server:
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=7) as server:
+                server.ehlo()
+                server.starttls()
+                server.ehlo()
+                server.login(smtp_user, smtp_pass)
+                server.send_message(msg)
+    except Exception as exc:
+        raise RuntimeError(
+            f"Render Free blocks SMTP ports 465/587 ({exc}). Add OTP_MAIL_WEBHOOK_URL (Google Apps Script) in Render Environment Variables."
+        )
 
 
 def _save_otp_record(email: str, record: dict):

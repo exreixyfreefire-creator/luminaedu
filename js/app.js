@@ -2081,6 +2081,8 @@ window.LuminaApp = (() => {
       const disp = document.getElementById("verify-email-display");
       if (disp) disp.textContent = fbUser?.email || profilePayload?.email || "";
       document.getElementById("verify-error")?.classList.add("hidden");
+      const inlineSt = document.getElementById("verify-inline-status");
+      if (inlineSt) { inlineSt.textContent = ""; inlineSt.style.color = "#f5b942"; }
       const otpInput = document.getElementById("verify-otp-input");
       if (otpInput) { otpInput.value = ""; setTimeout(() => otpInput.focus(), 120); }
       showOnlyStep(verifyStep);
@@ -2208,6 +2210,15 @@ window.LuminaApp = (() => {
       }
     });
 
+    const setVerifyInlineStatus = (text, tone = "gold") => {
+      const el = document.getElementById("verify-inline-status");
+      if (!el) return;
+      el.textContent = text || "";
+      if (tone === "error") el.style.color = "#f87171";
+      else if (tone === "ok") el.style.color = "#4ade80";
+      else el.style.color = "#f5b942";
+    };
+
     // STEP 2: Verify 6-Digit Email OTP
     document.getElementById("verify-check-btn")?.addEventListener("click", async () => {
       const vErr = document.getElementById("verify-error");
@@ -2215,7 +2226,7 @@ window.LuminaApp = (() => {
       vErr?.classList.add("hidden");
       const code = (document.getElementById("verify-otp-input")?.value || "").replace(/\D/g, "");
       if (code.length !== 6) {
-        if (vErr) { vErr.textContent = "Please enter the 6-digit verification code sent to your email."; vErr.classList.remove("hidden"); }
+        setVerifyInlineStatus("Code invalid", "error");
         return;
       }
       if (!pendingVerifyUser) return;
@@ -2226,6 +2237,7 @@ window.LuminaApp = (() => {
           code,
           uid: pendingVerifyUser.uid,
         });
+        setVerifyInlineStatus("Code verified!", "ok");
         try { await pendingVerifyUser.reload(); } catch (_) {}
         try { await pendingVerifyUser.getIdToken(true); } catch (_) {}
 
@@ -2237,7 +2249,7 @@ window.LuminaApp = (() => {
           await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
         }
       } catch (err) {
-        if (vErr) { vErr.textContent = err?.message || "Invalid verification code."; vErr.classList.remove("hidden"); }
+        setVerifyInlineStatus("Code invalid", "error");
       } finally {
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Verify 6-Digit Code'; }
       }
@@ -2248,6 +2260,8 @@ window.LuminaApp = (() => {
       const btn = document.getElementById("verify-resend-btn");
       const vErr = document.getElementById("verify-error");
       vErr?.classList.add("hidden");
+      setVerifyInlineStatus("Resending verification code...", "gold");
+      if (btn) btn.disabled = true;
       try {
         await callAuthApi("/api/auth/send-otp", {
           email: pendingVerifyUser.email || pendingVerifyProfile?.email || "",
@@ -2255,7 +2269,7 @@ window.LuminaApp = (() => {
           purpose: "signup",
           uid: pendingVerifyUser.uid,
         });
-        window.LuminaToast?.("New 6-digit code sent to your inbox!");
+        setVerifyInlineStatus("Resending verification code — sent to your inbox!", "ok");
         let secs = 45;
         if (btn) { btn.disabled = true; btn.textContent = `Resend (${secs}s)`; }
         resendCooldownTimer = setInterval(() => {
@@ -2269,7 +2283,8 @@ window.LuminaApp = (() => {
           }
         }, 1000);
       } catch (err) {
-        if (vErr) { vErr.textContent = err?.message || "Could not resend code."; vErr.classList.remove("hidden"); }
+        setVerifyInlineStatus(err?.message || "Could not resend code.", "error");
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Resend Code'; }
       }
     });
 
