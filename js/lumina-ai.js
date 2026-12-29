@@ -2543,18 +2543,53 @@ ${rawInput}`
       attachEl.innerHTML = "";
 
       const turn = appendModelTurn("", { isThinking: true });
-      turn.body.innerHTML = `<span class="lai-typing-caret"></span>`;
+      turn.body.innerHTML = `<span style="font-size:12.5px;color:#94a3b8;opacity:0.9;">✨ Thinking...</span> <span class="lai-typing-caret"></span>`;
 
       let targetText = "";
       let displayedLen = 0;
       let streamFinished = false;
+      let finalized = false;
+      let hadError = false;
       const pendingActions = [];
       const pendingSources = [];
 
-      // Smooth 60fps word/char typewriter animator
+      const wakeHintTimer = setTimeout(() => {
+        if (!targetText && !streamFinished && !hadError) {
+          turn.body.innerHTML = `<span style="font-size:12.5px;color:#94a3b8;opacity:0.9;">⚡ Waking up Lumina server...</span> <span class="lai-typing-caret"></span>`;
+        }
+      }, 4500);
+
+      const finalizeTurn = () => {
+        if (finalized || hadError) return;
+        finalized = true;
+        clearTimeout(wakeHintTimer);
+        turn.spark.classList.remove("thinking");
+        turn.body.innerHTML = renderMarkdown(targetText);
+        renderMath(turn.body);
+        pendingActions.forEach((a) => renderActionCard(turn.body, a));
+        if (pendingSources.length) {
+          const sRow = document.createElement("div");
+          sRow.className = "lai-msg-tools";
+          pendingSources.forEach((s) => {
+            const a = document.createElement("a");
+            a.className = "lai-mini-btn";
+            a.href = s.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.textContent = `🔗 ${s.title}`;
+            sRow.appendChild(a);
+          });
+          turn.body.appendChild(sRow);
+        }
+        attachModelPostTools(turn.body, targetText);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+      };
+
+      // Fast, responsive 60fps typewriter animator (auto-finalizes even if tab backgrounded)
       const animateTyping = () => {
+        if (hadError || finalized) return;
         if (displayedLen < targetText.length) {
-          const step = Math.max(2, Math.ceil((targetText.length - displayedLen) / 8));
+          const step = Math.max(8, Math.ceil((targetText.length - displayedLen) / 3));
           displayedLen = Math.min(targetText.length, displayedLen + step);
           turn.body.innerHTML = renderMarkdown(targetText.slice(0, displayedLen)) + `<span class="lai-typing-caret"></span>`;
           messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -2562,33 +2597,43 @@ ${rawInput}`
         } else if (!streamFinished) {
           requestAnimationFrame(animateTyping);
         } else {
-          // Finalize
-          turn.spark.classList.remove("thinking");
-          turn.body.innerHTML = renderMarkdown(targetText);
-          renderMath(turn.body);
-          pendingActions.forEach((a) => renderActionCard(turn.body, a));
-          if (pendingSources.length) {
-            const sRow = document.createElement("div");
-            sRow.className = "lai-msg-tools";
-            pendingSources.forEach((s) => {
-              const a = document.createElement("a");
-              a.className = "lai-mini-btn";
-              a.href = s.url;
-              a.target = "_blank";
-              a.rel = "noopener noreferrer";
-              a.textContent = `🔗 ${s.title}`;
-              sRow.appendChild(a);
-            });
-            turn.body.appendChild(sRow);
-          }
-          attachModelPostTools(turn.body, targetText);
-          messagesEl.scrollTop = messagesEl.scrollHeight;
+          finalizeTurn();
         }
       };
       requestAnimationFrame(animateTyping);
 
+      const abortCtrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const fetchTimer = setTimeout(() => {
+        if (abortCtrl && !targetText && !pendingActions.length) {
+          try { abortCtrl.abort(); } catch (_) {}
+        }
+      }, 55000);
+
+      const processSseFrame = (frame) => {
+        if (!frame || !frame.trim()) return;
+        const evM = frame.match(/^event:\s*(.+)$/m);
+        const dtLines = frame.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim());
+        if (!evM || !dtLines.length) return;
+        const evType = evM[1].trim();
+        let payload;
+        try {
+          payload = JSON.parse(dtLines.join("\n"));
+        } catch (_) {
+          return;
+        }
+        if (evType === "delta" && payload.text) targetText += payload.text;
+        else if (evType === "action") pendingActions.push(payload);
+        else if (evType === "sources" && Array.isArray(payload.sources)) pendingSources.push(...payload.sources);
+        else if (evType === "error") throw new Error(payload.message || "Stream error");
+      };
+
       try {
-        const res = await fetch(`${API_BASE}/api/ai/chat`, { method: "POST", headers, body: fd });
+        const res = await fetch(`${API_BASE}/api/ai/chat`, {
+          method: "POST",
+          headers,
+          body: fd,
+          signal: abortCtrl ? abortCtrl.signal : undefined,
+        });
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}: ${await res.text()}`);
 
         const reader = res.body.getReader();
@@ -2597,26 +2642,30 @@ ${rawInput}`
 
         while (true) {
           const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+          if (done) {
+            buffer += decoder.decode().replace(/\r\n/g, "\n");
+            break;
+          }
+          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
           const frames = buffer.split("\n\n");
           buffer = frames.pop() || "";
+          for (const frame of frames) processSseFrame(frame);
+        }
+        // Flush any remaining trailing SSE frame after stream close
+        if (buffer.trim()) {
+          for (const frame of buffer.split("\n\n")) processSseFrame(frame);
+        }
 
-          for (const frame of frames) {
-            const evM = frame.match(/^event:\s*(.+)$/m);
-            const dtM = frame.match(/^data:\s*(.+)$/m);
-            if (!evM || !dtM) continue;
-            const evType = evM[1].trim();
-            const payload = JSON.parse(dtM[1]);
+        clearTimeout(fetchTimer);
+        clearTimeout(wakeHintTimer);
 
-            if (evType === "delta" && payload.text) targetText += payload.text;
-            else if (evType === "action") pendingActions.push(payload);
-            else if (evType === "sources" && Array.isArray(payload.sources)) pendingSources.push(...payload.sources);
-            else if (evType === "error") throw new Error(payload.message || "Stream error");
-          }
+        if (!targetText.trim() && pendingActions.length === 0) {
+          throw new Error("503 Empty response from AI model. Please retry.");
         }
 
         streamFinished = true;
+        // Guarantee finalization even if iOS/mobile paused requestAnimationFrame
+        setTimeout(() => { if (!finalized && !hadError) finalizeTurn(); }, 450);
         const builtHtml = extractHtmlBlock(targetText);
         if (builtHtml) {
           libraryItems.unshift({ type: "website", prompt: text, html: builtHtml, ts: Date.now() });
@@ -2631,7 +2680,10 @@ ${rawInput}`
           `${taskLabel} — වැඩේ සම්පූර්ණයි ✓`
         );
       } catch (err) {
+        hadError = true;
         streamFinished = true;
+        clearTimeout(fetchTimer);
+        clearTimeout(wakeHintTimer);
         turn.spark.classList.remove("thinking");
         const errMsg = String(err?.message || err || "Unknown error");
         const isBusy = /503|UNAVAILABLE|high demand|overloaded|429|quota|RESOURCE_EXHAUSTED|500|INTERNAL/i.test(errMsg);
@@ -2811,9 +2863,18 @@ ${rawInput}`
     }
 
     const origOpenShell = openShell;
+    let lastWarmPingTs = 0;
+    function warmUpAiServer() {
+      const now = Date.now();
+      if (now - lastWarmPingTs < 120000) return;
+      lastWarmPingTs = now;
+      fetch(`${API_BASE}/api/ai/health`, { method: "GET", cache: "no-store" }).catch(() => {});
+    }
+
     function safeOpenShell() {
       const curUid = getActiveUid();
       if (curUid !== lastLoadedUid) reloadForAccount({ uid: curUid });
+      warmUpAiServer();
       origOpenShell();
     }
     fab.onclick = safeOpenShell;

@@ -43,29 +43,29 @@ router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
 
 MODEL_MAP = {
     "fast": "gemini-3.5-flash-lite",
-    "balanced": "gemini-helium",
-    "deep": "gemini-4-carbon",
+    "balanced": "gemini-3.8-flash",
+    "deep": "gemini-4-hydrogen",
 }
 FALLBACK_CHAINS = {
     "fast": [
         ("gemini-3.5-flash-lite", False),
+        ("gemini-3.1-flash-lite", False),
+        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash-lite", False),
-        ("gemini-2.0-flash-lite", False),
-        ("gemini-2.0-flash", False),
     ],
     "balanced": [
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-2.5-flash-lite", False),
         ("gemini-3.8-flash", False),
+        ("gemini-3.5-flash-lite", False),
+        ("gemini-4-hydrogen", True),
+        ("gemini-3.1-flash-lite", False),
         ("gemini-helium", True),
-        ("gemini-2.0-flash", False),
     ],
     "deep": [
-        ("gemini-4-carbon", True),
-        ("gemini-helium", True),
+        ("gemini-4-hydrogen", True),
         ("gemini-3.8-flash", False),
+        ("gemini-helium", True),
         ("gemini-3.5-flash-lite", False),
-        ("gemini-2.5-flash-lite", False),
+        ("gemini-4-carbon", True),
     ],
 }
 IMAGE_MODEL = "gemini-nano-banana-3"
@@ -326,9 +326,9 @@ def _build_history_contents(history_json: str) -> List[types.Content]:
         return []
 
     contents: List[types.Content] = []
-    for item in raw_items[-24:]:
+    for item in raw_items[-12:]:
         role = "model" if item.get("role") in ("model", "assistant") else "user"
-        text = str(item.get("text", "")).strip()
+        text = str(item.get("text", "")).strip()[:2500]
         if text:
             contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
     return contents
@@ -721,22 +721,39 @@ async def lumina_ai_chat(
             succeeded = False
             last_err: Optional[Exception] = None
 
+            first_token_timeout = 14.0 if effective_mode == "fast" else (18.0 if effective_mode == "balanced" else 26.0)
+            chunk_timeout = 22.0
+
             for candidate_model, allow_paid_tools in chain:
                 try:
                     cfg = _build_config(allow_search=allow_paid_tools)
-                    stream = await client.aio.models.generate_content_stream(
-                        model=candidate_model,
-                        contents=contents,
-                        config=cfg,
+                    stream = await asyncio.wait_for(
+                        client.aio.models.generate_content_stream(
+                            model=candidate_model,
+                            contents=contents,
+                            config=cfg,
+                        ),
+                        timeout=first_token_timeout,
                     )
                     sent_meta = False
-                    async for chunk in stream:
+                    stream_iter = stream.__aiter__()
+                    while True:
+                        try:
+                            chunk = await asyncio.wait_for(
+                                stream_iter.__anext__(),
+                                timeout=chunk_timeout if sent_meta else first_token_timeout,
+                            )
+                        except StopAsyncIteration:
+                            break
+
                         if not sent_meta:
                             sent_meta = True
                             yield _sse_event("meta", {"model": candidate_model, "mode": effective_mode, "workspace_mode": workspace_mode})
 
                         for cand in getattr(chunk, "candidates", None) or []:
                             for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+                                if getattr(part, "thought", False):
+                                    continue
                                 text_val = getattr(part, "text", None)
                                 if text_val:
                                     emitted_text = True
@@ -768,12 +785,21 @@ async def lumina_ai_chat(
                                 seen_urls.add(src["url"])
                                 collected_sources.append(src)
 
+                    if emitted_text or emitted_actions:
+                        succeeded = True
+                        break
+                    last_err = RuntimeError(f"Model {candidate_model} returned an empty response.")
+                    continue
+                except asyncio.TimeoutError:
+                    last_err = RuntimeError(f"Model {candidate_model} timed out.")
+                    if not emitted_text and not emitted_actions:
+                        continue
                     succeeded = True
                     break
                 except Exception as exc:
                     err_str = str(exc)
                     last_err = exc
-                    if not emitted_text and any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
+                    if not emitted_text and not emitted_actions and any(k in err_str for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED", "timeout", "Timeout")):
                         continue
                     raise
 
@@ -865,10 +891,10 @@ ORIGINAL FILE (`{req.file_path}`):
     response = None
     last_exc: Optional[Exception] = None
     for candidate_model in (
+        "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-        "gemini-4-carbon",
+        "gemini-4-hydrogen",
+        "gemini-3.1-flash-lite",
         "gemini-helium",
     ):
         try:
@@ -1197,7 +1223,7 @@ async def lumina_ai_transcribe_voice(
         "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text."
     )
     last_exc: Optional[Exception] = None
-    for candidate_model in ("gemini-3.5-flash-lite", "gemini-2.5-flash-lite", TRANSCRIBE_MODEL, "gemini-2.0-flash"):
+    for candidate_model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", TRANSCRIBE_MODEL, "gemini-2.5-flash-lite"):
         try:
             response = await client.aio.models.generate_content(
                 model=candidate_model,
