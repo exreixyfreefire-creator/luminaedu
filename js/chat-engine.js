@@ -183,8 +183,14 @@ window.LuminaChat = (() => {
       : (room.members && typeof room.members === "object" ? Object.keys(room.members) : []);
     if (isDmRoom(room, id)) {
       if (id.endsWith("_self")) return id === `dm_${uid}_self`;
-      // Strict DM isolation: uid MUST be in the deterministic room ID (supports legacy rooms where members was array/empty)
-      return id.includes(uid) && (!membersArr.length || membersArr.includes(uid));
+      // 100% strict DM isolation: uid MUST be an exact participant segment in dm_<uid1>_<uid2> AND in members if present
+      if (id.startsWith("dm_")) {
+        const parts = id.slice(3).split("_");
+        const exactInId = parts.length === 2 && (parts[0] === uid || parts[1] === uid);
+        if (!exactInId) return false;
+        return !membersArr.length || membersArr.includes(uid);
+      }
+      return membersArr.includes(uid);
     }
     return membersArr.includes(uid);
   }
@@ -239,6 +245,7 @@ window.LuminaChat = (() => {
   }
 
   function resetForAccount(profile) {
+    if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = null; }
     closeStatusViewerClean();
     closeRoom();
     stopAllChatMedia();
@@ -435,14 +442,21 @@ window.LuminaChat = (() => {
 
       const msgsObj = snap.val() || {};
       const prevLen = (messagesByRoom[roomId] || []).length;
+      const isPushKey = (k) => typeof k === "string" && k.startsWith("-") && k.length >= 16;
+      const compareChrono = (a, b) => {
+        if (isPushKey(a.id) && isPushKey(b.id)) {
+          return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+        }
+        return (a.ts || 0) - (b.ts || 0);
+      };
       const serverList = Object.entries(msgsObj)
         .map(([id, m]) => ({ ...m, id }))
-        .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        .sort(compareChrono);
 
       // Keep any in-flight optimistic media/text uploads not yet echoed from server
       const serverIds = new Set(serverList.map((m) => m.id));
       const pendingLocal = (messagesByRoom[roomId] || []).filter((m) => m._optimistic && !serverIds.has(m.id));
-      const list = [...serverList, ...pendingLocal].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      const list = [...serverList, ...pendingLocal].sort(compareChrono);
       messagesByRoom[roomId] = list;
       scheduleCacheSave();
 
@@ -565,7 +579,7 @@ window.LuminaChat = (() => {
     db.ref("rooms").on("value", (snap) => {
       const val = snap.val() || {};
       const uid = window.LuminaFirebase.profile?.uid;
-      if (!uid) return;
+      if (!uid || uid !== myUid) return;
 
       const allowedIds = new Set(["lumina_edu_lk", "lumina_note_sharing"]);
       Object.entries(val).forEach(([id, r]) => {
@@ -2491,7 +2505,8 @@ window.LuminaChat = (() => {
 
   function openRoom(roomId) {
     const room = rooms[roomId];
-    if (!room) return;
+    const activeUid = window.LuminaFirebase?.profile?.uid;
+    if (!room || !activeUid || !isUserAllowedInRoom(room, activeUid)) return;
     stopAllChatMedia();
     activeRoomId = roomId;
     applyRoomWallpaper(roomId);
@@ -3321,16 +3336,18 @@ window.LuminaChat = (() => {
           await persistDraftRoomIfNeeded(targetRoomId);
           ensureRoomMessageListener(targetRoomId);
 
-          // 2. Write the message
-          await pushRef.set(msg);
+          // 2. Write the message with authoritative Firebase Server Timestamp (immune to wrong phone clocks!)
+          const serverTs = window.firebase?.database?.ServerValue?.TIMESTAMP || nowTs;
+          const dbMsg = { ...msg, ts: serverTs };
+          await pushRef.set(dbMsg);
 
           // 3. Update room metadata + userRooms index for both sender & recipient
           const roomMetaUpdate = {
             lastMessage: room.lastMessage,
-            lastMessageAt: nowTs,
+            lastMessageAt: serverTs,
             lastSenderId: me.uid,
             lastSenderName: me.name || "Lumina Student",
-            updatedAt: nowTs
+            updatedAt: serverTs
           };
           if (isDmRoom(room, targetRoomId)) {
             roomMetaUpdate.type = "dm";

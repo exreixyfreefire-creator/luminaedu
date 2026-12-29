@@ -1112,6 +1112,120 @@ async def api_auth_quick_login_token(req: QuickLoginTokenRequest):
     return {"ok": True, "custom_token": token_str}
 
 
+@app.post("/api/auth/delete-account")
+async def api_auth_delete_account(authorization: Optional[str] = Header(default=None)):
+    """
+    Permanently deletes the authenticated user's Firebase Auth account AND wipes
+    all their Realtime Database profile, username reservation, DMs, messages,
+    statuses, contacts, and activity so the email & username can be re-registered cleanly.
+    """
+    if not init_firebase_admin():
+        raise HTTPException(status_code=503, detail="Firebase Admin is not configured on backend.")
+    from firebase_admin import auth as fb_auth, db as fb_db
+
+    token = ""
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Missing Firebase ID token.")
+
+    try:
+        decoded = fb_auth.verify_id_token(token)
+        uid = decoded.get("uid")
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid auth token: {exc}")
+
+    if not uid:
+        raise HTTPException(status_code=400, detail="Could not resolve user ID.")
+
+    # 1. Read username before wiping user node
+    username = ""
+    try:
+        u_data = fb_db.reference(f"users/{uid}").get() or {}
+        if isinstance(u_data, dict):
+            username = str(u_data.get("username") or "").lstrip("@").strip().lower()
+    except Exception:
+        pass
+
+    # 2. Wipe user-owned RTDB nodes
+    wipe_paths = [
+        f"users/{uid}",
+        f"userRooms/{uid}",
+        f"contacts/{uid}",
+        f"blocks/{uid}",
+        f"userReadState/{uid}",
+        f"userFavoriteStickers/{uid}",
+        f"presence/{uid}",
+        f"loginActivity/{uid}",
+        f"quickAuthTokens/{uid}",
+    ]
+    if username:
+        wipe_paths.append(f"usernames/{username}")
+    for path in wipe_paths:
+        try:
+            fb_db.reference(path).delete()
+        except Exception:
+            pass
+
+    # 3. Wipe all statuses posted by this user
+    try:
+        all_statuses = fb_db.reference("statuses").get() or {}
+        if isinstance(all_statuses, dict):
+            for sid, sobj in all_statuses.items():
+                if isinstance(sobj, dict) and sobj.get("uid") == uid:
+                    try:
+                        fb_db.reference(f"statuses/{sid}").delete()
+                    except Exception:
+                        pass
+    except Exception:
+        pass
+
+    # 4. Wipe all DM rooms & their messages where uid is a participant; strip uid from groups
+    try:
+        all_rooms = fb_db.reference("rooms").get() or {}
+        if isinstance(all_rooms, dict):
+            for rid, robj in all_rooms.items():
+                if not isinstance(robj, dict):
+                    continue
+                is_dm = robj.get("type") == "dm" or str(rid).startswith("dm_")
+                members = robj.get("members")
+                is_member = False
+                if isinstance(members, list):
+                    is_member = uid in members
+                elif isinstance(members, dict):
+                    is_member = uid in members
+                if str(rid).startswith("dm_"):
+                    parts = str(rid)[3:].split("_")
+                    if uid in parts:
+                        is_member = True
+                if is_member or robj.get("createdBy") == uid:
+                    if is_dm:
+                        try:
+                            fb_db.reference(f"rooms/{rid}").delete()
+                            fb_db.reference(f"messages/{rid}").delete()
+                        except Exception:
+                            pass
+                    else:
+                        try:
+                            if isinstance(members, list):
+                                new_m = [m for m in members if m != uid]
+                                fb_db.reference(f"rooms/{rid}/members").set(new_m)
+                            elif isinstance(members, dict):
+                                fb_db.reference(f"rooms/{rid}/members/{uid}").delete()
+                        except Exception:
+                            pass
+    except Exception:
+        pass
+
+    # 5. Unconditionally delete the user from Firebase Authentication
+    try:
+        fb_auth.delete_user(uid)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to delete Firebase Auth user: {exc}")
+
+    return {"ok": True, "deleted_uid": uid, "released_username": username}
+
+
 @app.get("/api/notifications/poll")
 async def api_notifications_poll(uid: str, since: int = 0):
     """

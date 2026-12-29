@@ -159,6 +159,8 @@ window.LuminaFirebase = (() => {
       if (!user) {
         currentUser = null;
         currentProfile = null;
+        lastActiveUid = null;
+        window.LuminaChat?.resetForAccount?.(null);
         window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true });
         document.getElementById("admin-quick-btn")?.classList.add("hidden");
         document.getElementById("lumina-splash")?.classList.add("fade-out");

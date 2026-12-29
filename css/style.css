@@ -4085,7 +4085,7 @@ html[data-card-design="sculpted-orb"] #classes-stage .cc-graphic-art {
 
 /* Expandable Multi-Line Chat Composer Textarea (v12.8) */
 .chat-composer { align-items: flex-end !important; }
-.composer-input-wrap { display: flex; align-items: center; }
+.composer-input-wrap { display: flex; align-items: center; border-radius: 22px !important; min-height: 40px; }
 #chat-message-input {
   width: 100%;
   min-height: 38px;

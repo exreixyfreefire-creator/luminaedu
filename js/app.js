@@ -2654,7 +2654,7 @@ window.LuminaApp = (() => {
       showOnlyStep(quickSetupStep);
     };
 
-    // === DELETE ACCOUNT (Settings Danger Zone — Full Wipe & Release Username) ===
+    // === DELETE ACCOUNT (Settings Danger Zone — Full Auth + RTDB Wipe & Release Username) ===
     const delModal = document.getElementById("delete-account-modal");
     document.getElementById("delete-account-btn")?.addEventListener("click", () => {
       delModal?.classList.remove("hidden");
@@ -2673,27 +2673,48 @@ window.LuminaApp = (() => {
         const uid = fbUser?.uid || prof.uid;
         const uname = (prof.username || "").replace(/^@/, "").toLowerCase();
 
+        // 1. Wipe ALL RTDB nodes owned by this account (using exact `rooms` & `messages` paths!)
         if (db && uid) {
           if (uname) await db.ref(`usernames/${uname}`).remove().catch(() => {});
           await Promise.all([
             db.ref(`users/${uid}`).remove().catch(() => {}),
-            db.ref(`statuses/${uid}`).remove().catch(() => {}),
-            db.ref(`userChats/${uid}`).remove().catch(() => {}),
+            db.ref(`userRooms/${uid}`).remove().catch(() => {}),
+            db.ref(`contacts/${uid}`).remove().catch(() => {}),
+            db.ref(`blocks/${uid}`).remove().catch(() => {}),
+            db.ref(`userReadState/${uid}`).remove().catch(() => {}),
+            db.ref(`userFavoriteStickers/${uid}`).remove().catch(() => {}),
+            db.ref(`presence/${uid}`).remove().catch(() => {}),
             db.ref(`loginActivity/${uid}`).remove().catch(() => {}),
+            db.ref(`quickAuthTokens/${uid}`).remove().catch(() => {}),
           ]);
+          // Wipe statuses owned by uid
           try {
-            const roomsSnap = await db.ref("chatRooms").once("value");
+            const stSnap = await db.ref("statuses").once("value");
+            const stAll = stSnap.val() || {};
+            const stOps = [];
+            Object.entries(stAll).forEach(([sid, s]) => {
+              if (s && s.uid === uid) stOps.push(db.ref(`statuses/${sid}`).remove().catch(() => {}));
+            });
+            await Promise.all(stOps);
+          } catch (_) {}
+          // Wipe all DM rooms & their messages in `rooms` and `messages`
+          try {
+            const roomsSnap = await db.ref("rooms").once("value");
             const allRooms = roomsSnap.val() || {};
             const wipeOps = [];
             Object.entries(allRooms).forEach(([rid, r]) => {
               if (!r) return;
-              const members = r.members || {};
-              if (members[uid] || r.createdBy === uid) {
-                if (r.type === "dm") {
-                  wipeOps.push(db.ref(`chatRooms/${rid}`).remove().catch(() => {}));
+              const isDm = r.type === "dm" || rid.startsWith("dm_");
+              const membersArr = Array.isArray(r.members) ? r.members : (r.members && typeof r.members === "object" ? Object.keys(r.members) : []);
+              const inDmId = rid.startsWith("dm_") && rid.slice(3).split("_").includes(uid);
+              if (membersArr.includes(uid) || inDmId || r.createdBy === uid) {
+                if (isDm) {
+                  wipeOps.push(db.ref(`rooms/${rid}`).remove().catch(() => {}));
                   wipeOps.push(db.ref(`messages/${rid}`).remove().catch(() => {}));
-                } else {
-                  wipeOps.push(db.ref(`chatRooms/${rid}/members/${uid}`).remove().catch(() => {}));
+                } else if (Array.isArray(r.members)) {
+                  wipeOps.push(db.ref(`rooms/${rid}/members`).set(membersArr.filter((m) => m !== uid)).catch(() => {}));
+                } else if (r.members && typeof r.members === "object") {
+                  wipeOps.push(db.ref(`rooms/${rid}/members/${uid}`).remove().catch(() => {}));
                 }
               }
             });
@@ -2701,21 +2722,34 @@ window.LuminaApp = (() => {
           } catch (_) {}
         }
 
+        // 2. Call Backend Firebase Admin /api/auth/delete-account (unconditionally deletes Firebase Auth user!)
+        let authDeleted = false;
+        if (fbUser) {
+          try {
+            const idToken = await fbUser.getIdToken(true);
+            const delRes = await fetch("https://lumina-edu-lk-core.onrender.com/api/auth/delete-account", {
+              method: "POST",
+              headers: { "Authorization": `Bearer ${idToken}` }
+            });
+            if (delRes.ok) authDeleted = true;
+          } catch (_) {}
+          if (!authDeleted) {
+            try { await fbUser.delete(); authDeleted = true; } catch (_) {}
+          }
+          await auth.signOut().catch(() => {});
+        }
+
+        // 3. Reset chat engine & wipe ALL localStorage / sessionStorage
+        window.LuminaChat?.resetForAccount?.(null);
         try {
           Object.keys(localStorage).forEach((k) => {
             if (k.startsWith("lumina_") || k.startsWith("lai_")) localStorage.removeItem(k);
           });
+          sessionStorage.clear();
         } catch (_) {}
 
-        if (fbUser) {
-          try {
-            await fbUser.delete();
-          } catch (_) {
-            await auth.signOut().catch(() => {});
-          }
-        }
         delModal?.classList.add("hidden");
-        window.LuminaToast?.("Account permanently deleted. Username released.");
+        window.LuminaToast?.("Account & all chats permanently deleted. Email & username released!");
         setTimeout(() => window.location.reload(), 650);
       } catch (err) {
         window.LuminaToast?.(err?.message || "Could not delete account. Please try again.");
@@ -3530,8 +3564,8 @@ window.LuminaApp = (() => {
           });
         }
         try {
-          if (localStorage.getItem("lumina_app_ver") !== "12.8") {
-            localStorage.setItem("lumina_app_ver", "12.8");
+          if (localStorage.getItem("lumina_app_ver") !== "13.0") {
+            localStorage.setItem("lumina_app_ver", "13.0");
             if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
           }
         } catch {}
