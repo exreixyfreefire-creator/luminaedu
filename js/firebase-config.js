@@ -166,6 +166,22 @@ window.LuminaFirebase = (() => {
         return;
       }
 
+      // v11.2 Strict Email Verification Gate: block unverified Email/Password users from entering the site
+      const isPasswordUser = Array.isArray(user.providerData) &&
+        user.providerData.some((p) => p && p.providerId === "password");
+      if (isPasswordUser && !user.emailVerified) {
+        currentUser = user;
+        currentProfile = null;
+        document.getElementById("lumina-splash")?.classList.add("fade-out");
+        document.getElementById("auth-overlay")?.classList.remove("hidden");
+        if (typeof window.LuminaEnterVerifyStep === "function") {
+          let pendingProf = {};
+          try { pendingProf = JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}"); } catch (_) {}
+          window.LuminaEnterVerifyStep(user, { ...pendingProf, email: user.email, name: pendingProf.name || user.displayName || "Lumina Student" }, false);
+        }
+        return;
+      }
+
       const flowMode = sessionStorage.getItem("lumina_auth_flow_mode") || "";
       if (flowMode === "login") {
         const regSnap = await db.ref(`users/${user.uid}`).once("value").catch(() => null);

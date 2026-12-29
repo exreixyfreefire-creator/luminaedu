@@ -1972,8 +1972,12 @@ window.LuminaApp = (() => {
 
         window.LuminaFirebase.setProfile(finalProfile);
         window.LuminaFirebase.saveAccountToSwitcher?.(finalProfile);
-        applyProfileToUI(finalProfile);
-        try { window.LuminaChat?.init?.(finalProfile); } catch (_) {}
+        if (typeof window.LuminaFirebase.notifyVerifiedReady === "function") {
+          window.LuminaFirebase.notifyVerifiedReady(fbUser, finalProfile);
+        } else {
+          applyProfileToUI(finalProfile);
+          try { window.LuminaChat?.init?.(finalProfile); } catch (_) {}
+        }
 
         await new Promise((r) => setTimeout(r, 900));
         hideLoggingInPopup();
@@ -1991,6 +1995,7 @@ window.LuminaApp = (() => {
       pendingVerifyUser = fbUser;
       pendingVerifyProfile = profilePayload;
       isSignupFlow = !!isNew;
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
       document.getElementById("verify-email-display").textContent = fbUser.email || profilePayload.email || "";
       document.getElementById("verify-error")?.classList.add("hidden");
       formStep?.classList.add("hidden");
@@ -2007,6 +2012,7 @@ window.LuminaApp = (() => {
         } catch (_) {}
       }, 3500);
     };
+    window.LuminaEnterVerifyStep = enterVerifyStep;
 
     // Tab switching
     document.querySelectorAll("[data-auth-mode]").forEach((tab) => {
