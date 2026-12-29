@@ -38,6 +38,20 @@ window.LuminaSyllabus = {
     { id: "arctic-mist", name: "10. Arctic Mist", desc: "Minimalist icy silver-white glass with cool slate accents.", swatch: "linear-gradient(135deg,#f1f5f9 0%,#cbd5e1 55%,#3b82f6 100%)", mode: "light" }
   ],
 
+  cardGraphicDesigns: [
+    { id: "classic", name: "00. Classic Lumina Glass", desc: "Original frosted glass class cards.", previewBg: "linear-gradient(135deg,#111827,#1e293b)", tag: "Default" },
+    { id: "poster-vivid", name: "01. Vivid Subject Poster", desc: "Full-color subject cards with oversized right-side SVG illustrations & count pills.", previewBg: "linear-gradient(135deg,#0ea5e9 0%,#f59e0b 50%,#10b981 100%)", tag: "Illustrated" },
+    { id: "blueprint-grid", name: "02. Technical Blueprint", desc: "CAD drafting grid, corner crosshairs & wireframe subject graphics.", previewBg: "linear-gradient(135deg,#0b1f3a,#1d4ed8)", tag: "Blueprint" },
+    { id: "neo-brutal", name: "03. Neo-Brutalist Pop", desc: "Bold high-contrast frame, hard offset 3D shadow & sticker badges.", previewBg: "linear-gradient(135deg,#facc15,#fb7185)", tag: "Pop Art" },
+    { id: "split-banner", name: "04. Split Media Ribbon", desc: "Two-tone card with vibrant graphic left art panel & dark frosted info side.", previewBg: "linear-gradient(90deg,#6366f1 38%,#0f172a 38%)", tag: "Split" },
+    { id: "neon-cyber", name: "05. Cyber Circuit HUD", desc: "Angled sci-fi chamfered corners, glowing neon edge trace & HUD tags.", previewBg: "linear-gradient(135deg,#09090b,#06b6d4 70%,#a855f7)", tag: "Sci-Fi" },
+    { id: "aurora-mesh", name: "06. Liquid Aurora Mesh", desc: "Pillowy 26px glass cards with soft multi-color aurora blobs & floating orb.", previewBg: "radial-gradient(circle at 20% 20%,#ec4899,#6366f1 55%,#0ea5e9)", tag: "Mesh" },
+    { id: "editorial-mag", name: "07. Magazine Editorial", desc: "Tall colored accent spine, refined editorial layout & subtle vector watermark.", previewBg: "linear-gradient(90deg,#f59e0b 10%,#18181b 10%)", tag: "Editorial" },
+    { id: "neumorph-soft", name: "08. Sculpted 3D Embossed", desc: "Tactile raised 3D surface with recessed icon well & soft specular depth.", previewBg: "linear-gradient(145deg,#1e293b,#0f172a)", tag: "3D Soft" },
+    { id: "diagonal-slash", name: "09. Dynamic Diagonal Slash", desc: "Bold angled geometric color wedge slicing across the right with SVG art.", previewBg: "linear-gradient(115deg,#0f172a 52%,#10b981 52%)", tag: "Slash" },
+    { id: "hologram-foil", name: "10. Prism Holographic Foil", desc: "Iridescent prism foil border, shimmer band & glowing subject emblem.", previewBg: "linear-gradient(135deg,#38bdf8,#c084fc,#fb7185,#fbbf24)", tag: "Prism" }
+  ],
+
   teachers: [
     {
       id: "bio_sashanka",

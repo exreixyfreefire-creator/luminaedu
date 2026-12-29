@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=12.3" />
+  <link rel="stylesheet" href="./css/style.css?v=12.5" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -868,6 +868,15 @@
             <div id="account-switcher-list" class="account-switcher-list"></div>
           </div>
 
+          <div class="glass-card">
+            <div class="section-header-row" style="margin-bottom:8px;">
+              <h3><i class="fa-solid fa-layer-group" style="color:var(--accent);"></i> Class Card Graphic Designs</h3>
+              <span class="muted" style="font-size:0.76rem;">10 Graphic Presets</span>
+            </div>
+            <p class="muted" style="font-size:0.78rem;margin-bottom:12px;">Switch the graphic look of your Classes tabs (Years, Categories &amp; Teachers) without changing the bottom bar.</p>
+            <div id="settings-card-design-grid" class="theme-picker-grid"></div>
+          </div>
+
           <div class="glass-card settings-list-card">
             <div class="setting-row">
               <div><strong>Last Seen & Online Privacy</strong><p>Control who can see your online status</p></div>
@@ -1045,13 +1054,13 @@
                 <button type="button" class="btn-glass" id="add-whole-tute-btn"><i class="fa-solid fa-paperclip"></i> Add Attachment as Whole Tute</button>
               </div>
               <div id="whole-tute-panel" class="hidden" style="margin-top:14px;padding:14px;border-radius:14px;background:rgba(10,132,255,0.08);border:1px solid rgba(10,132,255,0.28);">
-                <h4 style="margin-bottom:6px;font-size:0.92rem;"><i class="fa-solid fa-book-open"></i> Add Attachment as Whole Tute (Applies to ALL Recordings in This Lesson)</h4>
-                <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">Paste a Telegram group/channel link, Telegram message/album link, or direct PDF URL. Every PDF tute in that group will be added to the database and linked to all recordings in the selected lesson.</p>
+                <h4 style="margin-bottom:6px;font-size:0.92rem;"><i class="fa-solid fa-book-open"></i> Upload Lesson Tutes — SM Filter (Backend → R2 Low-RAM)</h4>
+                <p class="muted" style="font-size:0.8rem;margin-bottom:10px;">Paste a Telegram group/channel/topic link OR paste individual Telegram tute message links (one per line). Each PDF is processed 1-by-1 on the backend in Low-RAM mode, filtered for Sinhala Medium (SM), sanitized, and saved to Cloudflare R2.</p>
                 <div class="input-group" style="margin-bottom:10px;">
-                  <label for="whole-tute-link-input">Telegram Group / Message Link or PDF URL</label>
-                  <input type="url" id="whole-tute-link-input" placeholder="https://t.me/GroupName or https://t.me/+InviteHash or https://t.me/Channel/123" />
+                  <label for="whole-tute-link-input">Telegram Tute Link(s) — Single Group/Topic or One Message Link Per Line</label>
+                  <textarea id="whole-tute-link-input" rows="4" placeholder="https://t.me/Channel/123&#10;https://t.me/Channel/124&#10;or a full group/topic link"></textarea>
                 </div>
-                <button type="button" class="btn-primary" id="apply-whole-tute-btn"><i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson</button>
+                <button type="button" class="btn-primary" id="apply-whole-tute-btn"><i class="fa-solid fa-cloud-arrow-down"></i> Fetch &amp; Save SM Tutes to R2</button>
                 <pre id="whole-tute-log" class="ingest-log hidden" style="margin-top:10px;"></pre>
               </div>
 
@@ -1267,6 +1276,13 @@
               <label style="display:block;font-size:0.84rem;font-weight:700;margin-bottom:8px;">10 UI Designs (One-Click Live Switch)</label>
               <div id="admin-theme-grid" class="theme-picker-grid"></div>
               <button type="button" class="btn-primary full-width" id="apply-ui-theme-btn"><i class="fa-solid fa-wand-magic-sparkles"></i> Apply Selected UI Design Globally</button>
+
+              <div style="margin-top:22px;padding-top:18px;border-top:1px solid var(--glass-border);">
+                <label style="display:block;font-size:0.88rem;font-weight:800;margin-bottom:4px;"><i class="fa-solid fa-layer-group" style="color:var(--accent);"></i> 10 Class Card Graphic Designs (Classes Tabs Only)</label>
+                <p class="muted" style="font-size:0.78rem;margin-bottom:10px;">Changes the graphic layout &amp; artwork of Classes tabs only (bottom navigation bar stays unchanged).</p>
+                <div id="admin-card-design-grid" class="theme-picker-grid"></div>
+                <button type="button" class="btn-primary full-width" id="apply-card-design-btn" style="margin-top:10px;"><i class="fa-solid fa-sparkles"></i> Apply Graphic Card Design Globally</button>
+              </div>
             </div>
           </div>
 
@@ -1978,16 +1994,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=12.3"></script>
-  <script src="./js/syllabus-data.js?v=12.3"></script>
-  <script src="./js/pdf-viewer.js?v=12.3"></script>
-  <script src="./js/video-player.js?v=12.3"></script>
-  <script src="./js/image-cropper.js?v=12.3"></script>
-  <script src="./js/fx-engine.js?v=12.3"></script>
-  <script src="./js/chat-engine.js?v=12.3"></script>
-  <script src="./js/admin-panel.js?v=12.3"></script>
-  <script src="./js/app.js?v=12.3"></script>
-  <script src="./js/lumina-ai.js?v=12.3"></script>
+  <script src="./js/firebase-config.js?v=12.5"></script>
+  <script src="./js/syllabus-data.js?v=12.5"></script>
+  <script src="./js/pdf-viewer.js?v=12.5"></script>
+  <script src="./js/video-player.js?v=12.5"></script>
+  <script src="./js/image-cropper.js?v=12.5"></script>
+  <script src="./js/fx-engine.js?v=12.5"></script>
+  <script src="./js/chat-engine.js?v=12.5"></script>
+  <script src="./js/admin-panel.js?v=12.5"></script>
+  <script src="./js/app.js?v=12.5"></script>
+  <script src="./js/lumina-ai.js?v=12.5"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">

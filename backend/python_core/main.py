@@ -406,6 +406,9 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
 
         async def _run_wt():
             try:
+                def _on_wt_progress(msg: str):
+                    INGEST_JOBS[job_id]["progress"] = msg
+
                 result = await ingest_whole_tutes_from_telegram(
                     tute_link=req.tute_link,
                     year=req.year,
@@ -413,6 +416,7 @@ async def ingest_whole_tutes_endpoint(req: WholeTutesRequest):
                     teacher_id=req.teacher_id,
                     lesson_id=req.lesson_id,
                     filter_sinhala_only=req.filter_sinhala_only,
+                    progress_cb=_on_wt_progress,
                 )
                 INGEST_JOBS[job_id]["progress"] = "Saving tutes to Firebase..."
                 await asyncio.to_thread(_save_whole_tutes_rtdb, req, result["tutes"])

@@ -1820,6 +1820,12 @@ Use uploaded image URL: ${url}`.trim();
       const meta = (window.LuminaSyllabus.uiThemes || []).find((t) => t.id === id);
       window.LuminaToast?.(`Applied "${meta?.name || id}" design for ALL Lumina users!`);
     });
+    document.getElementById("apply-card-design-btn")?.addEventListener("click", () => {
+      const id = selectedCardDesignId || window.LuminaApp.getCardGraphicDesign?.() || "classic";
+      window.LuminaApp.saveCardGraphicDesign?.(id);
+      const meta = (window.LuminaSyllabus.cardGraphicDesigns || []).find((t) => t.id === id);
+      window.LuminaToast?.(`Applied "${meta?.name || id}" to Classes tabs for ALL users!`);
+    });
     document.getElementById("admin-syl-subject")?.addEventListener("change", renderLessonEditor);
     document.getElementById("admin-add-lesson-btn")?.addEventListener("click", addNewLesson);
     document.getElementById("refresh-users-btn")?.addEventListener("click", renderLoggedInUsers);
@@ -2011,12 +2017,13 @@ Use uploaded image URL: ${url}`.trim();
     const teacherId = document.getElementById("rec-teacher").value;
     const lessonId = document.getElementById("rec-lesson").value;
     const crossTheory = document.getElementById("rec-cross-theory")?.checked || false;
-    const link = (document.getElementById("whole-tute-link-input")?.value || "").trim();
+    const rawInput = document.getElementById("whole-tute-link-input")?.value || "";
+    const links = rawInput.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const logEl = document.getElementById("whole-tute-log");
     const btn = document.getElementById("apply-whole-tute-btn");
 
-    if (!link) {
-      window.LuminaToast?.("Paste a Telegram group/message link or PDF URL first.");
+    if (!links.length) {
+      window.LuminaToast?.("Paste at least one Telegram tute link first.");
       return;
     }
 
@@ -2024,80 +2031,92 @@ Use uploaded image URL: ${url}`.trim();
     const backendUrl = (cfg.backendUrl || "https://lumina-edu-lk-core.onrender.com").replace(/\/$/, "");
 
     btn.disabled = true;
-    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Fetching Tutes...`;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Processing SM Tutes...`;
     logEl.classList.remove("hidden");
     const t0 = performance.now();
-    logEl.textContent = "⚡ Scanning Telegram group & uploading all tutes in parallel... 0.0s";
-    const timer = setInterval(() => {
-      const sec = ((performance.now() - t0) / 1000).toFixed(1);
-      logEl.textContent = `⚡ Scanning Telegram group & uploading all tutes in parallel... ${sec}s`;
-    }, 100);
+    const allSavedTutes = [];
+    const errors = [];
 
     try {
-      const res = await fetch(`${backendUrl}/api/v1/ingest/whole-tutes`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tute_link: link,
-          year,
-          category,
-          teacher_id: teacherId,
-          lesson_id: lessonId,
-          cross_theory: crossTheory,
-          filter_sinhala_only: true,
-          async_mode: true
-        })
-      });
-      const initData = await res.json();
-      if (!res.ok) { clearInterval(timer); throw new Error(initData.detail || "Failed to fetch tutes"); }
-      let data = initData;
-      if (initData.job_id) {
-        data = await pollIngestJob(backendUrl, initData.job_id, (prog) => {
-          const sec = ((performance.now() - t0) / 1000).toFixed(1);
-          logEl.textContent = `⚡ ${prog} (${sec}s)`;
-        });
-      }
-      clearInterval(timer);
+      for (let li = 0; li < links.length; li++) {
+        const link = links[li];
+        const prefixLbl = links.length > 1 ? `[Link ${li + 1}/${links.length}] ` : "";
+        logEl.textContent = `⚡ ${prefixLbl}Connecting to backend (Low-RAM 1-by-1 SM mode)...`;
 
-      const tutes = data.tutes || [];
-      // Mirror to Firebase RTDB client-side as guaranteed sync backup
-      if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && tutes.length) {
-        const keys = [`${year}_${category}_${teacherId}_${lessonId}`];
-        if (crossTheory && category === "revision") {
-          keys.push(`${year}_theory_${teacherId}_${lessonId}`);
-        }
-        for (const key of keys) {
-          const ref = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
-          const snap = await ref.once("value");
-          const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
-          const seen = new Set(existing.map((x) => x && x.url));
-          tutes.forEach((t) => {
-            if (t && t.url && !seen.has(t.url)) {
-              existing.push(t);
-              seen.add(t.url);
-            }
+        try {
+          const res = await fetch(`${backendUrl}/api/v1/ingest/whole-tutes`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tute_link: link,
+              year,
+              category,
+              teacher_id: teacherId,
+              lesson_id: lessonId,
+              cross_theory: crossTheory,
+              filter_sinhala_only: true,
+              async_mode: true
+            })
           });
-          await ref.set(existing);
+          const initData = await res.json();
+          if (!res.ok) throw new Error(initData.detail || "Failed to fetch tutes");
+          let data = initData;
+          if (initData.job_id) {
+            data = await pollIngestJob(backendUrl, initData.job_id, (prog) => {
+              const sec = ((performance.now() - t0) / 1000).toFixed(1);
+              logEl.textContent = `⚡ ${prefixLbl}${prog} (${sec}s)`;
+            });
+          }
+
+          const tutes = data.tutes || [];
+          allSavedTutes.push(...tutes);
+
+          // Mirror to Firebase RTDB client-side as guaranteed sync backup
+          if (window.LuminaFirebase.isLive && window.LuminaFirebase.db && tutes.length) {
+            const keys = [`${year}_${category}_${teacherId}_${lessonId}`];
+            if (crossTheory && category === "revision") {
+              keys.push(`${year}_theory_${teacherId}_${lessonId}`);
+            }
+            for (const key of keys) {
+              const ref = window.LuminaFirebase.db.ref(`lessonTutes/${key}`);
+              const snap = await ref.once("value");
+              const existing = Array.isArray(snap.val()) ? snap.val() : Object.values(snap.val() || {});
+              const seen = new Set(existing.map((x) => x && x.url));
+              tutes.forEach((t) => {
+                if (t && t.url && !seen.has(t.url)) {
+                  existing.push(t);
+                  seen.add(t.url);
+                }
+              });
+              await ref.set(existing);
+            }
+          }
+        } catch (linkErr) {
+          errors.push(`${prefixLbl}${linkErr.message}`);
         }
       }
 
       const sec = ((performance.now() - t0) / 1000).toFixed(2);
-      logEl.textContent = `⚡ Done in ${sec}s! Linked ${tutes.length} tute(s) to ALL recordings in this lesson:
-` +
-        tutes.map((t, i) => `  ${i + 1}. ${t.name}`).join("\n");
-      document.getElementById("whole-tute-link-input").value = "";
-      window.LuminaToast?.(`Linked ${tutes.length} whole-lesson tute(s) cleanly!`);
+      const summaryLines = [
+        `⚡ Done in ${sec}s! Processed & saved ${allSavedTutes.length} SM tute(s) to R2:`,
+        ...allSavedTutes.map((t, i) => `  ${i + 1}. ${t.name}`),
+        ...(errors.length ? ["", "⚠️ Skipped / Errors:", ...errors.map((e) => `  - ${e}`)] : [])
+      ];
+      logEl.textContent = summaryLines.join("\n");
+      if (allSavedTutes.length) {
+        document.getElementById("whole-tute-link-input").value = "";
+        window.LuminaToast?.(`Saved ${allSavedTutes.length} SM tute(s) to R2 & lesson!`);
+      } else if (errors.length) {
+        window.LuminaToast?.(`Tute upload error: ${errors[0]}`);
+      }
     } catch (err) {
-      clearInterval(timer);
       logEl.textContent = `Error: ${err.message}`;
-      window.LuminaToast?.(`Whole tute upload failed: ${err.message}`);
+      window.LuminaToast?.(`Tute upload failed: ${err.message}`);
     } finally {
       btn.disabled = false;
-      btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Attach Whole Tutes to Lesson`;
+      btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-down"></i> Fetch & Save SM Tutes to R2`;
     }
   }
-
-
 
   async function pollIngestJob(backendUrl, jobId, onProgress) {
     let networkRetries = 0;
@@ -2559,6 +2578,33 @@ Use uploaded image URL: ${url}`.trim();
         window.LuminaApp.saveUiDesign?.(selectedUiDesignId);
         renderThemePicker();
         window.LuminaToast?.(`UI design applied live for all users!`);
+      });
+    });
+    renderCardDesignPicker();
+  }
+
+  let selectedCardDesignId = null;
+  function renderCardDesignPicker() {
+    const grid = document.getElementById("admin-card-design-grid");
+    if (!grid) return;
+    selectedCardDesignId = selectedCardDesignId || window.LuminaApp.getCardGraphicDesign?.() || "classic";
+    const list = window.LuminaSyllabus.cardGraphicDesigns || [];
+    grid.innerHTML = list.map((d) => `
+      <button type="button" class="theme-card ${d.id === selectedCardDesignId ? "active" : ""}" data-card-design-pick="${d.id}">
+        <div class="theme-swatch card-design-swatch" style="background:${d.previewBg};"><span class="card-design-tag">${d.tag || ""}</span></div>
+        <div class="theme-card-title">
+          <span>${d.name}</span>
+          ${d.id === selectedCardDesignId ? `<i class="fa-solid fa-circle-check" style="color:var(--accent);"></i>` : ""}
+        </div>
+        <div class="theme-card-desc">${d.desc}</div>
+      </button>
+    `).join("");
+    grid.querySelectorAll("[data-card-design-pick]").forEach((card) => {
+      card.addEventListener("click", () => {
+        selectedCardDesignId = card.dataset.cardDesignPick;
+        window.LuminaApp.saveCardGraphicDesign?.(selectedCardDesignId);
+        renderCardDesignPicker();
+        window.LuminaToast?.(`Class card graphic design applied live for all users!`);
       });
     });
   }

@@ -2240,42 +2240,31 @@
     }
     updateVoiceLangLabel();
 
-    async function toggleVoice() {
-      if (isRecording) {
-        isRecording = false; micBtn.classList.remove("recording");
-        if (recognition) { try { recognition.stop(); } catch {} }
-        if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
-        return;
-      }
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (SpeechRec) {
-        try {
-          recognition = new SpeechRec();
-          recognition.lang = prefs.voiceLang || "si-LK";
-          recognition.interimResults = true;
-          const base = inputEl.value ? `${inputEl.value} ` : "";
-          recognition.onstart = () => { isRecording = true; micBtn.classList.add("recording"); };
-          recognition.onresult = (ev) => {
-            let t = "";
-            for (let i = ev.resultIndex; i < ev.results.length; i++) t += ev.results[i][0].transcript;
-            inputEl.value = base + t;
-            persistCurrentDraft();
-          };
-          recognition.onerror = recognition.onend = () => { isRecording = false; micBtn.classList.remove("recording"); };
-          recognition.start();
-          return;
-        } catch {}
-      }
+    async function startMediaRecorderVoice() {
       try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          window.LuminaToast?.("Microphone is not supported in this browser.");
+          return;
+        }
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioChunks = [];
-        mediaRecorder = new MediaRecorder(stream);
-        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) audioChunks.push(e.data); };
+        const preferredTypes = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];
+        let chosenType = "";
+        if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported) {
+          chosenType = preferredTypes.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) || "";
+        }
+        mediaRecorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+        const cleanMime = (mediaRecorder.mimeType || chosenType || "audio/webm").split(";")[0].trim();
+        const ext = cleanMime.includes("mp4") ? "m4a" : (cleanMime.includes("ogg") ? "ogg" : "webm");
+
+        mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
         mediaRecorder.onstop = async () => {
           stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+          if (!audioChunks.length) { updatePlaceholder(); return; }
+          const blob = new Blob(audioChunks, { type: cleanMime });
+          if (blob.size < 400) { updatePlaceholder(); return; }
           const fd = new FormData();
-          fd.append("audio", blob, "voice.webm");
+          fd.append("audio", blob, `voice.${ext}`);
           fd.append("lang", prefs.voiceLang || "si-LK");
           const headers = {};
           const tok = await getAuthToken();
@@ -2285,14 +2274,78 @@
             const res = await fetch(`${API_BASE}/api/ai/transcribe`, { method: "POST", headers, body: fd });
             if (res.ok) {
               const d = await res.json();
-              if (d.text) { inputEl.value = inputEl.value ? `${inputEl.value} ${d.text}` : d.text; persistCurrentDraft(); }
+              if (d.text) {
+                inputEl.value = inputEl.value ? `${inputEl.value} ${d.text}` : d.text;
+                persistCurrentDraft();
+                inputEl.focus();
+              } else {
+                window.LuminaToast?.("Could not hear speech clearly. Try again.");
+              }
+            } else {
+              window.LuminaToast?.("Voice transcription failed. Please try again.");
             }
+          } catch {
+            window.LuminaToast?.("Voice transcription error. Check connection.");
           } finally { updatePlaceholder(); }
         };
-        mediaRecorder.start();
+        mediaRecorder.start(250);
         isRecording = true;
         micBtn.classList.add("recording");
-      } catch { window.LuminaToast?.("Voice typing සඳහා Microphone permission අවශ්‍යයි."); }
+        inputEl.placeholder = "Listening... Tap mic to finish";
+      } catch {
+        isRecording = false;
+        micBtn.classList.remove("recording");
+        updatePlaceholder();
+        window.LuminaToast?.("Voice typing සඳහා Microphone permission අවශ්‍යයි.");
+      }
+    }
+
+    async function toggleVoice() {
+      if (isRecording) {
+        isRecording = false; micBtn.classList.remove("recording");
+        if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
+        if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch {} }
+        return;
+      }
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+      const SpeechRec = !isIOS ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+      if (SpeechRec) {
+        try {
+          recognition = new SpeechRec();
+          recognition.lang = prefs.voiceLang || "si-LK";
+          recognition.interimResults = true;
+          let gotResult = false;
+          const base = inputEl.value ? `${inputEl.value} ` : "";
+          recognition.onstart = () => {
+            isRecording = true;
+            micBtn.classList.add("recording");
+            inputEl.placeholder = "Listening... Tap mic to stop";
+          };
+          recognition.onresult = (ev) => {
+            gotResult = true;
+            let t = "";
+            for (let i = ev.resultIndex; i < ev.results.length; i++) t += ev.results[i][0].transcript;
+            inputEl.value = base + t;
+            persistCurrentDraft();
+          };
+          recognition.onerror = (ev) => {
+            isRecording = false;
+            micBtn.classList.remove("recording");
+            updatePlaceholder();
+            if (!gotResult && ev?.error !== "aborted") {
+              startMediaRecorderVoice();
+            }
+          };
+          recognition.onend = () => {
+            isRecording = false;
+            micBtn.classList.remove("recording");
+            updatePlaceholder();
+          };
+          recognition.start();
+          return;
+        } catch {}
+      }
+      await startMediaRecorderVoice();
     }
 
     // ------------------------------------------------------------------

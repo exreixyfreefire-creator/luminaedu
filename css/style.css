@@ -3631,3 +3631,267 @@ html[data-ui-design="arctic-mist"] { --bg-base: #eef2f6; --text-primary: #0f172a
 }
 .vis-mini-chk input { width: 15px; height: 15px; accent-color: var(--accent); }
 .lesson-tutes-top-btn { margin-bottom: 10px; }
+
+/* ============================================================================
+   10 DISTINCT GRAPHIC CLASS CARD DESIGNS (Classes Stage Cards ONLY)
+   Bottom Navigation Bar & Color Themes Remain 100% Untouched!
+   ============================================================================ */
+.card-design-swatch { position: relative; display: flex; align-items: flex-end; justify-content: flex-end; padding: 6px; }
+.card-design-tag {
+  font-size: 0.65rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  padding: 2px 7px; border-radius: 999px; background: rgba(0, 0, 0, 0.55); color: #fff;
+}
+
+/* Default / Classic mode hides extra graphic art so Classic looks 100% identical */
+.cc-graphic-art, .cc-count-pill, .cc-graphic-cta { display: none; }
+.cc-card-content { display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 2; width: 100%; }
+.cc-pill-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Shared structural activation for all 10 graphic modes */
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .year-card,
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .class-action-card {
+  position: relative;
+  overflow: hidden;
+  min-height: 148px;
+  padding: 20px 18px;
+  text-align: left;
+  align-items: flex-start;
+  justify-content: center;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .year-card:active,
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .class-action-card:active {
+  transform: scale(0.985);
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-graphic-art {
+  display: block;
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 158px;
+  height: 112px;
+  opacity: 0.24;
+  pointer-events: none;
+  z-index: 1;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-graphic-art svg {
+  width: 100%; height: 100%;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-card-content {
+  max-width: 74%;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .card-icon-circle,
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-classic-sub,
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-arrow {
+  display: none;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-count-pill {
+  display: inline-flex; align-items: center;
+  padding: 4px 11px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 800;
+  background: rgba(0, 0, 0, 0.22); color: inherit;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .cc-graphic-cta {
+  display: block; margin: 4px 0 0; font-size: 0.78rem; opacity: 0.85; line-height: 1.35;
+}
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .year-card h3,
+html[data-card-design]:not([data-card-design="classic"]) #classes-stage .class-action-card h3 {
+  font-size: 1.16rem; font-weight: 800; line-height: 1.25; margin: 4px 0 0;
+}
+
+/* Subject accent variables */
+[data-subject-tone="physics"] { --cc-a: #0ea5e9; --cc-b: #0284c7; --cc-ink: #071926; }
+[data-subject-tone="chemistry"] { --cc-a: #facc15; --cc-b: #eab308; --cc-ink: #1c1404; }
+[data-subject-tone="biology"] { --cc-a: #22c55e; --cc-b: #15803d; --cc-ink: #ffffff; }
+[data-subject-tone="combined_maths"] { --cc-a: #3b82f6; --cc-b: #1d4ed8; --cc-ink: #ffffff; }
+
+/* 01. VIVID SUBJECT POSTER (Exact Screenshot Illustrated Banner Look) */
+html[data-card-design="poster-vivid"] #classes-stage .year-card,
+html[data-card-design="poster-vivid"] #classes-stage .class-action-card {
+  background: repeating-linear-gradient(135deg, rgba(255,255,255,0.06) 0 10px, transparent 10px 20px),
+              linear-gradient(135deg, var(--cc-a, #0ea5e9), var(--cc-b, #0284c7));
+  color: var(--cc-ink, #fff);
+  border: none;
+  border-radius: 22px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32);
+}
+html[data-card-design="poster-vivid"] #classes-stage .paper-tag,
+html[data-card-design="poster-vivid"] #classes-stage .year-badge {
+  background: rgba(0, 0, 0, 0.16); color: inherit; border: none; font-weight: 800;
+}
+html[data-card-design="poster-vivid"] #classes-stage .cc-graphic-art { opacity: 0.28; color: var(--cc-ink, #fff); }
+html[data-card-design="poster-vivid"] #classes-stage p { color: inherit !important; opacity: 0.88; }
+
+/* 02. TECHNICAL BLUEPRINT (CAD Grid + Corner Crosshairs + Wireframe Art) */
+html[data-card-design="blueprint-grid"] #classes-stage .year-card,
+html[data-card-design="blueprint-grid"] #classes-stage .class-action-card {
+  background-color: #07172e;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.13) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.13) 1px, transparent 1px);
+  background-size: 20px 20px;
+  border: 1.5px dashed rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+  color: #e0f2fe;
+}
+html[data-card-design="blueprint-grid"] #classes-stage .year-card::before,
+html[data-card-design="blueprint-grid"] #classes-stage .class-action-card::before {
+  content: "+"; position: absolute; top: 6px; right: 10px; font-family: monospace; color: var(--cc-a, #38bdf8); font-weight: 900;
+}
+html[data-card-design="blueprint-grid"] #classes-stage .paper-tag,
+html[data-card-design="blueprint-grid"] #classes-stage .year-badge,
+html[data-card-design="blueprint-grid"] #classes-stage .cc-count-pill {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+  background: rgba(56, 189, 248, 0.14); color: var(--cc-a, #38bdf8);
+  border: 1px solid var(--cc-a, #38bdf8); border-radius: 4px;
+}
+html[data-card-design="blueprint-grid"] #classes-stage .cc-graphic-art { color: var(--cc-a, #38bdf8); opacity: 0.35; }
+
+/* 03. NEO-BRUTALIST POP (Chunky Frame + Hard Offset Shadow + Sticker Pills) */
+html[data-card-design="neo-brutal"] #classes-stage .year-card,
+html[data-card-design="neo-brutal"] #classes-stage .class-action-card {
+  background: var(--cc-a, #facc15);
+  color: #09090b;
+  border: 3px solid #09090b;
+  border-radius: 8px;
+  box-shadow: 6px 6px 0 #09090b;
+}
+html[data-card-design="neo-brutal"] #classes-stage .paper-tag,
+html[data-card-design="neo-brutal"] #classes-stage .year-badge,
+html[data-card-design="neo-brutal"] #classes-stage .cc-count-pill {
+  background: #ffffff; color: #09090b; border: 2px solid #09090b;
+  border-radius: 6px; box-shadow: 2px 2px 0 #09090b; font-weight: 900;
+}
+html[data-card-design="neo-brutal"] #classes-stage .cc-graphic-art { color: #09090b; opacity: 0.22; }
+html[data-card-design="neo-brutal"] #classes-stage p { color: #09090b !important; font-weight: 600; }
+
+/* 04. SPLIT MEDIA RIBBON (Left Solid Graphic Band + Right Frosted Dark Content) */
+html[data-card-design="split-banner"] #classes-stage .year-card,
+html[data-card-design="split-banner"] #classes-stage .class-action-card {
+  background: linear-gradient(90deg, var(--cc-a, #38bdf8) 0 88px, rgba(15, 23, 42, 0.92) 88px 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding-left: 104px;
+  color: #f8fafc;
+}
+html[data-card-design="split-banner"] #classes-stage .cc-card-content { max-width: 100%; }
+html[data-card-design="split-banner"] #classes-stage .cc-graphic-art {
+  left: -4px; right: auto; width: 92px; height: 92px;
+  color: var(--cc-ink, #fff); opacity: 0.85;
+}
+html[data-card-design="split-banner"] #classes-stage .paper-tag,
+html[data-card-design="split-banner"] #classes-stage .year-badge {
+  background: rgba(255, 255, 255, 0.1); color: var(--cc-a, #38bdf8);
+}
+
+/* 05. CYBER CIRCUIT HUD (Chamfered Sci-Fi Corners + Neon Edge Trace) */
+html[data-card-design="neon-cyber"] #classes-stage .year-card,
+html[data-card-design="neon-cyber"] #classes-stage .class-action-card {
+  background: linear-gradient(145deg, #060913 0%, #0f172a 100%);
+  border: 1px solid var(--cc-a, #38bdf8);
+  border-left: 5px solid var(--cc-a, #38bdf8);
+  border-radius: 4px;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+  box-shadow: inset 0 0 28px color-mix(in srgb, var(--cc-a, #38bdf8) 18%, transparent);
+  color: #f8fafc;
+}
+html[data-card-design="neon-cyber"] #classes-stage .paper-tag,
+html[data-card-design="neon-cyber"] #classes-stage .year-badge,
+html[data-card-design="neon-cyber"] #classes-stage .cc-count-pill {
+  background: color-mix(in srgb, var(--cc-a, #38bdf8) 20%, transparent);
+  color: var(--cc-a, #38bdf8); border: 1px solid var(--cc-a, #38bdf8); border-radius: 3px;
+}
+html[data-card-design="neon-cyber"] #classes-stage .cc-graphic-art {
+  color: var(--cc-a, #38bdf8); opacity: 0.34; filter: drop-shadow(0 0 8px var(--cc-a, #38bdf8));
+}
+
+/* 06. LIQUID AURORA MESH (Pillowy 28px Glass + Multi-Radial Aurora Blobs) */
+html[data-card-design="aurora-mesh"] #classes-stage .year-card,
+html[data-card-design="aurora-mesh"] #classes-stage .class-action-card {
+  background:
+    radial-gradient(circle at 85% 20%, color-mix(in srgb, var(--cc-a, #38bdf8) 55%, transparent), transparent 55%),
+    radial-gradient(circle at 15% 90%, color-mix(in srgb, var(--cc-b, #8b5cf6) 45%, transparent), transparent 60%),
+    rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 28px;
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 16px 34px rgba(0, 0, 0, 0.28);
+  color: #fff;
+}
+html[data-card-design="aurora-mesh"] #classes-stage .cc-graphic-art { color: #fff; opacity: 0.25; }
+
+/* 07. MAGAZINE EDITORIAL (Tall Accent Spine + Hairline Divider + Clean Print Aesthetic) */
+html[data-card-design="editorial-mag"] #classes-stage .year-card,
+html[data-card-design="editorial-mag"] #classes-stage .class-action-card {
+  background: #12141c;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-left: 8px solid var(--cc-a, #f59e0b);
+  border-radius: 6px 20px 20px 6px;
+  color: #f8fafc;
+  padding: 22px 20px;
+}
+html[data-card-design="editorial-mag"] #classes-stage .year-card h3,
+html[data-card-design="editorial-mag"] #classes-stage .class-action-card h3 {
+  font-family: Georgia, "Times New Roman", serif;
+  letter-spacing: -0.01em;
+  font-size: 1.24rem;
+}
+html[data-card-design="editorial-mag"] #classes-stage .cc-graphic-art { color: var(--cc-a, #f59e0b); opacity: 0.18; }
+
+/* 08. SCULPTED 3D EMBOSSED (Tactile Soft Neumorphic Depth) */
+html[data-card-design="neumorph-soft"] #classes-stage .year-card,
+html[data-card-design="neumorph-soft"] #classes-stage .class-action-card {
+  background: linear-gradient(145deg, #1b2436, #101624);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  box-shadow: 9px 9px 22px rgba(0, 0, 0, 0.55), -5px -5px 14px rgba(255, 255, 255, 0.05), inset 0 1px 1px rgba(255, 255, 255, 0.14);
+  color: #f1f5f9;
+}
+html[data-card-design="neumorph-soft"] #classes-stage .paper-tag,
+html[data-card-design="neumorph-soft"] #classes-stage .year-badge,
+html[data-card-design="neumorph-soft"] #classes-stage .cc-count-pill {
+  background: #0d1320;
+  color: var(--cc-a, #38bdf8);
+  box-shadow: inset 3px 3px 6px rgba(0, 0, 0, 0.65), inset -2px -2px 5px rgba(255, 255, 255, 0.05);
+}
+html[data-card-design="neumorph-soft"] #classes-stage .cc-graphic-art { color: var(--cc-a, #38bdf8); opacity: 0.24; }
+
+/* 09. DYNAMIC DIAGONAL SLASH (Geometric Angled Color Wedge on Right) */
+html[data-card-design="diagonal-slash"] #classes-stage .year-card,
+html[data-card-design="diagonal-slash"] #classes-stage .class-action-card {
+  background: #0f172a;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  color: #f8fafc;
+}
+html[data-card-design="diagonal-slash"] #classes-stage .year-card::before,
+html[data-card-design="diagonal-slash"] #classes-stage .class-action-card::before {
+  content: "";
+  position: absolute; inset: 0;
+  background: linear-gradient(135deg, var(--cc-a, #0ea5e9), var(--cc-b, #0284c7));
+  clip-path: polygon(68% 0, 100% 0, 100% 100%, 52% 100%);
+  z-index: 0;
+}
+html[data-card-design="diagonal-slash"] #classes-stage .cc-graphic-art {
+  color: var(--cc-ink, #fff); opacity: 0.72; right: 2px; width: 136px;
+}
+
+/* 10. PRISM HOLOGRAPHIC FOIL (Iridescent Border + Foil Sheen Band) */
+html[data-card-design="hologram-foil"] #classes-stage .year-card,
+html[data-card-design="hologram-foil"] #classes-stage .class-action-card {
+  background:
+    linear-gradient(125deg, rgba(56,189,248,0.16), rgba(192,132,252,0.18), rgba(251,113,133,0.14), rgba(251,191,36,0.14)) padding-box,
+    linear-gradient(135deg, #38bdf8, #c084fc, #fb7185, #fbbf24) border-box;
+  background-color: #0b0f1c;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  box-shadow: 0 12px 30px rgba(139, 92, 246, 0.22);
+  color: #fff;
+}
+html[data-card-design="hologram-foil"] #classes-stage .paper-tag,
+html[data-card-design="hologram-foil"] #classes-stage .year-badge {
+  background: linear-gradient(135deg, rgba(56,189,248,0.28), rgba(192,132,252,0.28));
+  color: #fff; border: 1px solid rgba(255, 255, 255, 0.28);
+}
+html[data-card-design="hologram-foil"] #classes-stage .cc-graphic-art { color: #e879f9; opacity: 0.30; }

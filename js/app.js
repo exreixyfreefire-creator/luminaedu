@@ -461,6 +461,120 @@ window.LuminaApp = (() => {
       window.LuminaFirebase.db.ref("config/uiDesign").set(designId).catch(() => {});
     }
   }
+
+  function getCardGraphicDesign() {
+    return localStorage.getItem("lumina_user_card_design") || localStorage.getItem("lumina_card_design") || "classic";
+  }
+
+  function applyCardGraphicDesign(designId, isUserPick = false) {
+    const id = designId || "classic";
+    if (isUserPick) localStorage.setItem("lumina_user_card_design", id);
+    localStorage.setItem("lumina_card_design", id);
+    document.documentElement.dataset.cardDesign = id;
+    renderSettingsCardDesignPicker();
+  }
+
+  function saveCardGraphicDesign(designId) {
+    applyCardGraphicDesign(designId, false);
+    try { localStorage.removeItem("lumina_user_card_design"); } catch {}
+    if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
+      window.LuminaFirebase.db.ref("config/cardGraphicDesign").set(designId).catch(() => {});
+    }
+  }
+
+  function renderSettingsCardDesignPicker() {
+    const grid = document.getElementById("settings-card-design-grid");
+    if (!grid) return;
+    const currentId = getCardGraphicDesign();
+    const list = window.LuminaSyllabus?.cardGraphicDesigns || [];
+    grid.innerHTML = list.map((d) => `
+      <button type="button" class="theme-card ${d.id === currentId ? "active" : ""}" data-settings-card-design="${d.id}">
+        <div class="theme-swatch card-design-swatch" style="background:${d.previewBg};"><span class="card-design-tag">${d.tag || ""}</span></div>
+        <div class="theme-card-title">
+          <span>${d.name}</span>
+          ${d.id === currentId ? `<i class="fa-solid fa-circle-check" style="color:var(--accent);"></i>` : ""}
+        </div>
+        <div class="theme-card-desc">${d.desc}</div>
+      </button>
+    `).join("");
+    grid.querySelectorAll("[data-settings-card-design]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const picked = btn.dataset.settingsCardDesign;
+        applyCardGraphicDesign(picked, true);
+        const meta = list.find((x) => x.id === picked);
+        window.LuminaToast?.(`Applied "${meta?.name || picked}" to Classes tabs!`);
+      });
+    });
+  }
+
+  function getSubjectGraphicSvg(kind) {
+    if (kind === "physics") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(30 64 60)"/>
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(-30 64 60)"/>
+        <ellipse cx="64" cy="60" rx="44" ry="18" transform="rotate(90 64 60)"/>
+        <circle cx="64" cy="60" r="8" fill="currentColor" stroke="none"/>
+        <path d="M122 34 C132 14, 146 14, 152 34 C158 54, 170 54, 176 34"/>
+        <path d="M124 88 L142 62 L152 80 L172 56"/>
+      </svg>`;
+    }
+    if (kind === "chemistry") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M48 20 H76 M54 20 V48 L30 92 C27 98 31 104 38 104 H86 C93 104 97 98 94 92 L70 48 V20"/>
+        <path d="M40 76 H84" stroke-dasharray="6 6"/>
+        <circle cx="54" cy="88" r="3" fill="currentColor" stroke="none"/>
+        <circle cx="68" cy="92" r="2.5" fill="currentColor" stroke="none"/>
+        <polygon points="140,22 164,36 164,62 140,76 116,62 116,36"/>
+        <circle cx="140" cy="49" r="11"/>
+        <line x1="118" y1="92" x2="152" y2="92"/>
+        <circle cx="114" cy="92" r="4" fill="currentColor" stroke="none"/>
+        <circle cx="158" cy="92" r="7"/>
+      </svg>`;
+    }
+    if (kind === "biology") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M42 18 C82 36, 82 54, 42 72 C24 80, 24 98, 42 106"/>
+        <path d="M84 18 C44 36, 44 54, 84 72 C102 80, 102 98, 84 106"/>
+        <line x1="52" y1="32" x2="74" y2="32"/>
+        <line x1="54" y1="54" x2="72" y2="54"/>
+        <line x1="46" y1="86" x2="80" y2="86"/>
+        <path d="M118 98 C118 52, 140 24, 168 18 C166 56, 152 84, 118 98 Z"/>
+        <path d="M118 98 L154 44"/>
+      </svg>`;
+    }
+    if (kind === "combined_maths") {
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M42 22 C30 22, 30 36, 30 60 C30 84, 30 98, 18 98"/>
+        <path d="M92 26 H54 L76 60 L54 94 H92"/>
+        <path d="M112 22 V96 H172"/>
+        <path d="M118 88 Q144 16, 168 88"/>
+      </svg>`;
+    }
+    if (kind === "theory" || kind === "revision" || kind === "rapid_revision" || kind === "papers") {
+      if (kind === "papers") {
+        return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="34" y="18" width="66" height="84" rx="10"/>
+          <line x1="50" y1="40" x2="84" y2="40"/><line x1="50" y1="56" x2="84" y2="56"/><line x1="50" y1="72" x2="72" y2="72"/>
+          <circle cx="136" cy="68" r="24"/><path d="M126 68 L134 76 L148 58"/>
+        </svg>`;
+      }
+      if (kind === "revision" || kind === "rapid_revision") {
+        return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="88,14 40,68 78,68 68,106 122,50 84,50"/>
+          <path d="M134 32 L156 32 M142 54 L166 54 M130 76 L154 76"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M32 28 C58 20, 82 24, 92 36 V100 C82 88, 58 84, 32 92 Z"/>
+        <path d="M152 28 C126 20, 102 24, 92 36 V100 C102 88, 126 84, 152 92 Z"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 180 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polygon points="90,18 158,48 90,78 22,48"/>
+      <path d="M46 60 V88 C46 98, 134 98, 134 88 V60"/>
+      <line x1="158" y1="48" x2="158" y2="86"/>
+    </svg>`;
+  }
   function saveSyllabusForSubject(subjectId, lessons) {
     const custom = JSON.parse(localStorage.getItem("lumina_custom_syllabus") || "{}");
     custom[subjectId] = lessons;
@@ -671,7 +785,7 @@ window.LuminaApp = (() => {
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.nav === viewName);
     });
-    if (viewName === "settings") renderAccountSwitcher();
+    if (viewName === "settings") { renderAccountSwitcher(); renderSettingsCardDesignPicker(); }
     updateBackButton();
     pushNavHistory();
   }
@@ -729,14 +843,17 @@ window.LuminaApp = (() => {
       const visibleYears = window.LuminaSyllabus.years.filter((y) => vis[y]?.visible !== false);
       stage.innerHTML = `
         <div class="year-grid">
-          ${visibleYears.map((y) => `
-            <button class="year-card" data-year="${y}">
-              <div>
-                <div class="year-badge">${y}</div>
-                <h3>${y} Theory + Revision & Papers</h3>
-                <p>2019 New Syllabus • Recordings & PDFs</p>
+          ${visibleYears.map((y, idx) => `
+            <button class="year-card" data-year="${y}" data-subject-tone="${["physics", "chemistry", "biology", "combined_maths"][idx % 4]}">
+              <div class="cc-graphic-art">${getSubjectGraphicSvg("year")}</div>
+              <div class="cc-card-content">
+                <div class="cc-pill-row">
+                  <span class="year-badge">${y} A/L BATCH</span>
+                </div>
+                <h3>${y} Theory + Revision &amp; Papers</h3>
+                <p>2019 New Syllabus • Recordings &amp; PDFs →</p>
               </div>
-              <i class="fa-solid fa-chevron-right" style="color:var(--accent);"></i>
+              <i class="fa-solid fa-chevron-right cc-arrow" style="color:var(--accent);"></i>
             </button>
           `).join("")}
         </div>
@@ -757,13 +874,20 @@ window.LuminaApp = (() => {
       );
       stage.innerHTML = `
         <div class="category-grid">
-          ${visibleCats.map((c) => `
-            <button class="class-action-card" data-cat="${c.id}">
-              <div class="card-icon-circle"><i class="fa-solid ${c.icon}"></i></div>
-              <h3>${navState.year} ${c.label}</h3>
-              <p class="muted">${c.desc}</p>
+          ${visibleCats.map((c) => {
+            const catTone = c.id === "theory" ? "physics" : (c.id === "revision" ? "chemistry" : (c.id === "rapid_revision" ? "biology" : "combined_maths"));
+            return `
+            <button class="class-action-card" data-cat="${c.id}" data-subject-tone="${catTone}">
+              <div class="cc-graphic-art">${getSubjectGraphicSvg(c.id)}</div>
+              <div class="cc-card-content">
+                <div class="card-icon-circle"><i class="fa-solid ${c.icon}"></i></div>
+                <div class="cc-pill-row"><span class="paper-tag">${navState.year} • ${c.label.toUpperCase()}</span></div>
+                <h3>${navState.year} ${c.label}</h3>
+                <p class="muted">${c.desc} →</p>
+              </div>
             </button>
-          `).join("")}
+          `;
+          }).join("")}
         </div>
       `;
       stage.querySelectorAll("[data-cat]").forEach((b) => {
@@ -796,14 +920,32 @@ window.LuminaApp = (() => {
             const cardTitle = navState.category === "rapid_revision"
               ? (t.rapidRevisionTitle || `${t.subjectName} Rapid Revision - ${t.name}`)
               : t.name;
+            const prefix = `${navState.year}_${navState.category}_${t.id}`;
+            let itemCount = 0;
+            Object.entries(liveResources || {}).forEach(([k, v]) => {
+              if (k === prefix || k.startsWith(prefix + "_")) {
+                itemCount += Array.isArray(v) ? v.length : Object.keys(v || {}).length;
+              }
+            });
+            const countLabel = navState.category === "papers" ? `${itemCount} Papers` : `${itemCount} Lessons`;
+            const ctaLine = navState.category === "papers"
+              ? "Click to open Full Paper & Main Paper classes →"
+              : "Click to browse syllabus units, recordings & tutes →";
             return `
-            <button class="class-action-card" data-teacher="${t.id}">
-              <div class="card-icon-circle" style="color:${t.accent};background:${t.accent}22;">
-                <i class="fa-solid ${t.icon}"></i>
+            <button class="class-action-card" data-teacher="${t.id}" data-subject-tone="${t.subjectId}">
+              <div class="cc-graphic-art">${getSubjectGraphicSvg(t.subjectId)}</div>
+              <div class="cc-card-content">
+                <div class="card-icon-circle" style="color:${t.accent};background:${t.accent}22;">
+                  <i class="fa-solid ${t.icon}"></i>
+                </div>
+                <div class="cc-pill-row">
+                  <span class="paper-tag">${t.subjectName.toUpperCase()} • ${navState.year} ${catLabelUpper}</span>
+                  <span class="cc-count-pill">${countLabel}</span>
+                </div>
+                <h3>${cardTitle}</h3>
+                <p class="muted cc-classic-sub">${navState.year} ${catLabelUpper}${navState.category === "papers" && t.papersSinhalaOnly ? " • Sinhala Medium" : ""}</p>
+                <p class="cc-graphic-cta">${ctaLine}</p>
               </div>
-              <div class="paper-tag" style="align-self:flex-start;">${t.subjectName}</div>
-              <h3>${cardTitle}</h3>
-              <p class="muted">${navState.year} ${catLabelUpper}${navState.category === "papers" && t.papersSinhalaOnly ? " • Sinhala Medium" : ""}</p>
             </button>
           `;
           }).join("")}
@@ -1524,6 +1666,7 @@ window.LuminaApp = (() => {
     if (cfg.infoBox) localStorage.setItem("lumina_info_box", JSON.stringify(cfg.infoBox));
     if (cfg.integrations) localStorage.setItem("lumina_integrations", JSON.stringify(cfg.integrations));
     if (cfg.uiDesign && !localStorage.getItem("lumina_user_ui_design")) applyUiDesign(cfg.uiDesign);
+    if (cfg.cardGraphicDesign && !localStorage.getItem("lumina_user_card_design")) applyCardGraphicDesign(cfg.cardGraphicDesign);
     if (cfg.uiColor) applyUiColor(cfg.uiColor);
   }
 
@@ -3124,6 +3267,7 @@ window.LuminaApp = (() => {
 
   function boot() {
     try { applyUiDesign(getUiDesign());
+    applyCardGraphicDesign(getCardGraphicDesign());
     initHomeThemePicker(); } catch (e) { console.error(e); }
     try { syncAdminButtonVisibility(null); } catch (e) { console.error(e); }
     try { window.LuminaPDFViewer?.init(); } catch (e) { console.error(e); }
@@ -3224,6 +3368,9 @@ window.LuminaApp = (() => {
     getUiDesign,
     saveUiDesign,
     applyUiDesign,
+    getCardGraphicDesign,
+    saveCardGraphicDesign,
+    applyCardGraphicDesign,
     applyUiColor,
     saveUiColor,
     switchView,

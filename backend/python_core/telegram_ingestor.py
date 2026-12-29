@@ -628,6 +628,7 @@ async def ingest_whole_tutes_from_telegram(
     lesson_id: str,
     max_files: int = 80,
     filter_sinhala_only: bool = True,
+    progress_cb=None,
 ) -> Dict:
     """
     Fetches ALL PDF tutes from:
@@ -729,15 +730,22 @@ async def ingest_whole_tutes_from_telegram(
     if not unique_docs:
         raise ValueError("No Sinhala Medium (SM) PDF tutes found at that Telegram link.")
 
+    import gc as _gc
     base_tmp = None  # Use standard /tmp disk (avoids Render 64MB /dev/shm limit)
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(1)  # Strict 1-by-1 Low-RAM mode for Render 512MB
     prefix = f"{year}/{category}/{teacher_id}/{lesson_id}/whole_tutes"
+    tutes: List[Dict] = []
+    total = len(unique_docs)
 
-    with tempfile.TemporaryDirectory(prefix="lumina_tutes_", dir=base_tmp) as tmpdir:
-        tmp = Path(tmpdir)
-
-        async def handle_one_tute(idx: int, fname: str, doc_msg) -> Dict:
-            display_name = clean_display_tute_name(fname, f"Unit Tute {idx + 1:02d}")
+    for idx, (fname, doc_msg) in enumerate(unique_docs):
+        display_name = clean_display_tute_name(fname, f"Unit Tute {idx + 1:02d}")
+        if callable(progress_cb):
+            try:
+                progress_cb(f"Processing SM Tute {idx + 1}/{total}: {display_name[:42]}...")
+            except Exception:
+                pass
+        with tempfile.TemporaryDirectory(prefix="lumina_tute_", dir=base_tmp) as tmpdir:
+            tmp = Path(tmpdir)
             _, cdn_url = await process_single_pdf(
                 client=client,
                 sem=sem,
@@ -748,14 +756,13 @@ async def ingest_whole_tutes_from_telegram(
                 object_key_prefix=prefix,
                 med=f"t{idx}",
             )
-            return {
+            tutes.append({
                 "id": f"tute_{doc_msg.id}_{idx}",
                 "name": display_name,
                 "url": cdn_url,
                 "date": time.strftime("%Y-%m-%d"),
-            }
-
-        tutes = list(await asyncio.gather(*(handle_one_tute(i, fn, m) for i, (fn, m) in enumerate(unique_docs))))
+            })
+        _gc.collect()
 
     return {
         "tutes": tutes,

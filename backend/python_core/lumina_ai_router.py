@@ -1217,20 +1217,29 @@ async def lumina_ai_transcribe_voice(
     raw_bytes = await audio.read()
     if not raw_bytes:
         raise HTTPException(status_code=400, detail="Empty audio recording.")
-    mime_type = audio.content_type or "audio/webm"
+    raw_mime = (audio.content_type or "audio/webm").split(";")[0].strip().lower()
+    if raw_mime in ("application/octet-stream", "", "audio/x-m4a"):
+        fname_l = (audio.filename or "").lower()
+        raw_mime = "audio/mp4" if (fname_l.endswith(".m4a") or fname_l.endswith(".mp4")) else ("audio/wav" if fname_l.endswith(".wav") else "audio/webm")
+    mime_type = raw_mime
     prompt = (
         f"Transcribe this voice recording verbatim. Preferred language hint: {lang}. "
-        "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text."
+        "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text with no quotes or explanation."
     )
     last_exc: Optional[Exception] = None
-    for candidate_model in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", TRANSCRIBE_MODEL, "gemini-2.5-flash-lite"):
+    for candidate_model in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", TRANSCRIBE_MODEL):
         try:
-            response = await client.aio.models.generate_content(
-                model=candidate_model,
-                contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
-                config=types.GenerateContentConfig(temperature=0.0),
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=candidate_model,
+                    contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
+                    config=types.GenerateContentConfig(temperature=0.0),
+                ),
+                timeout=25,
             )
-            return {"text": (response.text or "").strip()}
+            text_out = (response.text or "").strip()
+            if text_out:
+                return {"text": text_out}
         except Exception as exc:
             last_exc = exc
             if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
