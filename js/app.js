@@ -3423,8 +3423,8 @@ window.LuminaApp = (() => {
           });
         }
         try {
-          if (localStorage.getItem("lumina_app_ver") !== "12.6") {
-            localStorage.setItem("lumina_app_ver", "12.6");
+          if (localStorage.getItem("lumina_app_ver") !== "12.7") {
+            localStorage.setItem("lumina_app_ver", "12.7");
             if ("caches" in window) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
           }
         } catch {}

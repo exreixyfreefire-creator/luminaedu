@@ -42,35 +42,30 @@ except ImportError:
 router = APIRouter(prefix="/api/ai", tags=["Lumina AI"])
 
 MODEL_MAP = {
-    "fast": "gemini-3.5-flash-lite",
-    "balanced": "gemini-3.8-flash",
-    "deep": "gemini-4-hydrogen",
+    "fast": "gemini-2.5-flash-lite",
+    "balanced": "gemini-2.5-flash",
+    "deep": "gemini-2.5-pro",
 }
 FALLBACK_CHAINS = {
     "fast": [
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-3.1-flash-lite", False),
-        ("gemini-3.8-flash", False),
         ("gemini-2.5-flash-lite", False),
+        ("gemini-2.5-flash", False),
+        ("gemini-2.0-flash", False),
     ],
     "balanced": [
-        ("gemini-3.8-flash", False),
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-4-hydrogen", True),
-        ("gemini-3.1-flash-lite", False),
-        ("gemini-helium", True),
+        ("gemini-2.5-flash", False),
+        ("gemini-2.5-flash-lite", False),
+        ("gemini-2.0-flash", False),
     ],
     "deep": [
-        ("gemini-4-hydrogen", True),
-        ("gemini-3.8-flash", False),
-        ("gemini-helium", True),
-        ("gemini-3.5-flash-lite", False),
-        ("gemini-4-carbon", True),
+        ("gemini-2.5-pro", True),
+        ("gemini-2.5-flash", True),
+        ("gemini-2.5-flash-lite", False),
     ],
 }
-IMAGE_MODEL = "gemini-nano-banana-3"
-VIDEO_MODEL = "gemini-omni-1.2-flash"
-TRANSCRIBE_MODEL = "gemini-3.8-flash"
+IMAGE_MODEL = "gemini-2.5-flash-image-preview"
+VIDEO_MODEL = "veo-2.0-generate-001"
+TRANSCRIBE_MODEL = "gemini-2.5-flash-lite"
 
 MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 GITHUB_REPO = os.getenv("GITHUB_REPO", "exreixyfreefire-creator/luminaedu")
@@ -720,11 +715,14 @@ async def lumina_ai_chat(
             if use_code_exec and allow_search:
                 ce_cls = getattr(types, "ToolCodeExecution", None) or getattr(types, "CodeExecution", None)
                 t_list.append(types.Tool(code_execution=ce_cls() if ce_cls else {}))
-        return types.GenerateContentConfig(
-            system_instruction=dynamic_instruction,
-            tools=t_list if t_list else None,
-            temperature=0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
-        )
+        cfg_kwargs: dict[str, Any] = {
+            "system_instruction": dynamic_instruction,
+            "tools": t_list if t_list else None,
+            "temperature": 0.25 if (effective_mode == "deep" or workspace_mode == "task" or use_site_tools) else 0.7,
+        }
+        if effective_mode in ("fast", "balanced") and hasattr(types, "ThinkingConfig"):
+            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+        return types.GenerateContentConfig(**cfg_kwargs)
 
     chain = FALLBACK_CHAINS.get(effective_mode, FALLBACK_CHAINS["balanced"])
 
@@ -746,8 +744,8 @@ async def lumina_ai_chat(
             succeeded = False
             last_err: Optional[Exception] = None
 
-            first_token_timeout = 14.0 if effective_mode == "fast" else (18.0 if effective_mode == "balanced" else 26.0)
-            chunk_timeout = 22.0
+            first_token_timeout = 9.0 if effective_mode == "fast" else (12.0 if effective_mode == "balanced" else 20.0)
+            chunk_timeout = 18.0
 
             for candidate_model, allow_paid_tools in chain:
                 try:
@@ -916,11 +914,9 @@ ORIGINAL FILE (`{req.file_path}`):
     response = None
     last_exc: Optional[Exception] = None
     for candidate_model in (
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-4-hydrogen",
-        "gemini-3.1-flash-lite",
-        "gemini-helium",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
     ):
         try:
             response = await client.aio.models.generate_content(
@@ -1247,27 +1243,36 @@ async def lumina_ai_transcribe_voice(
         fname_l = (audio.filename or "").lower()
         raw_mime = "audio/mp4" if (fname_l.endswith(".m4a") or fname_l.endswith(".mp4")) else ("audio/wav" if fname_l.endswith(".wav") else "audio/webm")
     mime_type = raw_mime
+    lang_hint = "Sinhala (සිංහල)" if str(lang or "").lower().startswith("si") else str(lang or "Sinhala/English")
     prompt = (
-        f"Transcribe this voice recording verbatim. Preferred language hint: {lang}. "
-        "Support Sinhala, English, Tamil, and Singlish accurately. Return ONLY the clean transcribed text with no quotes or explanation."
+        f"Transcribe this audio recording verbatim and accurately. Primary language hint: {lang_hint}. "
+        "If the speaker speaks Sinhala, write clean natural Sinhala script (සිංහල). "
+        "If English or Tamil is spoken, write it accurately. "
+        "Return ONLY the transcribed text with no quotes, timestamps, or extra commentary."
     )
-    last_exc: Optional[Exception] = None
-    for candidate_model in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-hydrogen", TRANSCRIBE_MODEL):
+    t_cfg_kwargs: dict[str, Any] = {"temperature": 0.0}
+    if hasattr(types, "ThinkingConfig"):
+        t_cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    t_cfg = types.GenerateContentConfig(**t_cfg_kwargs)
+
+    last_err: Optional[Exception] = None
+    for candidate_model in ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"):
         try:
-            response = await asyncio.wait_for(
+            resp = await asyncio.wait_for(
                 client.aio.models.generate_content(
                     model=candidate_model,
-                    contents=[types.Part.from_bytes(data=raw_bytes, mime_type=mime_type), types.Part.from_text(text=prompt)],
-                    config=types.GenerateContentConfig(temperature=0.0),
+                    contents=[
+                        types.Part.from_bytes(data=raw_bytes, mime_type=mime_type),
+                        prompt,
+                    ],
+                    config=t_cfg,
                 ),
-                timeout=25,
+                timeout=12.0,
             )
-            text_out = (response.text or "").strip()
-            if text_out:
-                return {"text": text_out}
+            txt = (getattr(resp, "text", None) or "").strip()
+            if txt:
+                return {"text": txt, "model": candidate_model}
         except Exception as exc:
-            last_exc = exc
-            if any(k in str(exc) for k in ("429", "RESOURCE_EXHAUSTED", "quota", "not found", "NOT_FOUND", "403", "400", "503", "UNAVAILABLE", "overloaded", "high demand", "500", "INTERNAL", "deadline", "DEADLINE_EXCEEDED")):
-                continue
-            raise HTTPException(status_code=500, detail=f"Voice transcription failed: {exc}") from exc
-    raise HTTPException(status_code=500, detail=f"Voice transcription failed: {last_exc}")
+            last_err = exc
+            continue
+    raise HTTPException(status_code=500, detail=f"Voice transcription failed: {last_err}")

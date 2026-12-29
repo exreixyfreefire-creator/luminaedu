@@ -1205,7 +1205,14 @@
             <input type="file" id="lai-file-input" multiple accept="image/*,.pdf,audio/*,video/*,.zip" hidden />
             <button class="lai-circle-btn" id="lai-plus-btn" title="Tools, Photo, Video, Files">＋</button>
             <textarea class="lai-input" id="lai-input" rows="1" placeholder="Ask Lumina AI..."></textarea>
-            <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing">🎙️</button>
+            <button class="lai-mic-btn" id="lai-mic-btn" title="Voice Typing (Sinhala / English)" aria-label="Voice Typing">
+              <svg class="lai-mic-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                <path d="M5 10a7 7 0 0 0 14 0"></path>
+                <line x1="12" y1="17" x2="12" y2="21"></line>
+                <line x1="8.5" y1="21" x2="15.5" y2="21"></line>
+              </svg>
+            </button>
             <button class="lai-send-btn" id="lai-send-btn" title="Send">➤</button>
           </div>
         </div>
@@ -2116,7 +2123,10 @@
       if (!s.messages.length) { renderWelcome(); return; }
       s.messages.forEach((m, idx) => {
         if (m.role === "user") appendUserTurn(m.text, idx);
-        else appendModelTurn(m.text, { imageUrl: m.imageUrl, videoUrl: m.videoUrl });
+        else {
+          const t = appendModelTurn(m.text, { imageUrl: m.imageUrl, videoUrl: m.videoUrl });
+          if (Array.isArray(m.actions)) m.actions.forEach((a) => renderActionCard(t.body, a));
+        }
       });
     }
 
@@ -2285,20 +2295,29 @@
     }
     updateVoiceLangLabel();
 
+    let _backendWarmedAt = 0;
+    function warmLuminaBackend() {
+      const now = Date.now();
+      if (now - _backendWarmedAt < 90000) return;
+      _backendWarmedAt = now;
+      fetch(`${API_BASE}/health`, { method: "GET", cache: "no-store" }).catch(() => {});
+    }
+    setTimeout(warmLuminaBackend, 1200);
+
     async function startMediaRecorderVoice() {
+      warmLuminaBackend();
       try {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          window.LuminaToast?.("Microphone is not supported in this browser.");
-          return;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
         audioChunks = [];
-        const preferredTypes = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"];
+        const preferredTypes = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg"];
         let chosenType = "";
         if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported) {
           chosenType = preferredTypes.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) || "";
         }
-        mediaRecorder = chosenType ? new MediaRecorder(stream, { mimeType: chosenType }) : new MediaRecorder(stream);
+        const recOpts = chosenType ? { mimeType: chosenType, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+        try { mediaRecorder = new MediaRecorder(stream, recOpts); } catch { mediaRecorder = new MediaRecorder(stream); }
         const cleanMime = (mediaRecorder.mimeType || chosenType || "audio/webm").split(";")[0].trim();
         const ext = cleanMime.includes("mp4") ? "m4a" : (cleanMime.includes("ogg") ? "ogg" : "webm");
 
@@ -2307,36 +2326,41 @@
           stream.getTracks().forEach((t) => t.stop());
           if (!audioChunks.length) { updatePlaceholder(); return; }
           const blob = new Blob(audioChunks, { type: cleanMime });
-          if (blob.size < 400) { updatePlaceholder(); return; }
+          if (blob.size < 300) { updatePlaceholder(); return; }
           const fd = new FormData();
           fd.append("audio", blob, `voice.${ext}`);
           fd.append("lang", prefs.voiceLang || "si-LK");
           const headers = {};
           const tok = await getAuthToken();
           if (tok) headers["Authorization"] = `Bearer ${tok}`;
-          inputEl.placeholder = "Transcribing voice...";
+          inputEl.placeholder = "✨ Converting Sinhala voice...";
           try {
-            const res = await fetch(`${API_BASE}/api/ai/transcribe`, { method: "POST", headers, body: fd });
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = setTimeout(() => { try { ctrl?.abort(); } catch {} }, 18000);
+            const res = await fetch(`${API_BASE}/api/ai/transcribe`, { method: "POST", headers, body: fd, signal: ctrl?.signal });
+            clearTimeout(timer);
             if (res.ok) {
               const d = await res.json();
               if (d.text) {
                 inputEl.value = inputEl.value ? `${inputEl.value} ${d.text}` : d.text;
+                inputEl.style.height = "auto";
+                inputEl.style.height = Math.min(130, inputEl.scrollHeight) + "px";
                 persistCurrentDraft();
                 inputEl.focus();
               } else {
-                window.LuminaToast?.("Could not hear speech clearly. Try again.");
+                window.LuminaToast?.("කටහඬ හරියට ඇහුනේ නෑ — ආයෙත් try කරන්න.");
               }
             } else {
-              window.LuminaToast?.("Voice transcription failed. Please try again.");
+              window.LuminaToast?.("Voice transcription failed. ආයෙත් try කරන්න.");
             }
           } catch {
-            window.LuminaToast?.("Voice transcription error. Check connection.");
+            window.LuminaToast?.("Server එක wake වෙනවා — තත්පර කිහිපයකින් ආයෙත් try කරන්න.");
           } finally { updatePlaceholder(); }
         };
-        mediaRecorder.start(250);
+        mediaRecorder.start(200);
         isRecording = true;
         micBtn.classList.add("recording");
-        inputEl.placeholder = "Listening... Tap mic to finish";
+        inputEl.placeholder = "🎙️ Listening (Sinhala)... Tap mic to finish";
       } catch {
         isRecording = false;
         micBtn.classList.remove("recording");
@@ -2352,36 +2376,63 @@
         if (mediaRecorder && mediaRecorder.state !== "inactive") { try { mediaRecorder.stop(); } catch {} }
         return;
       }
-      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-      const SpeechRec = !isIOS ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
+      warmLuminaBackend();
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (SpeechRec) {
         try {
           recognition = new SpeechRec();
           recognition.lang = prefs.voiceLang || "si-LK";
           recognition.interimResults = true;
+          recognition.continuous = false;
+          let started = false;
           let gotResult = false;
+          let fellBack = false;
           const base = inputEl.value ? `${inputEl.value} ` : "";
+
+          const startWatchdog = setTimeout(() => {
+            if (!started && !fellBack) {
+              fellBack = true;
+              try { recognition?.abort?.(); } catch {}
+              recognition = null;
+              startMediaRecorderVoice();
+            }
+          }, 1800);
+
           recognition.onstart = () => {
+            started = true;
+            clearTimeout(startWatchdog);
             isRecording = true;
             micBtn.classList.add("recording");
-            inputEl.placeholder = "Listening... Tap mic to stop";
+            inputEl.placeholder = "Listening (Sinhala)... Speak now";
           };
           recognition.onresult = (ev) => {
             gotResult = true;
-            let t = "";
-            for (let i = ev.resultIndex; i < ev.results.length; i++) t += ev.results[i][0].transcript;
-            inputEl.value = base + t;
+            let finalText = "";
+            let interimText = "";
+            for (let i = 0; i < ev.results.length; i++) {
+              const seg = ev.results[i][0]?.transcript || "";
+              if (ev.results[i].isFinal) finalText += seg;
+              else interimText += seg;
+            }
+            inputEl.value = base + finalText + interimText;
+            inputEl.style.height = "auto";
+            inputEl.style.height = Math.min(130, inputEl.scrollHeight) + "px";
             persistCurrentDraft();
           };
           recognition.onerror = (ev) => {
+            clearTimeout(startWatchdog);
             isRecording = false;
             micBtn.classList.remove("recording");
             updatePlaceholder();
-            if (!gotResult && ev?.error !== "aborted") {
+            if (!gotResult && !fellBack && ev?.error !== "aborted" && ev?.error !== "not-allowed") {
+              fellBack = true;
               startMediaRecorderVoice();
+            } else if (ev?.error === "not-allowed") {
+              window.LuminaToast?.("Voice typing සඳහා Microphone permission දෙන්න.");
             }
           };
           recognition.onend = () => {
+            clearTimeout(startWatchdog);
             isRecording = false;
             micBtn.classList.remove("recording");
             updatePlaceholder();
@@ -2545,6 +2596,30 @@ ${rawInput}`
         "කාඩ් ඩිසයින්", "ටැබ් ඩිසයින්", "classes ටැබ්", "class card", "classes card",
         "liquid glass card", "classes tabs"
       ];
+      const colorQuickTriggers = [
+        "ui color", "ui colour", "ui එකේ පාට", "ui එකෙ පාට", "පාට මාරු", "පාට වෙනස්",
+        "පාට සෙට්", "කලර්ස්", "කලර් මාරු", "change color", "color palette", "ඇප් එකේ පාට"
+      ];
+      if (!pendingFiles.length && colorQuickTriggers.some((t) => lowQuick.includes(t))) {
+        const session = getActiveSession();
+        inputEl.value = "";
+        session.messages.push({ role: "user", text: rawInput });
+        appendUserTurn(rawInput, session.messages.length - 1);
+        const replyText = "මෙන්න Lumina Edu LK ඇප් එකේ UI එකට ලස්සනම පාට 5ක්! ඕනෑම පාටක් click කළ ගමන් මුළු ඇප් එකේම UI පාට ඒ පාටට හැරෙනවා.";
+        const actionObj = {
+          action: "suggest_ui_colors",
+          args: { summary: "කැමති පාටක් උඩ click කළ ගමන් මුළු Lumina Edu LK ඇප් එකේම UI පාට මාරු වෙනවා!" }
+        };
+        session.messages.push({ role: "model", text: replyText, actions: [actionObj] });
+        if (session.title === "New Chat") session.title = "UI Color Switcher";
+        session.updatedAt = Date.now();
+        saveJson(keyChats(), sessions.slice(0, 60));
+        const turn = appendModelTurn(replyText);
+        renderActionCard(turn.body, actionObj);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return;
+      }
+
       if (!pendingFiles.length && cardDesignTriggers.some((t) => lowQuick.includes(t))) {
         const session = getActiveSession();
         inputEl.value = "";
@@ -2796,7 +2871,7 @@ ${rawInput}`
           saveJson(keyLibrary(), libraryItems.slice(0, 40));
         }
 
-        session.messages.push({ role: "user", text: userLabel }, { role: "model", text: targetText });
+        session.messages.push({ role: "user", text: userLabel }, { role: "model", text: targetText, actions: pendingActions.length ? pendingActions : undefined });
         saveJson(keyChats(), sessions.slice(0, 60));
 
         notifyCompletion(
@@ -2853,6 +2928,7 @@ ${rawInput}`
 
     // Open/Close & Bindings
     function openShell() {
+      warmLuminaBackend();
       refreshUserAvatar();
       shell.classList.add("open");
       syncFabVisibility();
