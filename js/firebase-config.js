@@ -97,6 +97,11 @@ window.LuminaFirebase = (() => {
   let isLive = false;
   let currentUser = null;
   let currentProfile = null;
+  let serverTimeOffset = 0;
+  let presenceUid = null;
+  let presenceHeartbeatTimer = null;
+  let presenceLifecycleBound = false;
+  const sessionConnId = `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   let lastActiveUid = null;
   let pendingSignupData = null;
   const authReadyListeners = [];
@@ -148,12 +153,39 @@ window.LuminaFirebase = (() => {
       }
     });
 
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && auth && auth.currentUser) {
-        auth.currentUser.getIdToken(true).catch(() => {});
-        setPresence(auth.currentUser.uid, true);
-      }
-    });
+    if (db) {
+      db.ref(".info/serverTimeOffset").on("value", (snap) => {
+        serverTimeOffset = Number(snap.val() || 0);
+      });
+    }
+
+    if (!presenceLifecycleBound) {
+      presenceLifecycleBound = true;
+      const markVisibleOnline = () => {
+        const activeUid = currentProfile?.uid || auth?.currentUser?.uid || presenceUid;
+        if (!activeUid || !db) return;
+        try { db.goOnline(); } catch {}
+        try { auth?.currentUser?.getIdToken?.(true)?.catch?.(() => {}); } catch {}
+        setPresence(activeUid, true);
+      };
+      const markHiddenOffline = () => {
+        const activeUid = currentProfile?.uid || auth?.currentUser?.uid || presenceUid;
+        if (!activeUid || !db) return;
+        setPresence(activeUid, false);
+      };
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          markVisibleOnline();
+        } else {
+          markHiddenOffline();
+        }
+      });
+      window.addEventListener("focus", markVisibleOnline);
+      window.addEventListener("pageshow", markVisibleOnline);
+      window.addEventListener("online", markVisibleOnline);
+      window.addEventListener("pagehide", markHiddenOffline);
+      window.addEventListener("beforeunload", markHiddenOffline);
+    }
 
     auth.onAuthStateChanged(async (user) => {
       if (!user) {
@@ -310,29 +342,98 @@ window.LuminaFirebase = (() => {
     });
   }
 
+  function stopPresenceHeartbeat() {
+    if (presenceHeartbeatTimer) {
+      clearInterval(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+    }
+  }
+
+  function writeOnlinePresence(uid) {
+    if (!db || !uid) return;
+    const ts = firebase.database.ServerValue.TIMESTAMP;
+    const presRef = db.ref(`presence/${uid}`);
+    const connRef = presRef.child(`connections/${sessionConnId}`);
+    const userRef = db.ref(`users/${uid}`);
+    // On abrupt disconnect, ONLY remove THIS device's connection + update lastSeen (never clobber other active devices!)
+    try {
+      connRef.onDisconnect().remove().catch(() => {});
+      presRef.child("lastSeen").onDisconnect().set(ts).catch(() => {});
+      userRef.child("lastSeen").onDisconnect().set(ts).catch(() => {});
+    } catch {}
+    try {
+      connRef.set({ ts }).catch(() => {});
+      presRef.update({ online: true, lastSeen: ts, heartbeatAt: ts }).catch(() => {});
+      userRef.update({ online: true, lastSeen: ts }).catch(() => {});
+    } catch {}
+  }
+
+  function writeOfflinePresence(uid) {
+    if (!db || !uid) return;
+    const ts = firebase.database.ServerValue.TIMESTAMP;
+    const presRef = db.ref(`presence/${uid}`);
+    const connRef = presRef.child(`connections/${sessionConnId}`);
+    const userRef = db.ref(`users/${uid}`);
+    try { connRef.onDisconnect().cancel().catch(() => {}); } catch {}
+    try { connRef.remove().catch(() => {}); } catch {}
+    // Check if any OTHER device still has an active connection before flipping online:false
+    presRef.child("connections").once("value").then((snap) => {
+      const conns = snap.val() || {};
+      delete conns[sessionConnId];
+      const nowSrv = Date.now() + serverTimeOffset;
+      const hasOtherLiveConn = Object.values(conns).some((c) => {
+        const cts = Number(c?.ts || 0);
+        return cts > 0 && (nowSrv - cts) < 95000;
+      });
+      if (!hasOtherLiveConn) {
+        presRef.update({ online: false, lastSeen: ts }).catch(() => {});
+        userRef.update({ online: false, lastSeen: ts }).catch(() => {});
+      } else {
+        presRef.update({ lastSeen: ts }).catch(() => {});
+      }
+    }).catch(() => {
+      presRef.update({ online: false, lastSeen: ts }).catch(() => {});
+      userRef.update({ online: false, lastSeen: ts }).catch(() => {});
+    });
+  }
+
   function setupRealtimePresence(uid) {
     if (!db || !uid) return;
+    if (presenceUid && presenceUid !== uid) {
+      writeOfflinePresence(presenceUid);
+    }
+    presenceUid = uid;
+    stopPresenceHeartbeat();
     const connectedRef = db.ref(".info/connected");
-    const presRef = db.ref(`presence/${uid}`);
-    const userRef = db.ref(`users/${uid}`);
     connectedRef.off();
     connectedRef.on("value", (snap) => {
       if (snap.val() === true) {
-        const offlineState = { online: false, lastSeen: firebase.database.ServerValue.TIMESTAMP };
-        const onlineState = { online: true, lastSeen: firebase.database.ServerValue.TIMESTAMP };
-        presRef.onDisconnect().update(offlineState).catch(() => {});
-        userRef.onDisconnect().update(offlineState).catch(() => {});
-        presRef.update(onlineState).catch(() => {});
-        userRef.update(onlineState).catch(() => {});
+        if (document.visibilityState === "visible") {
+          writeOnlinePresence(uid);
+        } else {
+          writeOfflinePresence(uid);
+        }
       }
     });
+    // Immediate write if already connected & visible
+    if (document.visibilityState === "visible") {
+      writeOnlinePresence(uid);
+    }
+    // Periodic 25s heartbeat while app is visible so online status NEVER goes stale or drops
+    presenceHeartbeatTimer = setInterval(() => {
+      if (presenceUid === uid && document.visibilityState === "visible") {
+        writeOnlinePresence(uid);
+      }
+    }, 25000);
   }
 
   function setPresence(uid, online) {
     if (!db || !uid) return;
-    const state = { online: !!online, lastSeen: firebase.database.ServerValue.TIMESTAMP };
-    db.ref(`presence/${uid}`).update(state).catch(() => {});
-    db.ref(`users/${uid}`).update(state).catch(() => {});
+    if (online) {
+      writeOnlinePresence(uid);
+    } else {
+      writeOfflinePresence(uid);
+    }
   }
 
   function setPendingSignupData(data) {
@@ -356,7 +457,7 @@ window.LuminaFirebase = (() => {
     const existing = snap.val();
 
     if (existing) {
-      const updates = { lastSeen: Date.now(), online: true, email: user.email || existing.email || "" };
+      const updates = { lastSeen: firebase.database.ServerValue.TIMESTAMP, online: true, email: user.email || existing.email || "" };
       if (!existing.username) {
         updates.username = (existing.name || user.displayName || "student")
           .toLowerCase().replace(/[^a-z0-9_]/g, "_") + "_" + user.uid.slice(0, 4);
@@ -396,7 +497,7 @@ window.LuminaFirebase = (() => {
       cover: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80",
       bio: p.batchYear ? `A/L ${p.batchYear} Student` : "Lumina Edu LK Student",
       createdAt: Date.now(),
-      lastSeen: Date.now(),
+      lastSeen: firebase.database.ServerValue.TIMESTAMP,
       online: true,
       isAdmin: isSuperAdmin(user.email)
     };
@@ -635,7 +736,9 @@ window.LuminaFirebase = (() => {
 
   async function signOutUser() {
     try {
+      stopPresenceHeartbeat();
       if (currentProfile?.uid) setPresence(currentProfile.uid, false);
+      presenceUid = null;
     } catch (_) {}
     try { localStorage.removeItem("lumina_last_unlock_ts"); } catch (_) {}
     try { localStorage.removeItem("lumina_active_switch_uid"); } catch (_) {}
@@ -661,6 +764,8 @@ window.LuminaFirebase = (() => {
     setPendingSignupData,
     setAuthFlowMode,
     setPresence,
+    getServerNow: () => Date.now() + serverTimeOffset,
+    getServerTimeOffset: () => serverTimeOffset,
     saveAccountToSwitcher,
     signOut: signOutUser,
     getSavedAccounts,

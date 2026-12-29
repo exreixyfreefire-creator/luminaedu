@@ -174,6 +174,7 @@ window.LuminaChat = (() => {
   let myActivityExpireTimer = null;
   let myActivityHeartbeatTimer = null;
   let activitySweepTimer = null;
+  let presenceUiRefreshTimer = null;
   let lastActivityWriteAt = 0;
   let pendingMediaFiles = [];
   let pendingMediaMode = "media"; // "media" | "sticker"
@@ -378,6 +379,7 @@ window.LuminaChat = (() => {
     try { db.ref("chatActivity").off(); } catch {}
     try { db.ref("rooms").off(); } catch {}
     if (activitySweepTimer) { clearInterval(activitySweepTimer); activitySweepTimer = null; }
+    if (presenceUiRefreshTimer) { clearInterval(presenceUiRefreshTimer); presenceUiRefreshTimer = null; }
     try { db.ref("statuses").off(); } catch {}
     if (currentAccountUid) {
       try { db.ref(`blocks/${currentAccountUid}`).off(); } catch {}
@@ -719,6 +721,11 @@ window.LuminaChat = (() => {
         }
       }, 3500);
     }
+    if (!presenceUiRefreshTimer) {
+      presenceUiRefreshTimer = setInterval(() => {
+        if (activeRoomId) refreshActiveRoomHeader();
+      }, 15000);
+    }
 
     db.ref(`blocks/${myUid}`).on("value", (snap) => {
       blockedUsers = snap.val() || {};
@@ -834,10 +841,44 @@ window.LuminaChat = (() => {
     return localStorage.getItem("lumina_privacy_read_receipts") !== "false";
   }
 
+  function getServerNow() {
+    return window.LuminaFirebase?.getServerNow?.() || Date.now();
+  }
+
+  function isUserOnlineNow(uid) {
+    if (!uid) return false;
+    const nowSrv = getServerNow();
+    const p = presenceMap[uid];
+    const u = usersDirectory[uid];
+
+    // 1. Check live multi-device connections node (v13.3+)
+    if (p && p.connections && typeof p.connections === "object") {
+      const hasLiveConn = Object.values(p.connections).some((c) => {
+        const cts = Number(c?.ts || 0);
+        return cts > 0 && (nowSrv - cts) < 95000;
+      });
+      if (hasLiveConn) return true;
+    }
+
+    // 2. Check presence/{uid} online flag with heartbeat freshness guard
+    if (p && p.online === true) {
+      const hb = Number(p.heartbeatAt || p.lastSeen || 0);
+      if (hb > 0 && (nowSrv - hb) < 95000) return true;
+    }
+
+    // 3. Fallback for legacy clients without presenceMap entry yet
+    if (!p && u && u.online === true) {
+      const ls = Number(u.lastSeen || 0);
+      if (ls > 0 && (nowSrv - ls) < 95000) return true;
+    }
+
+    return false;
+  }
+
   function formatPresence(uid) {
     const u = usersDirectory[uid];
     const p = presenceMap[uid] || u;
-    if (!p) return "Offline";
+    if (!p && !u) return "Offline";
     const myPrivacy = localStorage.getItem("lumina_privacy_last_seen")
       || window.LuminaFirebase.profile?.privacy?.lastSeen
       || "everyone";
@@ -855,12 +896,32 @@ window.LuminaChat = (() => {
       return "Tap name to view profile";
     }
 
-    if (p.online) return "Online";
-    if (!p.lastSeen) return "Offline";
-    const d = new Date(p.lastSeen);
+    if (isUserOnlineNow(uid)) return "Online";
+
+    const nowSrv = getServerNow();
+    const candidates = [Number(presenceMap[uid]?.lastSeen || 0), Number(presenceMap[uid]?.heartbeatAt || 0), Number(u?.lastSeen || 0)]
+      .filter((t) => Number.isFinite(t) && t > 1577836800000 && t <= nowSrv + 60000);
+    const bestTs = candidates.length ? Math.max(...candidates) : 0;
+    if (!bestTs) return "Offline";
+
+    const diffMs = Math.max(0, nowSrv - bestTs);
+    if (diffMs < 60000) return "Last seen just now";
+    if (diffMs < 3600000) {
+      const mins = Math.max(1, Math.floor(diffMs / 60000));
+      return `Last seen ${mins} min ago`;
+    }
+
+    // Shift server timestamp to viewer's accurate local wall clock using offset
+    const offset = window.LuminaFirebase?.getServerTimeOffset?.() || 0;
+    const localBestMs = bestTs - offset;
+    const d = new Date(localBestMs);
     const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
     const timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
     if (d.toDateString() === now.toDateString()) return `Last seen today at ${timeStr}`;
+    if (d.toDateString() === yesterday.toDateString()) return `Last seen yesterday at ${timeStr}`;
     return `Last seen ${d.toLocaleDateString([], { day: "numeric", month: "short" })} at ${timeStr}`;
   }
 
@@ -955,7 +1016,7 @@ window.LuminaChat = (() => {
     const roomMap = chatActivityByRoom?.[roomId];
     if (!roomMap || typeof roomMap !== "object") return [];
     const myUid = window.LuminaFirebase?.profile?.uid;
-    const now = Date.now();
+    const now = getServerNow();
     const out = [];
     Object.entries(roomMap).forEach(([uid, data]) => {
       if (!data || uid === myUid) return;
@@ -1230,7 +1291,7 @@ window.LuminaChat = (() => {
     const listEl = document.getElementById("ri-members-list");
     listEl.innerHTML = memberIds.map((uid) => {
       const u = usersDirectory[uid] || { uid, name: "Lumina Student", username: "student", dp: "./assets/lumina-logo.png" };
-      const isOnline = !!(presenceMap[uid]?.online || u.online);
+      const isOnline = isUserOnlineNow(uid);
       const isCreator = isChannel ? isSuperAdmin(u) : (room.createdBy === uid);
       const isAddedAdmin = !!(room.admins && room.admins[uid] === true);
       const badgeHtml = isCreator
@@ -3737,7 +3798,7 @@ window.LuminaChat = (() => {
     if (!text && !payload.attachmentUrl && !payload.audioUrl && !payload.stickerUrl && !(payload.album && payload.album.length)) return;
 
     const mentions = [...String(text).matchAll(/@([a-zA-Z0-9_]+)/g)].map((m) => m[1]);
-    const recipientOnline = otherUid ? !!(presenceMap[otherUid]?.online || usersDirectory[otherUid]?.online) : false;
+    const recipientOnline = otherUid ? isUserOnlineNow(otherUid) : false;
     const isSelfChat = isDmRoom(room, targetRoomId) && !otherUid;
 
     const safeSenderDp = (me.dp && !String(me.dp).startsWith("data:")) ? me.dp : "./assets/lumina-logo.png";

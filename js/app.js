@@ -2591,7 +2591,7 @@ window.LuminaApp = (() => {
           cover: merged.cover || "",
           emailVerified: true,
           online: true,
-          lastSeen: Date.now()
+          lastSeen: window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now()
         };
         try {
           localStorage.setItem(STAY_LOGGED_IN_KEY, fbUser.uid);
@@ -3058,7 +3058,7 @@ window.LuminaApp = (() => {
           try { await user.updateProfile({ displayName: name }); } catch (_) {}
           if (window.LuminaFirebase.isLive && window.LuminaFirebase.db) {
             await window.LuminaFirebase.db.ref(`users/${user.uid}`).update({
-              uid: user.uid, ...pendingProf, emailVerified: false, lastSeen: Date.now()
+              uid: user.uid, ...pendingProf, emailVerified: false, lastSeen: window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now()
             }).catch(() => {});
             await window.LuminaFirebase.db.ref(`usernames/${username}`).set(user.uid).catch(() => {});
           }
