@@ -12,6 +12,139 @@ window.LuminaChat = (() => {
   const DEFAULT_COVER = "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=900&q=80";
   const STICKERS = ["🔥", "🎉", "❤️", "😂", "👏", "📚", "🏆", "💯", "🧠", "✨", "🚀", "🙌", "😍", "🤯", "💪", "🎓"];
   const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏", "👏"];
+  const RECENT_EMOJI_KEY = "lumina_recent_emojis_v1";
+  const EMOJI_CATALOG = [
+    {
+      id: "smileys",
+      icon: "😀",
+      title: "Smileys & Emotion",
+      keywords: "smile happy laugh grin cry sad love kiss wink blush angry devil ghost skull cat face",
+      emojis: [
+        "😀","😃","😄","😁","😆","🥹","😅","😂","🤣","🥲","☺️","😊","😇","🙂","🙃","😉",
+        "😌","😍","🥰","😘","😗","😙","😚","😋","😛","😝","😜","🤪","🤨","🧐","🤓","😎",
+        "🥸","🤩","🥳","😏","😒","😞","😔","😟","😕","🙁","☹️","😣","😖","😫","😩","🥺",
+        "😢","😭","😤","😠","😡","🤬","🤯","😳","🥵","🥶","😱","😨","😰","😥","😓","🤗",
+        "🤔","🫣","🤭","🫢","🫡","🤫","🫠","🤥","😶","🫥","😐","🫤","😑","😬","🙄","😯",
+        "😦","😧","😮","😲","🥱","😴","🤤","😪","😵","😵‍💫","🤐","🥴","🤢","🤮","🤧","😷",
+        "🤒","🤕","🤑","🤠","😈","👿","👹","👺","🤡","💩","👻","💀","☠️","👽","👾","🤖",
+        "🎃","😺","😸","😹","😻","😼","😽","🙀","😿","😾"
+      ]
+    },
+    {
+      id: "gestures",
+      icon: "👋",
+      title: "Gestures & People",
+      keywords: "hand wave clap thumbs up down ok peace pray heart hands muscle finger hug dance person",
+      emojis: [
+        "🫶","🤲","👐","🙌","👏","🤝","👍","👎","👊","✊","🤛","🤜","🤞","✌️","🫰","🤟",
+        "🤘","👌","🤌","🤏","👈","👉","👆","👇","☝️","✋","🤚","🖐️","🖖","👋","🤙","🫲",
+        "🫱","💪","🙏","✍️","💅","🤳","👀","👁️","👅","👄","🫦","🧠","🫀","🫁","🫂","👶",
+        "👧","🧒","👦","👩","🧑","👨","👵","🧓","👴","🙋","🙆","🙅","🤷","🤦","🙇","💃",
+        "🕺","🏃","🚶","🧘","👫","👬","👭","💏","💑","👨‍🎓","👩‍🎓","👨‍🏫","👩‍🏫","🧑‍💻"
+      ]
+    },
+    {
+      id: "hearts",
+      icon: "❤️",
+      title: "Hearts & Love",
+      keywords: "heart love kiss romance sparkles fire star 100 party red pink blue purple black white",
+      emojis: [
+        "❤️","🩷","🧡","💛","💚","🩵","💙","💜","🖤","🩶","🤍","🤎","💔","❤️‍🔥","❤️‍🩹","❣️",
+        "💕","💞","💓","💗","💖","💘","💝","💟","💋","💌","💐","🌹","🥀","🌷","🌺","🌸",
+        "✨","💫","🌟","⭐","🔥","💥","💯","💢","💦","💨","🎉","🎊","🎈","🎁","🎀","🥂"
+      ]
+    },
+    {
+      id: "animals",
+      icon: "🐶",
+      title: "Animals & Nature",
+      keywords: "dog cat puppy bear lion tiger monkey bird butterfly flower sun moon earth world rain rainbow",
+      emojis: [
+        "🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐻‍❄️","🐨","🐯","🦁","🐮","🐷","🐸","🐵",
+        "🙈","🙉","🙊","🐔","🐧","🐦","🐤","🦆","🦅","🦉","🦇","🐺","🐗","🐴","🦄","🐝",
+        "🦋","🐌","🐞","🐢","🐍","🦎","🦖","🦕","🐙","🦑","🐬","🐳","🐋","🦈","🐊","🐘",
+        "🦒","🦓","🐎","🐕","🐈","🐓","🦚","🦜","🦢","🦩","🌿","☘️","🍀","🌱","🌴","🌳",
+        "🌵","🌻","🌼","🌾","🌍","🌎","🌏","🌕","🌖","🌗","🌘","🌑","🌙","☀️","🌤️","⛅",
+        "🌧️","⛈️","🌩️","❄️","☃️","🌈","🌊","⚡"
+      ]
+    },
+    {
+      id: "food",
+      icon: "🍕",
+      title: "Food & Drink",
+      keywords: "food fruit pizza burger cake coffee tea chocolate ice cream drink apple mango rice curry",
+      emojis: [
+        "🍎","🍐","🍊","🍋","🍌","🍉","🍇","🍓","🫐","🍈","🍒","🍑","🥭","🍍","🥥","🥝",
+        "🍅","🥑","🌶️","🌽","🥕","🥔","🍞","🥐","🥖","🧀","🥚","🍳","🥞","🧇","🥓","🥩",
+        "🍗","🍖","🌭","🍔","🍟","🍕","🥪","🌮","🌯","🥗","🍝","🍜","🍲","🍛","🍣","🍱",
+        "🥟","🍤","🍙","🍚","🍦","🍧","🍨","🍩","🍪","🎂","🍰","🧁","🥧","🍫","🍬","🍭",
+        "🍮","🍯","🍼","🥛","☕","🫖","🍵","🧃","🥤","🧋","🍺","🍻","🥂","🍷","🍸","🍹"
+      ]
+    },
+    {
+      id: "activities",
+      icon: "⚽",
+      title: "Activities & Sports",
+      keywords: "sport cricket football basketball game trophy medal music guitar movie art party",
+      emojis: [
+        "⚽","🏀","🏈","⚾","🥎","🎾","🏐","🏉","🏏","🏑","🏓","🏸","🥊","🥋","⛳","⛸️",
+        "🎣","🏊","🚴","🏋️","🤸","🏆","🥇","🥈","🥉","🏅","🎖️","🎗️","🎫","🎟️","🎪","🎭",
+        "🎨","🎬","🎤","🎧","🎼","🎹","🥁","🎷","🎺","🎸","🎻","🎲","♟️","🎯","🎳","🎮",
+        "🎰","🧩"
+      ]
+    },
+    {
+      id: "travel",
+      icon: "🚗",
+      title: "Travel & Places",
+      keywords: "car bus train plane rocket ship bike home school beach mountain city sunset night",
+      emojis: [
+        "🚗","🚕","🚙","🚌","🚎","🏎️","🚓","🚑","🚒","🚐","🚚","🚜","🏍️","🛵","🚲","🛴",
+        "🚨","🚔","🚆","🚄","🚅","🚈","✈️","🛫","🛬","🚀","🛸","🚁","⛵","🚤","🚢","⚓",
+        "⛽","🚦","🚧","🗺️","🗿","🗽","🗼","🏰","🏯","🏟️","🎡","🎢","🏖️","🏝️","🏜️","🌋",
+        "⛰️","🏔️","🏕️","🏠","🏡","🏢","🏫","🏥","🏛️","⛪","🕌","🛕","🌅","🌄","🌆","🌃"
+      ]
+    },
+    {
+      id: "objects",
+      icon: "📚",
+      title: "Objects & Study",
+      keywords: "book study notebook pen pencil laptop phone computer clock watch camera bulb money lock key",
+      emojis: [
+        "⌚","📱","📲","💻","⌨️","🖥️","🖨️","🖱️","💾","💿","📷","📸","📹","🎥","📞","☎️",
+        "📺","📻","🎙️","⏰","⏱️","⏲️","🕰️","⏳","🔋","🔌","💡","🔦","🕯️","💸","💵","💰",
+        "💳","💎","⚖️","🔧","🔨","🛠️","⚙️","🔗","🧲","🧪","🧫","🧬","🔬","🔭","📡","💉",
+        "💊","🩹","🩺","🚪","🛏️","🛋️","🪑","🎁","🎀","🛍️","🎒","🎓","👑","🧢","👓","🕶️",
+        "📚","📖","📗","📘","📙","📓","📔","📒","📃","📄","📑","🔖","🏷️","📝","✏️","✒️",
+        "🖊️","🖍️","📌","📍","📎","📏","📐","✂️","📁","📂","📅","📆","📊","📈","📉","🔒",
+        "🔓","🔑","🗝️","🔔","🔕","📢","📣"
+      ]
+    },
+    {
+      id: "symbols",
+      icon: "✅",
+      title: "Symbols & Flags",
+      keywords: "check tick cross warning arrow math plus minus music note question exclamation sri lanka flag",
+      emojis: [
+        "✅","☑️","✔️","❌","❎","➕","➖","➗","✖️","♾️","‼️","⁉️","❓","❔","❕","❗",
+        "〰️","©️","®️","™️","🔴","🟠","🟡","🟢","🔵","🟣","⚫","⚪","🟤","🔺","🔻","🔸",
+        "🔹","🔶","🔷","▪️","▫️","◼️","◻️","🔊","🔉","🔈","🔇","🎵","🎶","♻️","⚜️","🔱",
+        "🔰","⭕","⚠️","🚫","⛔","🔞","📵","⬆️","↗️","➡️","↘️","⬇️","↙️","⬅️","↖️","↕️",
+        "↔️","↩️","↪️","🔄","🔀","🔁","▶️","⏩","⏭️","⏯️","◀️","⏪","⏮️","🔼","🔽","⏸️",
+        "⏹️","⏺️","🇱🇰","🇮🇳","🇬🇧","🇺🇸","🇦🇺","🇨🇦","🇯🇵","🇰🇷","🇩🇪","🇫🇷","🇮🇹","🇧🇷",
+        "🇦🇪","🇸🇬","🇲🇾","🇵🇰","🇧🇩","🇳🇿","🏁","🚩","🏳️‍🌈"
+      ]
+    }
+  ];
+  const ACTIVITY_LABELS = {
+    typing: "typing",
+    creating_sticker: "creating a sticker",
+    choosing_sticker: "choosing a sticker",
+    sending_photo: "sending a photo",
+    sending_video: "sending a video",
+    sending_file: "sending a file",
+    recording_voice: "recording a voice message"
+  };
 
   let rooms = {};
   let messagesByRoom = {};
@@ -27,7 +160,21 @@ window.LuminaChat = (() => {
   let statusProgressTimer = null;
   let statusVoiceRecorder = null;
   let favoriteStickers = [];
-  let activeStickerTab = "favorites";
+  let activeStickerTab = "emoji";
+  let activeEmojiCategory = "all";
+  let emojiSearchQuery = "";
+  let recentEmojis = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(RECENT_EMOJI_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed.slice(0, 24) : [];
+    } catch { return []; }
+  })();
+  let chatActivityByRoom = {};
+  let myActiveActivity = null; // { roomId, action, ref }
+  let myActivityExpireTimer = null;
+  let myActivityHeartbeatTimer = null;
+  let activitySweepTimer = null;
+  let lastActivityWriteAt = 0;
   let pendingMediaFiles = [];
   let pendingMediaMode = "media"; // "media" | "sticker"
   let pendingMediaQuality = "high"; // "standard" | "high"
@@ -228,7 +375,9 @@ window.LuminaChat = (() => {
     const db = window.LuminaFirebase.db;
     try { db.ref("users").off(); } catch {}
     try { db.ref("presence").off(); } catch {}
+    try { db.ref("chatActivity").off(); } catch {}
     try { db.ref("rooms").off(); } catch {}
+    if (activitySweepTimer) { clearInterval(activitySweepTimer); activitySweepTimer = null; }
     try { db.ref("statuses").off(); } catch {}
     if (currentAccountUid) {
       try { db.ref(`blocks/${currentAccountUid}`).off(); } catch {}
@@ -247,9 +396,11 @@ window.LuminaChat = (() => {
   function resetForAccount(profile) {
     if (cacheSaveTimer) { clearTimeout(cacheSaveTimer); cacheSaveTimer = null; }
     closeStatusViewerClean();
+    clearMyChatActivity();
     closeRoom();
     stopAllChatMedia();
     detachAllFirebaseListeners();
+    chatActivityByRoom = {};
     rooms = {};
     messagesByRoom = {};
     blockedUsers = {};
@@ -554,6 +705,21 @@ window.LuminaChat = (() => {
       renderNewChatUsersList();
     });
 
+    db.ref("chatActivity").on("value", (snap) => {
+      chatActivityByRoom = snap.val() || {};
+      refreshActiveRoomHeader();
+      renderChatList();
+    });
+
+    if (!activitySweepTimer) {
+      activitySweepTimer = setInterval(() => {
+        if (chatActivityByRoom && Object.keys(chatActivityByRoom).length > 0) {
+          refreshActiveRoomHeader();
+          renderChatList();
+        }
+      }, 3500);
+    }
+
     db.ref(`blocks/${myUid}`).on("value", (snap) => {
       blockedUsers = snap.val() || {};
       updateBlockedUI();
@@ -714,6 +880,108 @@ window.LuminaChat = (() => {
     return null;
   }
 
+  function setMyChatActivity(action, ttlMs = 0, roomIdOverride = null) {
+    const targetRoomId = roomIdOverride || activeRoomId;
+    const me = window.LuminaFirebase?.profile;
+    const db = window.LuminaFirebase?.db;
+    if (!targetRoomId || !me?.uid || !window.LuminaFirebase?.isLive || !db) return;
+    const room = rooms[targetRoomId];
+    if (!room || !isUserAllowedInRoom(room, me.uid)) return;
+    if (targetRoomId === `dm_${me.uid}_self`) return;
+
+    const now = Date.now();
+    // If switching rooms, clear old room activity first
+    if (myActiveActivity && myActiveActivity.roomId !== targetRoomId) {
+      clearMyChatActivity();
+    }
+    // Throttle redundant writes of the same action within 2s (unless TTL reset needed)
+    const sameAction = myActiveActivity && myActiveActivity.roomId === targetRoomId && myActiveActivity.action === action;
+    if (sameAction && (now - lastActivityWriteAt) < 2000) {
+      if (ttlMs > 0) {
+        if (myActivityExpireTimer) clearTimeout(myActivityExpireTimer);
+        myActivityExpireTimer = setTimeout(() => clearMyChatActivity(action, targetRoomId), ttlMs);
+      }
+      return;
+    }
+
+    const ref = db.ref(`chatActivity/${targetRoomId}/${me.uid}`);
+    const writePayload = () => {
+      lastActivityWriteAt = Date.now();
+      try {
+        ref.onDisconnect().remove();
+        ref.set({
+          action,
+          name: me.name || "User",
+          updatedAt: window.firebase?.database?.ServerValue?.TIMESTAMP || Date.now()
+        }).catch(() => {});
+      } catch {}
+    };
+
+    writePayload();
+    myActiveActivity = { roomId: targetRoomId, action, ref };
+
+    if (myActivityExpireTimer) { clearTimeout(myActivityExpireTimer); myActivityExpireTimer = null; }
+    if (myActivityHeartbeatTimer) { clearInterval(myActivityHeartbeatTimer); myActivityHeartbeatTimer = null; }
+
+    if (ttlMs > 0) {
+      myActivityExpireTimer = setTimeout(() => clearMyChatActivity(action, targetRoomId), ttlMs);
+    } else {
+      // Keep long-running actions (choosing/creating sticker, sending photo/video, recording voice) alive
+      myActivityHeartbeatTimer = setInterval(() => {
+        if (myActiveActivity && myActiveActivity.roomId === targetRoomId && myActiveActivity.action === action) {
+          writePayload();
+        } else {
+          clearInterval(myActivityHeartbeatTimer);
+          myActivityHeartbeatTimer = null;
+        }
+      }, 6000);
+    }
+  }
+
+  function clearMyChatActivity(onlyIfAction = null, roomIdOverride = null) {
+    if (!myActiveActivity) return;
+    if (onlyIfAction && myActiveActivity.action !== onlyIfAction) return;
+    if (roomIdOverride && myActiveActivity.roomId !== roomIdOverride) return;
+
+    const prev = myActiveActivity;
+    myActiveActivity = null;
+    lastActivityWriteAt = 0;
+    if (myActivityExpireTimer) { clearTimeout(myActivityExpireTimer); myActivityExpireTimer = null; }
+    if (myActivityHeartbeatTimer) { clearInterval(myActivityHeartbeatTimer); myActivityHeartbeatTimer = null; }
+    try { prev.ref?.remove()?.catch?.(() => {}); } catch {}
+  }
+
+  function getActiveRemoteActivities(roomId) {
+    const roomMap = chatActivityByRoom?.[roomId];
+    if (!roomMap || typeof roomMap !== "object") return [];
+    const myUid = window.LuminaFirebase?.profile?.uid;
+    const now = Date.now();
+    const out = [];
+    Object.entries(roomMap).forEach(([uid, data]) => {
+      if (!data || uid === myUid) return;
+      const action = String(data.action || "");
+      const label = ACTIVITY_LABELS[action];
+      if (!label) return;
+      const ts = Number(data.updatedAt || 0);
+      // Ignore stale activities older than 14 seconds
+      if (ts > 0 && Math.abs(now - ts) > 14000 && now > ts) return;
+      const name = getContactDisplayName(uid, data.name || usersDirectory[uid]?.name || "Someone");
+      out.push({ uid, name, action, label, updatedAt: ts });
+    });
+    return out;
+  }
+
+  function formatGroupActivityText(activities) {
+    if (!activities.length) return "";
+    if (activities.length === 1) {
+      const a = activities[0];
+      const shortName = String(a.name || "Someone").split(" ")[0];
+      return `${shortName} is ${a.label}`;
+    }
+    const first = String(activities[0].name || "Someone").split(" ")[0];
+    return `${first} & ${activities.length - 1} more active`;
+  }
+
   function refreshActiveRoomHeader() {
     if (!activeRoomId || !rooms[activeRoomId]) return;
     const room = rooms[activeRoomId];
@@ -725,20 +993,36 @@ window.LuminaChat = (() => {
     if (!subEl) return;
 
     const disappearTag = room.disappearMs ? ` • ⏱ ${room.disappearMs === 86400000 ? "24h" : "7d"}` : "";
+    const remoteActs = getActiveRemoteActivities(activeRoomId);
+    const dotsHtml = `<span class="tg-activity-dots"><i></i><i></i><i></i></span>`;
+
     if (room.type === "channel") {
-      subEl.textContent = `Official Channel • ${(room.members || []).length} members • Tap for info${disappearTag}`;
+      if (remoteActs.length) {
+        subEl.innerHTML = `<span class="tg-activity-badge">${dotsHtml} ${escapeHtml(formatGroupActivityText(remoteActs))}</span>${disappearTag}`;
+      } else {
+        subEl.textContent = `Official Channel • ${(room.members || []).length} members • Tap for info${disappearTag}`;
+      }
     } else if (room.type === "dm") {
       const otherUid = getOtherUserIdInDM(room);
       if (!otherUid) {
         subEl.textContent = `Message yourself • Personal Notes${disappearTag}`;
       } else {
         const statusStr = formatPresence(otherUid);
-        subEl.innerHTML = statusStr === "Online"
-          ? `<span style="color:#4ade80;font-weight:700;">● Online</span>${disappearTag}`
-          : `${escapeHtml(statusStr)}${disappearTag}`;
+        const otherAct = remoteActs.find((a) => a.uid === otherUid) || remoteActs[0];
+        if (otherAct) {
+          subEl.innerHTML = `<span style="color:#4ade80;font-weight:700;">● Online</span><span class="tg-activity-sep">•</span><span class="tg-activity-badge">${dotsHtml} ${escapeHtml(otherAct.label)}</span>${disappearTag}`;
+        } else {
+          subEl.innerHTML = statusStr === "Online"
+            ? `<span style="color:#4ade80;font-weight:700;">● Online</span>${disappearTag}`
+            : `${escapeHtml(statusStr)}${disappearTag}`;
+        }
       }
     } else {
-      subEl.textContent = `${(room.members || []).length} participants • Tap for info${disappearTag}`;
+      if (remoteActs.length) {
+        subEl.innerHTML = `<span class="tg-activity-badge">${dotsHtml} ${escapeHtml(formatGroupActivityText(remoteActs))}</span>${disappearTag}`;
+      } else {
+        subEl.textContent = `${(room.members || []).length} participants • Tap for info${disappearTag}`;
+      }
     }
     updateBlockedUI();
   }
@@ -1067,19 +1351,50 @@ window.LuminaChat = (() => {
       if (!input) return;
       input.style.height = "38px";
     };
+    input?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        const isMobileTouch = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")
+          || (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900);
+        if (!isMobileTouch) {
+          e.preventDefault();
+          sendMessage();
+        }
+      }
+    });
     input?.addEventListener("input", (e) => {
       autoResizeChatInput();
       handleMentionInput(e);
+      if (activeRoomId) {
+        if ((input.value || "").trim().length > 0) {
+          setMyChatActivity("typing", 3800);
+        } else {
+          clearMyChatActivity("typing");
+        }
+      }
     });
+
+    window.addEventListener("beforeunload", () => clearMyChatActivity());
 
     document.getElementById("chat-sticker-btn")?.addEventListener("click", (e) => {
       e.stopPropagation();
-      document.getElementById("sticker-popover")?.classList.toggle("hidden");
+      const pop = document.getElementById("sticker-popover");
+      if (!pop) return;
+      const willOpen = pop.classList.contains("hidden");
+      pop.classList.toggle("hidden");
+      if (willOpen) {
+        renderStickerGrid();
+        if (activeStickerTab === "favorites") {
+          setMyChatActivity("choosing_sticker", 0);
+        }
+      } else {
+        clearMyChatActivity("choosing_sticker");
+      }
     });
     document.addEventListener("click", (e) => {
       const pop = document.getElementById("sticker-popover");
-      if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && e.target.id !== "chat-sticker-btn") {
+      if (pop && !pop.classList.contains("hidden") && !pop.contains(e.target) && !e.target.closest?.("#chat-sticker-btn")) {
         pop.classList.add("hidden");
+        clearMyChatActivity("choosing_sticker");
       }
     });
 
@@ -1434,6 +1749,55 @@ window.LuminaChat = (() => {
     document.getElementById("fav-sticker-ctx-overlay")?.classList.add("hidden");
   }
 
+  function saveRecentEmoji(em) {
+    if (!em) return;
+    recentEmojis = [em, ...recentEmojis.filter((x) => x !== em)].slice(0, 24);
+    try { localStorage.setItem(RECENT_EMOJI_KEY, JSON.stringify(recentEmojis)); } catch {}
+  }
+
+  function insertEmojiIntoInput(em) {
+    const input = document.getElementById("chat-message-input");
+    if (!input || !em) return;
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : input.value.length;
+    const before = input.value.slice(0, start);
+    const after = input.value.slice(end);
+    input.value = before + em + after;
+    const nextPos = start + em.length;
+    try {
+      input.setSelectionRange(nextPos, nextPos);
+    } catch {}
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    saveRecentEmoji(em);
+  }
+
+  function backspaceChatInput() {
+    const input = document.getElementById("chat-message-input");
+    if (!input || !input.value) return;
+    const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+    const end = typeof input.selectionEnd === "number" ? input.selectionEnd : input.value.length;
+    if (start !== end) {
+      input.value = input.value.slice(0, start) + input.value.slice(end);
+      try { input.setSelectionRange(start, start); } catch {}
+    } else if (start > 0) {
+      const before = input.value.slice(0, start);
+      const after = input.value.slice(start);
+      let trimmed = "";
+      if (typeof Intl !== "undefined" && Intl.Segmenter) {
+        const segs = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(before), (s) => s.segment);
+        segs.pop();
+        trimmed = segs.join("");
+      } else {
+        const chars = Array.from(before);
+        chars.pop();
+        trimmed = chars.join("");
+      }
+      input.value = trimmed + after;
+      try { input.setSelectionRange(trimmed.length, trimmed.length); } catch {}
+    }
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
   function bindStickerDrawerControls() {
     if (window._luminaStickerDrawerBound) return;
     window._luminaStickerDrawerBound = true;
@@ -1441,8 +1805,21 @@ window.LuminaChat = (() => {
       t.addEventListener("click", () => {
         activeStickerTab = t.dataset.stickerTab;
         document.querySelectorAll("[data-sticker-tab]").forEach((b) => b.classList.toggle("active", b === t));
+        if (activeStickerTab === "favorites") {
+          setMyChatActivity("choosing_sticker", 0);
+        } else {
+          clearMyChatActivity("choosing_sticker");
+        }
         renderStickerGrid();
       });
+    });
+    document.getElementById("tg-emoji-backspace-btn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      backspaceChatInput();
+    });
+    document.getElementById("tg-emoji-search-input")?.addEventListener("input", (e) => {
+      emojiSearchQuery = (e.target.value || "").trim().toLowerCase();
+      renderStickerGrid();
     });
     document.getElementById("fav-stk-remove-btn")?.addEventListener("click", () => {
       const u = contextFavStickerUrl;
@@ -1454,14 +1831,19 @@ window.LuminaChat = (() => {
       if (e.target.id === "fav-sticker-ctx-overlay") closeFavStickerRemoveMenu();
     });
     document.getElementById("create-media-sticker-btn")?.addEventListener("click", () => {
+      setMyChatActivity("creating_sticker", 25000);
       document.getElementById("sticker-media-input")?.click();
     });
     document.getElementById("sticker-media-input")?.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       e.target.value = "";
-      if (!file || !activeRoomId) return;
+      if (!file || !activeRoomId) {
+        clearMyChatActivity("creating_sticker");
+        return;
+      }
       const isVid = file.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(file.name || "");
       document.getElementById("sticker-popover")?.classList.add("hidden");
+      clearMyChatActivity("choosing_sticker");
       if (isVid) {
         openMediaCaptionModal([file], "sticker");
       } else {
@@ -1472,6 +1854,7 @@ window.LuminaChat = (() => {
 
   async function createAndSendSticker(file, isVid, startSec, endSec, lockedRoomId) {
     if (!file || !lockedRoomId) return;
+    setMyChatActivity("creating_sticker", 0, lockedRoomId);
     const progressEl = document.getElementById("chat-upload-progress");
     const labelEl = document.getElementById("chat-upload-label");
     const prefix = isVid ? "Creating your video sticker" : "Creating your photo sticker";
@@ -1512,6 +1895,7 @@ window.LuminaChat = (() => {
       });
     } finally {
       progressEl?.classList.add("hidden");
+      clearMyChatActivity("creating_sticker", lockedRoomId);
     }
   }
 
@@ -1519,7 +1903,15 @@ window.LuminaChat = (() => {
     bindStickerDrawerControls();
     const grid = document.getElementById("sticker-grid");
     if (!grid) return;
+    const isEmojiTab = activeStickerTab === "emoji";
+    document.getElementById("tg-emoji-tools")?.classList.toggle("hidden", !isEmojiTab);
+    document.getElementById("tg-emoji-backspace-btn")?.classList.toggle("hidden", !isEmojiTab);
+    document.getElementById("create-media-sticker-btn")?.classList.toggle("hidden", isEmojiTab);
+    document.querySelectorAll("[data-sticker-tab]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.stickerTab === activeStickerTab);
+    });
     if (activeStickerTab === "favorites") {
+      grid.classList.remove("tg-emoji-mode");
       grid.classList.add("fav-mode");
       if (!favoriteStickers.length) {
         grid.innerHTML = `<div class="muted" style="text-align:center;padding:14px 6px;font-size:0.78rem;">No favorite stickers yet. Tap <strong>+ Photo / Video</strong> or press &amp; hold any sticker in chat to add!</div>`;
@@ -1583,6 +1975,7 @@ window.LuminaChat = (() => {
             return;
           }
           document.getElementById("sticker-popover")?.classList.add("hidden");
+          clearMyChatActivity("choosing_sticker");
           sendMessage({ text: "", isSticker: true, stickerUrl: st.url, stickerType: st.type || "image" });
         });
       });
@@ -1591,11 +1984,85 @@ window.LuminaChat = (() => {
     }
 
     grid.classList.remove("fav-mode");
-    grid.innerHTML = STICKERS.map((s) => `<button type="button" class="sticker-btn" data-sticker="${s}">${s}</button>`).join("");
-    grid.querySelectorAll("[data-sticker]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.getElementById("sticker-popover")?.classList.add("hidden");
-        sendMessage({ text: btn.dataset.sticker, isSticker: true });
+    grid.classList.add("tg-emoji-mode");
+
+    // Render Category Bar
+    const catBar = document.getElementById("tg-emoji-cat-bar");
+    if (catBar) {
+      const catBtns = [
+        { id: "all", icon: "🕒", title: "All & Recent" },
+        ...EMOJI_CATALOG.map((c) => ({ id: c.id, icon: c.icon, title: c.title }))
+      ];
+      catBar.innerHTML = catBtns.map((c) => `
+        <button type="button" class="tg-emoji-cat-btn ${activeEmojiCategory === c.id ? "active" : ""}" data-emoji-cat="${c.id}" title="${escapeHtml(c.title)}">${c.icon}</button>
+      `).join("");
+      catBar.querySelectorAll("[data-emoji-cat]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          activeEmojiCategory = btn.dataset.emojiCat;
+          emojiSearchQuery = "";
+          const sIn = document.getElementById("tg-emoji-search-input");
+          if (sIn) sIn.value = "";
+          renderStickerGrid();
+          grid.scrollTop = 0;
+        });
+      });
+    }
+
+    const q = emojiSearchQuery;
+    const sections = [];
+
+    if (!q && (activeEmojiCategory === "all") && recentEmojis.length) {
+      sections.push(`
+        <div class="tg-emoji-section">
+          <div class="tg-emoji-section-hdr">
+            <span>Recently Used</span>
+            <button type="button" class="tg-emoji-clear-recent" id="tg-clear-recent-emojis" title="Clear recent"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="tg-emoji-grid">
+            ${recentEmojis.map((em) => `<button type="button" class="tg-emoji-btn" data-insert-emoji="${em}">${em}</button>`).join("")}
+          </div>
+        </div>
+      `);
+    }
+
+    const visibleCats = q
+      ? EMOJI_CATALOG.filter((c) =>
+          c.title.toLowerCase().includes(q) ||
+          c.keywords.toLowerCase().includes(q) ||
+          c.emojis.some((em) => em.includes(q))
+        )
+      : (activeEmojiCategory === "all"
+          ? EMOJI_CATALOG
+          : EMOJI_CATALOG.filter((c) => c.id === activeEmojiCategory));
+
+    visibleCats.forEach((cat) => {
+      sections.push(`
+        <div class="tg-emoji-section" data-emoji-sec="${cat.id}">
+          <div class="tg-emoji-section-hdr"><span>${escapeHtml(cat.title)}</span></div>
+          <div class="tg-emoji-grid">
+            ${cat.emojis.map((em) => `<button type="button" class="tg-emoji-btn" data-insert-emoji="${em}">${em}</button>`).join("")}
+          </div>
+        </div>
+      `);
+    });
+
+    if (!sections.length) {
+      grid.innerHTML = `<div class="muted" style="text-align:center;padding:22px 10px;font-size:0.8rem;">No emojis found for "${escapeHtml(q)}"</div>`;
+      return;
+    }
+
+    grid.innerHTML = sections.join("");
+    grid.querySelector("#tg-clear-recent-emojis")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      recentEmojis = [];
+      try { localStorage.removeItem(RECENT_EMOJI_KEY); } catch {}
+      renderStickerGrid();
+    });
+    grid.querySelectorAll("[data-insert-emoji]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        insertEmojiIntoInput(btn.dataset.insertEmoji);
       });
     });
   }
@@ -2325,6 +2792,11 @@ window.LuminaChat = (() => {
           : (last.text || (last.isSticker || last.stickerUrl ? (last.stickerType === "video" ? "🔊 Sound Sticker" : "🎭 Sticker") : last.audioUrl ? "🎤 Voice message" : last.attachmentName ? `📎 ${last.attachmentName}` : "Media")))
         : (r.lastMessage || "Tap to start chatting");
       const preview = senderPrefix ? `${senderPrefix}${rawPreview}` : rawPreview;
+      const roomActs = getActiveRemoteActivities(r.id);
+      const isRoomActiveNow = roomActs.length > 0;
+      const activityPreviewHtml = isRoomActiveNow
+        ? `<span class="tg-activity-dots"><i></i><i></i><i></i></span> ${escapeHtml(isGroupOrChannel ? formatGroupActivityText(roomActs) : roomActs[0].label)}`
+        : `${isDeletedLast ? "" : sentTickHtml}${escapeHtml(preview)}`;
       return `
         <div class="chat-item ${activeRoomId === r.id ? "active" : ""}" data-room-id="${r.id}">
           <img src="${disp.dp}" alt="${escapeHtml(disp.name)}" />
@@ -2334,7 +2806,7 @@ window.LuminaChat = (() => {
               <span class="chat-item-time">${(pinnedRooms.includes(r.id) || DEFAULT_PINNED_ROOMS.includes(r.id)) ? '<i class="fa-solid fa-thumbtack chat-pin-icon" title="Pinned"></i> ' : ""}${timeStr}</span>
             </div>
             <div class="chat-item-bottom">
-              <span class="chat-item-preview ${isDeletedLast ? "deleted-preview" : ""}">${isDeletedLast ? "" : sentTickHtml}${escapeHtml(preview)}</span>
+              <span class="chat-item-preview ${isRoomActiveNow ? "tg-list-activity" : (isDeletedLast ? "deleted-preview" : "")}">${activityPreviewHtml}</span>
               ${unread > 0 ? `<span class="unread-pill">${unread}</span>` : ""}
             </div>
           </div>
@@ -2535,6 +3007,7 @@ window.LuminaChat = (() => {
   }
 
   function closeRoom() {
+    clearMyChatActivity();
     stopAllChatMedia(true);
     const listEl = document.getElementById("chat-messages-list");
     if (listEl) listEl.innerHTML = "";
@@ -3295,6 +3768,7 @@ window.LuminaChat = (() => {
     });
 
     if (payload.text === undefined && input) input.value = ""; window._resetChatInputHeight?.();
+    clearMyChatActivity(null, targetRoomId);
     replyingTo = null;
     document.getElementById("reply-preview-bar")?.classList.add("hidden");
     document.getElementById("mention-popover")?.classList.add("hidden");
@@ -4008,6 +4482,7 @@ window.LuminaChat = (() => {
     bindTrimHandle("wa-trim-handle-right", "right");
 
     document.getElementById("close-media-caption-modal")?.addEventListener("click", () => {
+      clearMyChatActivity();
       cleanupTrimPreview();
       pendingMediaFiles = [];
       document.getElementById("media-caption-modal")?.classList.add("hidden");
@@ -4130,6 +4605,15 @@ window.LuminaChat = (() => {
     window._luminaUpdateComposerQualityBadge?.();
     renderComposerActiveItem();
     document.getElementById("media-caption-modal")?.classList.remove("hidden");
+    if (mode === "sticker") {
+      setMyChatActivity("creating_sticker", 0);
+    } else if (composerItems.some((it) => it.kind === "video")) {
+      setMyChatActivity("sending_video", 0);
+    } else if (composerItems.some((it) => it.kind === "image")) {
+      setMyChatActivity("sending_photo", 0);
+    } else {
+      setMyChatActivity("sending_file", 0);
+    }
   }
 
   async function handleFileAttachment(e) {
@@ -4153,6 +4637,10 @@ window.LuminaChat = (() => {
 
     const isVideoFile = (f) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv)$/i.test(f.name || "");
     const isImageFile = (f) => f.type.startsWith("image/");
+    const uploadActivityKind = files.some(isVideoFile)
+      ? "sending_video"
+      : (files.some(isImageFile) ? "sending_photo" : "sending_file");
+    setMyChatActivity(uploadActivityKind, 0, lockedRoomId);
 
     try {
       const allImages = files.every(isImageFile);
@@ -4226,6 +4714,7 @@ window.LuminaChat = (() => {
       });
     } finally {
       progressEl?.classList.add("hidden");
+          clearMyChatActivity(uploadActivityKind, lockedRoomId);
     }
   }
 
@@ -4282,6 +4771,7 @@ window.LuminaChat = (() => {
       try { await wavAudioCtx?.close(); } catch {}
 
       if (!wavSamples.length) {
+        clearMyChatActivity("recording_voice");
         window.LuminaToast?.("Voice note too short.");
         return;
       }
@@ -4309,6 +4799,7 @@ window.LuminaChat = (() => {
         window.LuminaToast?.("Voice note upload failed.");
       } finally {
         progressEl?.classList.add("hidden");
+        clearMyChatActivity("recording_voice", lockedRoomId);
       }
       return;
     }
@@ -4329,6 +4820,7 @@ window.LuminaChat = (() => {
       wavProcessor.connect(wavAudioCtx.destination);
       isRecordingWav = true;
       btn.classList.add("recording-pulse");
+      setMyChatActivity("recording_voice", 0);
       window.LuminaToast?.("Recording voice note... Tap mic again to send.");
     } catch {
       window.LuminaToast?.("Microphone permission denied.");

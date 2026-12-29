@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=13.0" />
+  <link rel="stylesheet" href="./css/style.css?v=13.1" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -726,11 +726,21 @@
               <div class="sticker-popover glass-card hidden" id="sticker-popover">
                 <div class="sticker-popover-top">
                   <div class="sticker-tabs">
-                    <button type="button" class="sticker-tab active" data-sticker-tab="favorites"><i class="fa-solid fa-star"></i> Favorites</button>
-                    <button type="button" class="sticker-tab" data-sticker-tab="emoji"><i class="fa-regular fa-face-smile"></i> Emoji</button>
+                    <button type="button" class="sticker-tab active" data-sticker-tab="emoji"><i class="fa-regular fa-face-smile"></i> Emoji</button>
+                    <button type="button" class="sticker-tab" data-sticker-tab="favorites"><i class="fa-solid fa-note-sticky"></i> Stickers</button>
                   </div>
-                  <button type="button" class="btn-primary sm" id="create-media-sticker-btn" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-plus"></i> Photo / Video</button>
+                  <div class="sticker-top-right">
+                    <button type="button" class="icon-btn tg-emoji-backspace-btn" id="tg-emoji-backspace-btn" title="Backspace"><i class="fa-solid fa-delete-left"></i></button>
+                    <button type="button" class="btn-primary sm hidden" id="create-media-sticker-btn" style="padding:5px 10px;font-size:0.74rem;"><i class="fa-solid fa-plus"></i> Photo / Video</button>
+                  </div>
                   <input type="file" id="sticker-media-input" class="hidden" accept="image/*,video/*" />
+                </div>
+                <div class="tg-emoji-tools" id="tg-emoji-tools">
+                  <div class="tg-emoji-cat-bar" id="tg-emoji-cat-bar"></div>
+                  <div class="tg-emoji-search-wrap">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="tg-emoji-search-input" placeholder="Search emojis..." autocomplete="off" />
+                  </div>
                 </div>
                 <div class="sticker-grid" id="sticker-grid"></div>
               </div>
@@ -1961,16 +1971,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=13.0"></script>
-  <script src="./js/syllabus-data.js?v=13.0"></script>
-  <script src="./js/pdf-viewer.js?v=13.0"></script>
-  <script src="./js/video-player.js?v=13.0"></script>
-  <script src="./js/image-cropper.js?v=13.0"></script>
-  <script src="./js/fx-engine.js?v=13.0"></script>
-  <script src="./js/chat-engine.js?v=13.0"></script>
-  <script src="./js/admin-panel.js?v=13.0"></script>
-  <script src="./js/app.js?v=13.0"></script>
-  <script src="./js/lumina-ai.js?v=13.0"></script>
+  <script src="./js/firebase-config.js?v=13.1"></script>
+  <script src="./js/syllabus-data.js?v=13.1"></script>
+  <script src="./js/pdf-viewer.js?v=13.1"></script>
+  <script src="./js/video-player.js?v=13.1"></script>
+  <script src="./js/image-cropper.js?v=13.1"></script>
+  <script src="./js/fx-engine.js?v=13.1"></script>
+  <script src="./js/chat-engine.js?v=13.1"></script>
+  <script src="./js/admin-panel.js?v=13.1"></script>
+  <script src="./js/app.js?v=13.1"></script>
+  <script src="./js/lumina-ai.js?v=13.1"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">
