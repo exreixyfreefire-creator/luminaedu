@@ -707,36 +707,30 @@ def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
 
     is_reset = purpose == "reset"
     subject = (
-        f"Lumina Edu LK — Password Reset Code: {code}"
+        f"Lumina Edu LK - Reset Code {code}"
         if is_reset
-        else f"Lumina Edu LK — Your Verification Code: {code}"
+        else f"Lumina Edu LK - Verification Code {code}"
     )
-    heading = "Password Reset Code" if is_reset else "Email Verification Code"
-    intro = (
-        "Use the 6-digit code below to reset your Lumina Edu LK password."
-        if is_reset
-        else "Welcome to Lumina Edu LK! Enter the 6-digit code below in the app to verify your email address."
-    )
-    spaced_code = f"{code[:3]} {code[3:]}"
     safe_name = (name or "Student").strip()
-    plain_text = (
-        f"Hello {safe_name},\n\n{intro}\n\nYour 6-digit code: {code}\n\n"
-        "This code expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\n— Lumina Edu LK Team"
+    intro = (
+        "Here is your 6-digit code to reset your Lumina Edu LK password:"
+        if is_reset
+        else "Here is your 6-digit code to verify your Lumina Edu LK account:"
     )
-    html_body = f"""<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:24px;background:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f1f5f9;">
-  <div style="max-width:460px;margin:0 auto;background:#131a2a;border:1px solid rgba(245,185,66,0.28);border-radius:18px;padding:28px 24px;text-align:center;">
-    <div style="font-size:20px;font-weight:800;color:#f5b942;letter-spacing:0.04em;margin-bottom:6px;">LUMINA EDU LK</div>
-    <div style="font-size:15px;font-weight:700;color:#ffffff;margin-bottom:14px;">{heading}</div>
-    <p style="font-size:14px;color:#cbd5e1;line-height:1.6;margin:0 0 20px;">Hello {safe_name},<br>{intro}</p>
-    <div style="display:inline-block;background:#0b0f19;border:2px solid #f5b942;border-radius:14px;padding:16px 32px;font-size:32px;font-weight:800;letter-spacing:0.25em;color:#f5b942;margin:4px 0 20px;">
-      {spaced_code}
-    </div>
-    <p style="font-size:12px;color:#94a3b8;margin:0;">This code expires in 10 minutes. Do not share it with anyone.</p>
-  </div>
-</body>
-</html>"""
+    plain_text = (
+        f"Hi {safe_name},\n\n{intro}\n\n{code}\n\n"
+        "This code is valid for 10 minutes.\n\nThanks,\nLumina Edu LK"
+    )
+    # Clean, lightweight Gmail-native layout (avoids heavy dark HTML boxes that trigger spam filters)
+    html_body = (
+        f'<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#222222;line-height:1.6;">'
+        f'<p>Hi {safe_name},</p>'
+        f'<p>{intro}</p>'
+        f'<p style="font-size:28px;font-weight:700;letter-spacing:6px;color:#111111;margin:16px 0;">{code}</p>'
+        f'<p style="font-size:13px;color:#555555;">This code is valid for 10 minutes.</p>'
+        f'<p style="margin-top:18px;">Thanks,<br>Lumina Edu LK</p>'
+        f'</div>'
+    )
 
     # Priority 1: Google Apps Script HTTPS Mail Relay (100% Free, Port 443, Main Inbox, never blocked on Render Free)
     webhook_url = (os.getenv("OTP_MAIL_WEBHOOK_URL") or "").strip()

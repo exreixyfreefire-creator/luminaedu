@@ -166,6 +166,23 @@ window.LuminaFirebase = (() => {
         return;
       }
 
+      // v11.5 Daily 24-Hour Auto-Lock Check
+      try {
+        const lastUnlock = Number(localStorage.getItem("lumina_last_unlock_ts") || "0");
+        const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+        if (lastUnlock > 0 && (Date.now() - lastUnlock) >= ONE_DAY_MS) {
+          localStorage.removeItem("lumina_last_unlock_ts");
+          await auth.signOut().catch(() => {});
+          document.getElementById("lumina-splash")?.classList.add("fade-out");
+          document.getElementById("auth-overlay")?.classList.remove("hidden");
+          window.LuminaToast?.("Daily security lock active — please unlock with Face ID, PIN, or Email.");
+          return;
+        }
+        if (!lastUnlock) {
+          localStorage.setItem("lumina_last_unlock_ts", String(Date.now()));
+        }
+      } catch (_) {}
+
       // v11.2 Strict Email Verification Gate: block unverified Email/Password users from entering the site
       const isPasswordUser = Array.isArray(user.providerData) &&
         user.providerData.some((p) => p && p.providerId === "password");
@@ -366,7 +383,24 @@ window.LuminaFirebase = (() => {
         pendingSignupData = null;
       }
       await userRef.update(updates).catch(() => {});
-      return {
+      async function signOutUser() {
+    try {
+      if (currentProfile?.uid) setPresence(currentProfile.uid, false);
+    } catch (_) {}
+    try { localStorage.removeItem("lumina_last_unlock_ts"); } catch (_) {}
+    try { localStorage.removeItem("lumina_active_switch_uid"); } catch (_) {}
+    try { window.LuminaAdmin?.lockSession?.({ silent: true, switchHome: true }); } catch (_) {}
+    try {
+      if (auth) await auth.signOut();
+    } catch (_) {}
+    currentUser = null;
+    currentProfile = null;
+    document.getElementById("admin-quick-btn")?.classList.add("hidden");
+    document.getElementById("auth-overlay")?.classList.remove("hidden");
+    window.LuminaToast?.("Signed out successfully.");
+  }
+
+  return {
         profile: { ...existing, ...updates, uid: user.uid, isAdmin: isSuperAdmin(user.email || existing.email) },
         needsOnboarding: false
       };
@@ -636,6 +670,7 @@ window.LuminaFirebase = (() => {
     setAuthFlowMode,
     setPresence,
     saveAccountToSwitcher,
+    signOut: signOutUser,
     getSavedAccounts,
     removeSavedAccount,
     addAnotherAccount,

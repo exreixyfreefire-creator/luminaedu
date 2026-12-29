@@ -114,6 +114,19 @@
                 <span>Hide email address</span>
               </label>
             </div>
+
+            <!-- Mandatory Biometrics / PIN on Sign Up -->
+            <div style="margin:8px 0 12px;padding:12px;border-radius:14px;background:rgba(245,185,66,0.06);border:1px solid rgba(245,185,66,0.28);">
+              <div style="font-size:0.8rem;font-weight:700;color:var(--accent);margin-bottom:8px;">
+                <i class="fa-solid fa-shield-halved"></i> Quick Login Security (Required — Choose One) <span class="req-star">*</span>
+              </div>
+              <button type="button" id="signup-bio-register-btn" class="btn-glass full-width" style="padding:10px;font-size:0.84rem;font-weight:700;border:1px solid rgba(245,185,66,0.35);margin-bottom:8px;">
+                <i class="fa-solid fa-fingerprint" style="color:var(--accent);"></i> Register Your Face ID / Fingerprint
+              </button>
+              <div id="signup-bio-status" style="font-size:0.78rem;color:#4ade80;font-weight:700;text-align:center;margin-bottom:6px;display:none;"></div>
+              <div style="text-align:center;font-size:0.72rem;color:var(--text-secondary);margin:4px 0 6px;">— OR SET A 4–6 DIGIT PIN —</div>
+              <input type="password" id="signup-pin-input" maxlength="6" inputmode="numeric" placeholder="Enter 4–6 digit PIN (required if no Face ID/Fingerprint)" style="width:100%;text-align:center;letter-spacing:0.22em;font-weight:700;" />
+            </div>
           </div>
 
           <div id="auth-error" class="error-banner hidden" style="margin-bottom:12px;"></div>
@@ -254,6 +267,112 @@
           </button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- No Biometrics Saved Popup (Redirects to Biometrics/PIN Setup) -->
+  <div id="no-bio-redirect-popup" class="modal-backdrop hidden" style="z-index:10001;">
+    <div class="glass-card auth-card" style="max-width:360px;text-align:center;border:1px solid rgba(245,185,66,0.45);">
+      <div style="width:54px;height:54px;margin:0 auto 12px;border-radius:50%;background:rgba(245,185,66,0.14);border:1px solid rgba(245,185,66,0.4);display:grid;place-items:center;color:#f5b942;font-size:1.5rem;">
+        <i class="fa-solid fa-fingerprint"></i>
+      </div>
+      <h3 style="margin:0 0 8px;font-size:1.05rem;">Biometrics / PIN Not Found</h3>
+      <p style="font-size:0.88rem;line-height:1.55;color:var(--text-secondary);margin:0 0 16px;">
+        ඔයා කලින් Biometrics හෝ PIN අප්ලෝඩ් කරලා නෑ. ඒක අප්ලෝඩ් කරගන්න පහළ බට්න් එක ක්ලික් කරන්න.
+      </p>
+      <button type="button" class="btn-primary full-width" id="btn-go-add-biometrics" style="margin-bottom:8px;">
+        <i class="fa-solid fa-plus"></i> Add Biometrics or PIN
+      </button>
+      <button type="button" class="btn-glass full-width" id="btn-close-no-bio-popup">Cancel</button>
+    </div>
+  </div>
+
+  <!-- Dedicated Biometrics & PIN Manager View (Works from BOTH Settings & Unauthenticated Login Redirect) -->
+  <div id="biometrics-setup-overlay" class="modal-backdrop hidden" style="z-index:10002;align-items:flex-start;overflow-y:auto;padding:24px 14px;">
+    <div class="glass-card auth-card" style="max-width:440px;width:100%;margin:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <button type="button" id="bio-setup-back-btn" class="btn-glass" style="padding:7px 14px;font-size:0.84rem;font-weight:700;">
+          <i class="fa-solid fa-arrow-left"></i> Back
+        </button>
+        <span style="font-size:0.78rem;color:var(--accent);font-weight:700;"><i class="fa-solid fa-shield-halved"></i> Quick Login</span>
+      </div>
+
+      <h2 style="margin:0 0 6px;font-size:1.25rem;">Add Biometrics or PIN</h2>
+      <p style="font-size:0.84rem;color:var(--text-secondary);margin:0 0 16px;line-height:1.5;">
+        Register at least one (Face ID, Fingerprint, or PIN) to log in with 1 tap next time.
+      </p>
+
+      <!-- Shown ONLY when coming from Login screen (not logged in yet) -->
+      <div id="bio-unauth-creds-box" class="hidden" style="margin-bottom:14px;padding:12px;border-radius:12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);">
+        <div style="font-size:0.78rem;color:var(--accent);font-weight:700;margin-bottom:8px;">Verify Your Account First</div>
+        <div class="input-group" style="margin-bottom:8px;">
+          <label for="bio-setup-email">Account Email</label>
+          <input type="email" id="bio-setup-email" placeholder="Enter your email address" />
+        </div>
+        <div class="input-group" style="margin-bottom:0;">
+          <label for="bio-setup-password">Account Password</label>
+          <input type="password" id="bio-setup-password" placeholder="Enter your password" />
+        </div>
+      </div>
+
+      <button type="button" id="bio-mgr-scan-btn" class="btn-primary full-width auth-primary-btn" style="margin-bottom:12px;">
+        <i class="fa-solid fa-fingerprint"></i> Register Face ID / Fingerprint
+      </button>
+
+      <div style="display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--text-secondary);font-size:0.74rem;font-weight:700;">
+        <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+        <span>OR SET / UPDATE PIN</span>
+        <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+      </div>
+
+      <div class="form-grid-2" style="margin-bottom:10px;">
+        <div class="input-group" style="margin:0;">
+          <input type="password" id="bio-mgr-pin1" maxlength="6" inputmode="numeric" placeholder="4–6 digit PIN" style="text-align:center;letter-spacing:0.25em;font-weight:700;" />
+        </div>
+        <div class="input-group" style="margin:0;">
+          <input type="password" id="bio-mgr-pin2" maxlength="6" inputmode="numeric" placeholder="Confirm PIN" style="text-align:center;letter-spacing:0.25em;font-weight:700;" />
+        </div>
+      </div>
+      <button type="button" id="bio-mgr-save-pin-btn" class="btn-glass full-width" style="padding:11px;font-weight:700;border:1px solid rgba(245,185,66,0.38);">
+        <i class="fa-solid fa-key"></i> Save PIN
+      </button>
+
+      <div id="bio-mgr-status" style="margin-top:12px;font-size:0.84rem;font-weight:700;text-align:center;min-height:20px;"></div>
+    </div>
+  </div>
+
+  <!-- Saved Credentials (.com) Popup: Your Pin & Password Saved In Our Database -->
+  <div id="saved-creds-popup" class="modal-backdrop hidden" style="z-index:10003;">
+    <div class="glass-card auth-card" style="max-width:370px;text-align:center;border:1px solid rgba(34,197,94,0.45);box-shadow:0 18px 44px rgba(0,0,0,0.45);">
+      <div style="width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:rgba(34,197,94,0.16);border:1px solid rgba(34,197,94,0.45);display:grid;place-items:center;color:#4ade80;font-size:1.4rem;">
+        <i class="fa-solid fa-vault"></i>
+      </div>
+      <h3 style="margin:0 0 6px;font-size:1.02rem;color:#4ade80;">Your Pin &amp; Password Saved In Our Database</h3>
+      <p id="saved-creds-email-label" style="font-size:0.78rem;color:var(--text-secondary);margin:0 0 14px;word-break:break-all;"></p>
+
+      <div style="text-align:left;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:12px;padding:12px;margin-bottom:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+          <div>
+            <div style="font-size:0.72rem;color:var(--text-secondary);">Saved Password</div>
+            <div id="saved-creds-pwd-val" style="font-weight:700;font-size:0.95rem;color:#fff;letter-spacing:0.04em;">—</div>
+          </div>
+          <button type="button" id="btn-copy-saved-pwd" class="btn-glass" style="padding:6px 11px;font-size:0.76rem;"><i class="fa-regular fa-copy"></i> Copy</button>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <div style="font-size:0.72rem;color:var(--text-secondary);">Saved PIN</div>
+            <div id="saved-creds-pin-val" style="font-weight:700;font-size:0.95rem;color:#f5b942;letter-spacing:0.2em;">—</div>
+          </div>
+          <button type="button" id="btn-copy-saved-pin" class="btn-glass" style="padding:6px 11px;font-size:0.76rem;"><i class="fa-regular fa-copy"></i> Copy</button>
+        </div>
+      </div>
+
+      <button type="button" id="btn-copy-saved-both" class="btn-glass full-width" style="margin-bottom:8px;font-weight:700;border:1px solid rgba(245,185,66,0.35);">
+        <i class="fa-regular fa-copy"></i> Copy Password &amp; PIN
+      </button>
+      <button type="button" id="btn-okay-lumina" class="btn-primary full-width">
+        Okay Lumina
+      </button>
     </div>
   </div>
 
@@ -747,6 +866,10 @@
             <div class="setting-row">
               <div><strong>Push Notifications</strong><p>Instant alerts with sender DP & @mention bypass</p></div>
               <button class="btn-glass" id="enable-push-btn">Enable</button>
+            </div>
+            <div class="setting-row">
+              <div><strong>Biometrics &amp; PIN Quick Login</strong><p>Add or update Face ID, Fingerprint, or PIN for 1-tap login</p></div>
+              <button class="btn-primary sm" id="open-biometrics-settings-btn" style="padding:8px 13px;white-space:nowrap;"><i class="fa-solid fa-fingerprint"></i> Add Biometrics or PIN</button>
             </div>
             <div class="setting-row">
               <div><strong>Theme Mode</strong><p>Switch between Midnight Dark and Crystal Light</p></div>
