@@ -1895,17 +1895,99 @@ window.LuminaApp = (() => {
     let mode = "login";
     let pendingVerifyUser = null;
     let pendingVerifyProfile = null;
-    let verifyPollTimer = null;
-    let resendCooldownTimer = null;
     let isSignupFlow = false;
+    let resendCooldownTimer = null;
+    let resetEmailTarget = "";
 
     const formStep = document.getElementById("auth-form-step");
     const verifyStep = document.getElementById("auth-verify-step");
+    const quickSetupStep = document.getElementById("auth-quick-setup-step");
+    const resetStep = document.getElementById("auth-reset-step");
+    const quickLoginSection = document.getElementById("quick-login-section");
+    const quickPinPanel = document.getElementById("quick-pin-panel");
     const errBox = document.getElementById("auth-error");
     const infoBox = document.getElementById("auth-info");
     const submitBtn = document.getElementById("auth-submit-btn");
     const submitLabel = document.getElementById("auth-submit-label");
     const submitIcon = document.getElementById("auth-submit-icon");
+
+    const QUICK_VAULT_KEY = "lumina_quick_auth_vault_v11";
+
+    const getApiBase = () => {
+      try {
+        const cfg = typeof getIntegrationsConfig === "function" ? getIntegrationsConfig() : null;
+        return String(cfg?.backendUrl || DEFAULT_BACKEND_URL || "https://lumina-edu-lk-core.onrender.com").replace(/\/+$/, "");
+      } catch (_) {
+        return "https://lumina-edu-lk-core.onrender.com";
+      }
+    };
+
+    const showRedPopup = (msg) => {
+      const pop = document.getElementById("red-alert-popup");
+      const txt = document.getElementById("red-alert-popup-text");
+      if (txt) txt.textContent = msg;
+      pop?.classList.remove("hidden");
+    };
+    document.getElementById("close-red-alert-popup")?.addEventListener("click", () => {
+      document.getElementById("red-alert-popup")?.classList.add("hidden");
+    });
+
+    const sha256Hex = async (str) => {
+      const data = new TextEncoder().encode(String(str));
+      if (window.crypto?.subtle?.digest) {
+        const buf = await window.crypto.subtle.digest("SHA-256", data);
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+      // Fallback simple hash if insecure context
+      let h = 2166136261;
+      for (let i = 0; i < data.length; i++) { h ^= data[i]; h = Math.imul(h, 16777619); }
+      return (h >>> 0).toString(16).padStart(8, "0");
+    };
+
+    const bufToB64 = (buf) => {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      bytes.forEach((b) => { bin += String.fromCharCode(b); });
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    };
+
+    const b64ToBuf = (b64) => {
+      const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+      const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/") + pad);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    };
+
+    const getDeviceId = () => {
+      let id = localStorage.getItem("lumina_device_id");
+      if (!id) {
+        id = "dev_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+        localStorage.setItem("lumina_device_id", id);
+      }
+      return id;
+    };
+
+    const loadQuickVault = () => {
+      try {
+        const raw = localStorage.getItem(QUICK_VAULT_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    };
+
+    const saveQuickVault = (vaultObj) => {
+      try {
+        localStorage.setItem(QUICK_VAULT_KEY, JSON.stringify(vaultObj));
+      } catch (_) {}
+    };
+
+    const showOnlyStep = (stepEl) => {
+      [formStep, verifyStep, quickSetupStep, resetStep].forEach((el) => {
+        if (el) el.classList.toggle("hidden", el !== stepEl);
+      });
+    };
 
     const showErr = (msg) => {
       if (errBox) { errBox.textContent = msg; errBox.classList.remove("hidden"); }
@@ -1920,29 +2002,30 @@ window.LuminaApp = (() => {
       infoBox?.classList.add("hidden");
     };
 
-    const showInvalidPhonePopup = () => {
-      document.getElementById("invalid-phone-popup")?.classList.remove("hidden");
-    };
-    document.getElementById("close-invalid-phone-popup")?.addEventListener("click", () => {
-      document.getElementById("invalid-phone-popup")?.classList.add("hidden");
-      document.getElementById("auth-phone")?.focus();
-    });
-
-    const showLoggingInPopup = (fullName) => {
-      const t = document.getElementById("logging-in-title");
-      if (t) t.textContent = `Logging in, please wait "${fullName || "Student"}"...`;
-      document.getElementById("logging-in-popup")?.classList.remove("hidden");
+    const showLoggingInPopup = (name) => {
+      const pop = document.getElementById("logging-in-popup");
+      const sub = document.getElementById("logging-in-sub");
+      if (sub) sub.textContent = name ? `Welcome back, ${name}!` : "Loading your classes and messages...";
+      pop?.classList.remove("hidden");
     };
     const hideLoggingInPopup = () => {
       document.getElementById("logging-in-popup")?.classList.add("hidden");
     };
 
-    const stopVerifyPoll = () => {
-      if (verifyPollTimer) { clearInterval(verifyPollTimer); verifyPollTimer = null; }
+    const callAuthApi = async (endpoint, payload) => {
+      const resp = await fetch(`${getApiBase()}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(data.detail || data.message || `Server error (${resp.status})`);
+      }
+      return data;
     };
 
     const finishAuthenticatedLogin = async (fbUser, profilePayload, isNewSignup) => {
-      stopVerifyPoll();
       showLoggingInPopup(profilePayload.name || fbUser.displayName || "Student");
       try {
         const finalProfile = {
@@ -1979,11 +2062,10 @@ window.LuminaApp = (() => {
           try { window.LuminaChat?.init?.(finalProfile); } catch (_) {}
         }
 
-        await new Promise((r) => setTimeout(r, 900));
+        await new Promise((r) => setTimeout(r, 700));
         hideLoggingInPopup();
         document.getElementById("auth-overlay")?.classList.add("hidden");
-        formStep?.classList.remove("hidden");
-        verifyStep?.classList.add("hidden");
+        showOnlyStep(formStep);
         window.LuminaToast?.(`Welcome, ${finalProfile.name}!`);
       } catch (err) {
         hideLoggingInPopup();
@@ -1996,23 +2078,27 @@ window.LuminaApp = (() => {
       pendingVerifyProfile = profilePayload;
       isSignupFlow = !!isNew;
       document.getElementById("auth-overlay")?.classList.remove("hidden");
-      document.getElementById("verify-email-display").textContent = fbUser.email || profilePayload.email || "";
+      const disp = document.getElementById("verify-email-display");
+      if (disp) disp.textContent = fbUser?.email || profilePayload?.email || "";
       document.getElementById("verify-error")?.classList.add("hidden");
-      formStep?.classList.add("hidden");
-      verifyStep?.classList.remove("hidden");
-      stopVerifyPoll();
-
-      verifyPollTimer = setInterval(async () => {
-        if (!pendingVerifyUser) return stopVerifyPoll();
-        try {
-          await pendingVerifyUser.reload();
-          if (pendingVerifyUser.emailVerified) {
-            await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
-          }
-        } catch (_) {}
-      }, 3500);
+      const otpInput = document.getElementById("verify-otp-input");
+      if (otpInput) { otpInput.value = ""; setTimeout(() => otpInput.focus(), 120); }
+      showOnlyStep(verifyStep);
     };
     window.LuminaEnterVerifyStep = enterVerifyStep;
+
+    const enterQuickSetupStep = (fbUser, profilePayload, isNew) => {
+      pendingVerifyUser = fbUser;
+      pendingVerifyProfile = profilePayload;
+      isSignupFlow = !!isNew;
+      document.getElementById("auth-overlay")?.classList.remove("hidden");
+      document.getElementById("quick-setup-error")?.classList.add("hidden");
+      const p1 = document.getElementById("setup-pin-input");
+      const p2 = document.getElementById("setup-pin-confirm");
+      if (p1) p1.value = "";
+      if (p2) p2.value = "";
+      showOnlyStep(quickSetupStep);
+    };
 
     // Tab switching
     document.querySelectorAll("[data-auth-mode]").forEach((tab) => {
@@ -2022,9 +2108,11 @@ window.LuminaApp = (() => {
         mode = tab.dataset.authMode;
         document.getElementById("login-fields")?.classList.toggle("hidden", mode !== "login");
         document.getElementById("signup-fields")?.classList.toggle("hidden", mode !== "signup");
+        quickLoginSection?.classList.toggle("hidden", mode !== "login");
+        quickPinPanel?.classList.add("hidden");
         clearAlerts();
         if (mode === "signup") {
-          if (submitLabel) submitLabel.textContent = "Send Verification Email";
+          if (submitLabel) submitLabel.textContent = "Send 6-Digit Verification Code";
           if (submitIcon) submitIcon.className = "fa-solid fa-paper-plane";
         } else {
           if (submitLabel) submitLabel.textContent = "Log In";
@@ -2033,12 +2121,12 @@ window.LuminaApp = (() => {
       });
     });
 
-    // Main submit
+    // Main submit (Login / Sign Up)
     document.getElementById("auth-form")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       clearAlerts();
       if (!window.LuminaFirebase.isLive || !window.LuminaFirebase.auth) {
-        return showErr("Firebase Authentication is not configured yet. Please enable Email/Password auth in Firebase Console.");
+        return showErr("Firebase Authentication is not configured yet.");
       }
       const auth = window.LuminaFirebase.auth;
 
@@ -2047,7 +2135,7 @@ window.LuminaApp = (() => {
         const username = (document.getElementById("auth-username")?.value || "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9_]/g, "_");
         const phone = (document.getElementById("auth-phone")?.value || "").trim();
         const batchYear = (document.getElementById("auth-batch-year")?.value || "").trim();
-        const email = (document.getElementById("auth-email")?.value || "").trim();
+        const email = (document.getElementById("auth-email")?.value || "").trim().toLowerCase();
         const password = document.getElementById("auth-password")?.value || "";
         const hidePhone = !!document.getElementById("auth-hide-phone")?.checked;
         const hideEmail = !!document.getElementById("auth-hide-email")?.checked;
@@ -2064,14 +2152,15 @@ window.LuminaApp = (() => {
         }
 
         if (submitBtn) submitBtn.disabled = true;
-        if (submitLabel) submitLabel.textContent = "Sending verification email...";
+        if (submitLabel) submitLabel.textContent = "Sending 6-digit code...";
         try {
           const cred = await auth.createUserWithEmailAndPassword(email, password);
           const user = cred.user;
           try { await user.updateProfile({ displayName: name }); } catch (_) {}
-          await user.sendEmailVerification();
           const pendingProf = { name, username, phone, hidePhone, hideEmail, batchYear, email, bio: `A/L ${batchYear} Student` };
           localStorage.setItem("lumina_pending_v10_profile", JSON.stringify(pendingProf));
+
+          await callAuthApi("/api/auth/send-otp", { email, name, purpose: "signup", uid: user.uid });
           enterVerifyStep(user, pendingProf, true);
         } catch (err) {
           if (err?.code === "auth/email-already-in-use") {
@@ -2081,10 +2170,10 @@ window.LuminaApp = (() => {
           }
         } finally {
           if (submitBtn) submitBtn.disabled = false;
-          if (submitLabel) submitLabel.textContent = mode === "signup" ? "Send Verification Email" : "Log In";
+          if (submitLabel) submitLabel.textContent = mode === "signup" ? "Send 6-Digit Verification Code" : "Log In";
         }
       } else {
-        const email = (document.getElementById("login-email")?.value || "").trim();
+        const email = (document.getElementById("login-email")?.value || "").trim().toLowerCase();
         const password = document.getElementById("login-password")?.value || "";
         if (!email || !password) {
           return showErr("Please enter your email address and password.");
@@ -2103,14 +2192,14 @@ window.LuminaApp = (() => {
             try { savedProf = { ...JSON.parse(localStorage.getItem("lumina_pending_v10_profile") || "{}"), ...savedProf }; } catch (_) {}
           }
           if (!user.emailVerified) {
-            try { await user.sendEmailVerification(); } catch (_) {}
+            await callAuthApi("/api/auth/send-otp", { email: user.email, name: savedProf.name || user.displayName || "Student", purpose: "signup", uid: user.uid });
             enterVerifyStep(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
           } else {
             await finishAuthenticatedLogin(user, { ...savedProf, email: user.email, name: savedProf.name || user.displayName || "Lumina Student" }, false);
           }
         } catch (err) {
           showErr(err?.code === "auth/invalid-credential" || err?.code === "auth/wrong-password"
-            ? "Incorrect email or password. Try again or use Forgot password? / Email Login Link."
+            ? "Incorrect email or password. Try again or tap Forgot password?."
             : (err?.message || "Could not sign in."));
         } finally {
           if (submitBtn) submitBtn.disabled = false;
@@ -2119,100 +2208,337 @@ window.LuminaApp = (() => {
       }
     });
 
-    // Forgot Password
-    document.getElementById("auth-forgot-pwd-btn")?.addEventListener("click", async () => {
-      const email = (document.getElementById("login-email")?.value || "").trim();
-      if (!email) return showErr("Enter your email address first, then tap Forgot password?.");
-      try {
-        await window.LuminaFirebase.auth.sendPasswordResetEmail(email);
-        showInfo(`Password reset email sent to ${email}. Check your inbox!`);
-      } catch (err) {
-        showErr(err?.message || "Could not send password reset email.");
-      }
-    });
-
-    // Passwordless Email Login Link (Zero CAPTCHA)
-    document.getElementById("auth-email-link-btn")?.addEventListener("click", async () => {
-      const email = (document.getElementById("login-email")?.value || "").trim();
-      if (!email) return showErr("Enter your email address first, then tap Email Login Link.");
-      try {
-        const actionCodeSettings = {
-          url: window.location.origin + window.location.pathname,
-          handleCodeInApp: true
-        };
-        await window.LuminaFirebase.auth.sendSignInLinkToEmail(email, actionCodeSettings);
-        localStorage.setItem("lumina_email_for_signin", email);
-        showInfo(`One-tap login link sent to ${email}! Open it on this device to sign in instantly.`);
-      } catch (err) {
-        showErr(err?.message || "Enable 'Email link (passwordless sign-in)' in Firebase Console first.");
-      }
-    });
-
-    // Handle returning from Email Login Link
-    if (window.LuminaFirebase.isLive && window.LuminaFirebase.auth?.isSignInWithEmailLink?.(window.location.href)) {
-      let email = localStorage.getItem("lumina_email_for_signin") || "";
-      if (!email) email = prompt("Confirm your email address to complete login:") || "";
-      if (email) {
-        window.LuminaFirebase.auth.signInWithEmailLink(email, window.location.href)
-          .then(async (res) => {
-            localStorage.removeItem("lumina_email_for_signin");
-            let savedProf = {};
-            try {
-              const snap = await window.LuminaFirebase.db.ref(`users/${res.user.uid}`).once("value");
-              savedProf = snap.val() || {};
-            } catch (_) {}
-            await finishAuthenticatedLogin(res.user, { ...savedProf, email }, !savedProf.uid);
-          })
-          .catch((err) => showErr(err?.message || "Login link expired or invalid."));
-      }
-    }
-
-    // Verify step buttons
+    // STEP 2: Verify 6-Digit Email OTP
     document.getElementById("verify-check-btn")?.addEventListener("click", async () => {
       const vErr = document.getElementById("verify-error");
+      const btn = document.getElementById("verify-check-btn");
       vErr?.classList.add("hidden");
+      const code = (document.getElementById("verify-otp-input")?.value || "").replace(/\D/g, "");
+      if (code.length !== 6) {
+        if (vErr) { vErr.textContent = "Please enter the 6-digit verification code sent to your email."; vErr.classList.remove("hidden"); }
+        return;
+      }
       if (!pendingVerifyUser) return;
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verifying...'; }
       try {
-        await pendingVerifyUser.reload();
-        if (pendingVerifyUser.emailVerified) {
-          await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+        await callAuthApi("/api/auth/verify-otp", {
+          email: pendingVerifyUser.email || pendingVerifyProfile?.email || "",
+          code,
+          uid: pendingVerifyUser.uid,
+        });
+        try { await pendingVerifyUser.reload(); } catch (_) {}
+        try { await pendingVerifyUser.getIdToken(true); } catch (_) {}
+
+        // Mandatory Quick Login registration on Sign Up (or if not yet registered on this device)
+        const existingVault = loadQuickVault();
+        if (isSignupFlow || !existingVault || existingVault.uid !== pendingVerifyUser.uid) {
+          enterQuickSetupStep(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
         } else {
-          if (vErr) {
-            vErr.textContent = "Email not verified yet. Please open the link sent to your inbox first.";
-            vErr.classList.remove("hidden");
-          }
+          await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
         }
       } catch (err) {
-        if (vErr) { vErr.textContent = err?.message || "Could not verify status."; vErr.classList.remove("hidden"); }
+        if (vErr) { vErr.textContent = err?.message || "Invalid verification code."; vErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Verify 6-Digit Code'; }
       }
     });
 
     document.getElementById("verify-resend-btn")?.addEventListener("click", async () => {
       if (!pendingVerifyUser || resendCooldownTimer) return;
       const btn = document.getElementById("verify-resend-btn");
+      const vErr = document.getElementById("verify-error");
+      vErr?.classList.add("hidden");
       try {
-        await pendingVerifyUser.sendEmailVerification();
-        window.LuminaToast?.("Verification email resent!");
-        let secs = 30;
-        if (btn) btn.disabled = true;
+        await callAuthApi("/api/auth/send-otp", {
+          email: pendingVerifyUser.email || pendingVerifyProfile?.email || "",
+          name: pendingVerifyProfile?.name || pendingVerifyUser.displayName || "Student",
+          purpose: "signup",
+          uid: pendingVerifyUser.uid,
+        });
+        window.LuminaToast?.("New 6-digit code sent to your inbox!");
+        let secs = 45;
+        if (btn) { btn.disabled = true; btn.textContent = `Resend (${secs}s)`; }
         resendCooldownTimer = setInterval(() => {
           secs -= 1;
-          if (btn) btn.innerHTML = `<i class="fa-solid fa-clock"></i> Resend (${secs}s)`;
           if (secs <= 0) {
             clearInterval(resendCooldownTimer);
             resendCooldownTimer = null;
-            if (btn) { btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-rotate-right"></i> Resend Email`; }
+            if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Resend Code'; }
+          } else if (btn) {
+            btn.textContent = `Resend (${secs}s)`;
           }
         }, 1000);
       } catch (err) {
-        window.LuminaToast?.(err?.message || "Please wait before resending.");
+        if (vErr) { vErr.textContent = err?.message || "Could not resend code."; vErr.classList.remove("hidden"); }
       }
     });
 
     document.getElementById("verify-back-btn")?.addEventListener("click", () => {
-      stopVerifyPoll();
-      verifyStep?.classList.add("hidden");
-      formStep?.classList.remove("hidden");
+      showOnlyStep(formStep);
+    });
+
+    // STEP 3: Mandatory Face ID / Fingerprint OR PIN Registration
+    const registerQuickOnBackend = async (fbUser, modeName, extraVaultFields) => {
+      const idToken = await fbUser.getIdToken(true);
+      const deviceId = getDeviceId();
+      const res = await callAuthApi("/api/auth/register-quick-login", {
+        id_token: idToken,
+        device_id: deviceId,
+        mode: modeName,
+        pin_hash: extraVaultFields.pinHash || null,
+      });
+      saveQuickVault({
+        uid: fbUser.uid,
+        email: fbUser.email || "",
+        name: pendingVerifyProfile?.name || fbUser.displayName || "Student",
+        deviceId: res.device_id || deviceId,
+        quickSecret: res.quick_secret,
+        mode: modeName,
+        credIdB64: extraVaultFields.credIdB64 || "",
+        pinHash: extraVaultFields.pinHash || "",
+        savedAt: Date.now(),
+      });
+    };
+
+    document.getElementById("btn-register-biometric")?.addEventListener("click", async () => {
+      const qErr = document.getElementById("quick-setup-error");
+      const btn = document.getElementById("btn-register-biometric");
+      qErr?.classList.add("hidden");
+      if (!pendingVerifyUser) return;
+      if (!window.PublicKeyCredential || !navigator.credentials?.create) {
+        if (qErr) {
+          qErr.textContent = "Face ID / Fingerprint is not supported on this browser. Please set a 4–6 digit PIN below.";
+          qErr.classList.remove("hidden");
+        }
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Scanning...'; }
+      try {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const userIdBytes = new TextEncoder().encode(pendingVerifyUser.uid.slice(0, 48));
+        const cred = await navigator.credentials.create({
+          publicKey: {
+            challenge,
+            rp: { name: "Lumina Edu LK", id: window.location.hostname },
+            user: {
+              id: userIdBytes,
+              name: pendingVerifyUser.email || pendingVerifyUser.uid,
+              displayName: pendingVerifyProfile?.name || pendingVerifyUser.displayName || "Lumina Student",
+            },
+            pubKeyCredParams: [
+              { type: "public-key", alg: -7 },
+              { type: "public-key", alg: -257 },
+            ],
+            authenticatorSelection: {
+              authenticatorAttachment: "platform",
+              userVerification: "required",
+              residentKey: "preferred",
+            },
+            timeout: 60000,
+          },
+        });
+        if (!cred) throw new Error("Biometric scan cancelled.");
+        const credIdB64 = bufToB64(cred.rawId);
+        await registerQuickOnBackend(pendingVerifyUser, "biometric", { credIdB64 });
+        window.LuminaToast?.("Face ID / Fingerprint registered!");
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+      } catch (err) {
+        if (qErr) {
+          qErr.textContent = err?.name === "NotAllowedError"
+            ? "Biometric scan was cancelled or unavailable. Try again or set a PIN below."
+            : (err?.message || "Could not register biometrics. You can set a PIN below.");
+          qErr.classList.remove("hidden");
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-fingerprint"></i> Register Your Face ID / Fingerprint'; }
+      }
+    });
+
+    document.getElementById("btn-register-pin")?.addEventListener("click", async () => {
+      const qErr = document.getElementById("quick-setup-error");
+      const btn = document.getElementById("btn-register-pin");
+      qErr?.classList.add("hidden");
+      if (!pendingVerifyUser) return;
+      const pin1 = (document.getElementById("setup-pin-input")?.value || "").replace(/\D/g, "");
+      const pin2 = (document.getElementById("setup-pin-confirm")?.value || "").replace(/\D/g, "");
+      if (pin1.length < 4 || pin1.length > 6) {
+        if (qErr) { qErr.textContent = "Please enter a 4 to 6 digit PIN number."; qErr.classList.remove("hidden"); }
+        return;
+      }
+      if (pin1 !== pin2) {
+        if (qErr) { qErr.textContent = "PIN numbers do not match."; qErr.classList.remove("hidden"); }
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving PIN...'; }
+      try {
+        const pinHash = await sha256Hex(`${pendingVerifyUser.uid}:${pin1}`);
+        await registerQuickOnBackend(pendingVerifyUser, "pin", { pinHash });
+        window.LuminaToast?.("PIN saved for 1-tap login!");
+        await finishAuthenticatedLogin(pendingVerifyUser, pendingVerifyProfile, isSignupFlow);
+      } catch (err) {
+        if (qErr) { qErr.textContent = err?.message || "Could not save PIN."; qErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-key"></i> Save PIN &amp; Continue'; }
+      }
+    });
+
+    // QUICK LOGIN (Returning Users — Scan Face ID / Fingerprint or PIN without Email/Password!)
+    const executeQuickFirebaseLogin = async (vault, pinHashOverride = null) => {
+      showLoggingInPopup(vault.name || "Student");
+      try {
+        const res = await callAuthApi("/api/auth/quick-login-token", {
+          uid: vault.uid,
+          device_id: vault.deviceId,
+          quick_secret: vault.quickSecret,
+          pin_hash: pinHashOverride || undefined,
+        });
+        const cred = await window.LuminaFirebase.auth.signInWithCustomToken(res.custom_token);
+        const user = cred.user;
+        let savedProf = {};
+        try {
+          const snap = await window.LuminaFirebase.db.ref(`users/${user.uid}`).once("value");
+          savedProf = snap.val() || {};
+        } catch (_) {}
+        await finishAuthenticatedLogin(user, { ...savedProf, email: user.email || vault.email, name: savedProf.name || vault.name || "Lumina Student" }, false);
+      } catch (err) {
+        hideLoggingInPopup();
+        showErr(err?.message || "Quick login failed. Please log in with Email & Password.");
+      }
+    };
+
+    document.getElementById("btn-quick-login-trigger")?.addEventListener("click", async () => {
+      clearAlerts();
+      const vault = loadQuickVault();
+      if (!vault || !vault.uid || !vault.quickSecret) {
+        return showRedPopup("No Face ID, Fingerprint, or PIN saved on this device yet. Please sign up or log in with Email & Password first.");
+      }
+      if (vault.mode === "pin") {
+        quickPinPanel?.classList.remove("hidden");
+        const pIn = document.getElementById("quick-pin-login-input");
+        if (pIn) { pIn.value = ""; setTimeout(() => pIn.focus(), 80); }
+        return;
+      }
+      // Biometric scan
+      if (!window.PublicKeyCredential || !navigator.credentials?.get || !vault.credIdB64) {
+        return showRedPopup("Biometric scan is unavailable on this browser. Please log in with Email & Password.");
+      }
+      try {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const assertion = await navigator.credentials.get({
+          publicKey: {
+            challenge,
+            rpId: window.location.hostname,
+            allowCredentials: [{ type: "public-key", id: b64ToBuf(vault.credIdB64) }],
+            userVerification: "required",
+            timeout: 60000,
+          },
+        });
+        if (!assertion) throw new Error("Scan cancelled.");
+        await executeQuickFirebaseLogin(vault);
+      } catch (err) {
+        showErr(err?.name === "NotAllowedError" ? "Face ID / Fingerprint scan cancelled." : (err?.message || "Biometric verification failed."));
+      }
+    });
+
+    document.getElementById("btn-quick-pin-cancel")?.addEventListener("click", () => {
+      quickPinPanel?.classList.add("hidden");
+    });
+
+    document.getElementById("btn-quick-pin-submit")?.addEventListener("click", async () => {
+      clearAlerts();
+      const vault = loadQuickVault();
+      if (!vault) return showRedPopup("No saved PIN found on this device.");
+      const pin = (document.getElementById("quick-pin-login-input")?.value || "").replace(/\D/g, "");
+      if (pin.length < 4) return showErr("Please enter your PIN.");
+      const pinHash = await sha256Hex(`${vault.uid}:${pin}`);
+      if (vault.pinHash && pinHash !== vault.pinHash) {
+        return showRedPopup("Incorrect PIN. Please try again.");
+      }
+      quickPinPanel?.classList.add("hidden");
+      await executeQuickFirebaseLogin(vault, pinHash);
+    });
+
+    // STEP 4: Forgot Password with 6-Digit Email Code + Red Popup if Email Empty
+    document.getElementById("auth-forgot-pwd-btn")?.addEventListener("click", async () => {
+      clearAlerts();
+      const email = (document.getElementById("login-email")?.value || "").trim().toLowerCase();
+      if (!email) {
+        showRedPopup("Please Type Your Email Address");
+        document.getElementById("login-email")?.focus();
+        return;
+      }
+      const btn = document.getElementById("auth-forgot-pwd-btn");
+      if (btn) btn.disabled = true;
+      showInfo("Sending 6-digit password reset code...");
+      try {
+        await callAuthApi("/api/auth/send-otp", { email, purpose: "reset" });
+        resetEmailTarget = email;
+        const disp = document.getElementById("reset-email-display");
+        if (disp) disp.textContent = email;
+        document.getElementById("reset-error")?.classList.add("hidden");
+        ["reset-otp-input", "reset-new-password", "reset-confirm-password"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = "";
+        });
+        clearAlerts();
+        showOnlyStep(resetStep);
+      } catch (err) {
+        showErr(err?.message || "Could not send password reset code.");
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-reset-confirm")?.addEventListener("click", async () => {
+      const rErr = document.getElementById("reset-error");
+      const btn = document.getElementById("btn-reset-confirm");
+      rErr?.classList.add("hidden");
+      const code = (document.getElementById("reset-otp-input")?.value || "").replace(/\D/g, "");
+      const p1 = document.getElementById("reset-new-password")?.value || "";
+      const p2 = document.getElementById("reset-confirm-password")?.value || "";
+      if (code.length !== 6) {
+        if (rErr) { rErr.textContent = "Please enter the 6-digit reset code from your email."; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (p1.length < 6) {
+        if (rErr) { rErr.textContent = "New password must be at least 6 characters."; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (p1 !== p2) {
+        if (rErr) { rErr.textContent = "Passwords do not match."; rErr.classList.remove("hidden"); }
+        return;
+      }
+      if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Updating...'; }
+      try {
+        await callAuthApi("/api/auth/reset-password", { email: resetEmailTarget, code, new_password: p1 });
+        showOnlyStep(formStep);
+        const loginEmailEl = document.getElementById("login-email");
+        if (loginEmailEl) loginEmailEl.value = resetEmailTarget;
+        showInfo("Password updated! Log in with your new password.");
+        window.LuminaToast?.("Password reset successfully!");
+      } catch (err) {
+        if (rErr) { rErr.textContent = err?.message || "Could not reset password."; rErr.classList.remove("hidden"); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-check"></i> Update Password'; }
+      }
+    });
+
+    document.getElementById("btn-reset-resend")?.addEventListener("click", async () => {
+      if (!resetEmailTarget) return;
+      const rErr = document.getElementById("reset-error");
+      rErr?.classList.add("hidden");
+      try {
+        await callAuthApi("/api/auth/send-otp", { email: resetEmailTarget, purpose: "reset" });
+        window.LuminaToast?.("New 6-digit reset code sent!");
+      } catch (err) {
+        if (rErr) { rErr.textContent = err?.message || "Could not resend code."; rErr.classList.remove("hidden"); }
+      }
+    });
+
+    document.getElementById("btn-reset-back")?.addEventListener("click", () => {
+      showOnlyStep(formStep);
     });
   }
 

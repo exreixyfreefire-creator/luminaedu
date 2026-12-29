@@ -38,7 +38,7 @@
     <div class="orb orb-3"></div>
   </div>
 
-  <!-- Auth Overlay (v10.0 Zero-CAPTCHA Email Verification Auth) -->
+  <!-- Auth Overlay (v11.3 6-Digit Email OTP + Face ID / Fingerprint / PIN Quick Auth) -->
   <div id="auth-overlay" class="modal-backdrop hidden">
     <div class="glass-card auth-card auth-card-v10">
       <!-- STEP 1: Login / New Account Form -->
@@ -65,13 +65,12 @@
               <label for="login-password">Password</label>
               <input type="password" id="login-password" placeholder="Enter your password" autocomplete="current-password" />
             </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin:-4px 0 14px;font-size:0.8rem;">
+            <div style="display:flex;justify-content:flex-end;align-items:center;margin:-4px 0 14px;font-size:0.8rem;">
               <button type="button" class="auth-text-link" id="auth-forgot-pwd-btn">Forgot password?</button>
-              <button type="button" class="auth-text-link" id="auth-email-link-btn">Email Login Link</button>
             </div>
           </div>
 
-          <!-- SIGNUP FIELDS (New Users — ALL Required, Zero e.g. Names) -->
+          <!-- SIGNUP FIELDS (New Users — ALL Required) -->
           <div id="signup-fields" class="hidden">
             <div class="input-group">
               <label for="auth-name">Full Name <span class="req-star">*</span></label>
@@ -90,6 +89,7 @@
                 <label for="auth-batch-year">Study Year <span class="req-star">*</span></label>
                 <select id="auth-batch-year">
                   <option value="">Select year</option>
+                  <option value="2026">2026 A/L</option>
                   <option value="2027">2027 A/L</option>
                   <option value="2028">2028 A/L</option>
                   <option value="2029">2029 A/L</option>
@@ -123,39 +123,147 @@
             <i class="fa-solid fa-right-to-bracket" id="auth-submit-icon"></i>
             <span id="auth-submit-label">Log In</span>
           </button>
+
+          <!-- QUICK BIOMETRIC / PIN LOGIN (Shown on Log In tab under OR) -->
+          <div id="quick-login-section" style="margin-top:14px;">
+            <div style="display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text-secondary);font-size:0.76rem;font-weight:700;letter-spacing:0.08em;">
+              <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+              <span>OR</span>
+              <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+            </div>
+            <button type="button" id="btn-quick-login-trigger" class="btn-glass full-width" style="padding:12px 14px;border:1px solid rgba(245,185,66,0.35);font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px;">
+              <i class="fa-solid fa-fingerprint" style="color:var(--accent);font-size:1.1rem;"></i>
+              <span>Scan Face ID / Fingerprint or PIN</span>
+            </button>
+
+            <!-- Inline PIN Login Box (Zero Email Typing Needed) -->
+            <div id="quick-pin-panel" class="hidden" style="margin-top:12px;padding:14px;border-radius:14px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);">
+              <div style="font-size:0.82rem;color:var(--text-secondary);margin-bottom:8px;text-align:center;">
+                Enter your saved PIN (no email needed)
+              </div>
+              <input type="password" id="quick-pin-login-input" maxlength="6" inputmode="numeric" placeholder="Enter PIN" style="width:100%;text-align:center;font-size:1.35rem;letter-spacing:0.4em;padding:10px;border-radius:10px;margin-bottom:10px;" />
+              <div style="display:flex;gap:8px;">
+                <button type="button" id="btn-quick-pin-submit" class="btn-primary" style="flex:1;">
+                  <i class="fa-solid fa-unlock"></i> Log In with PIN
+                </button>
+                <button type="button" id="btn-quick-pin-cancel" class="btn-glass">Cancel</button>
+              </div>
+            </div>
+          </div>
         </form>
       </div>
 
-      <!-- STEP 2: Animated Email Verification Screen -->
+      <!-- STEP 2: 6-Digit Email OTP Verification Screen -->
       <div id="auth-verify-step" class="hidden auth-verify-wrap">
         <div class="verify-anim-orbit">
           <div class="verify-pulse-ring"></div>
           <div class="verify-pulse-ring ring-2"></div>
           <div class="verify-icon-core">
-            <i class="fa-solid fa-envelope-circle-check"></i>
+            <i class="fa-solid fa-shield-halved"></i>
           </div>
         </div>
-        <h2 class="verify-title">Verify Your Email</h2>
-        <p class="verify-sub">We sent a verification link from Firebase Authentication to:</p>
+        <h2 class="verify-title">Enter 6-Digit Code</h2>
+        <p class="verify-sub">We sent a 6-digit verification code to your inbox:</p>
         <div class="verify-email-chip" id="verify-email-display"></div>
-        <p class="verify-hint">Open your inbox (or spam folder) and tap the verification link. This page will log you in automatically once verified.</p>
-        <div class="verify-status-row" id="verify-status-row">
-          <span class="verify-dot"></span>
-          <span id="verify-status-text">Waiting for email verification...</span>
+        <div class="input-group" style="margin:14px 0 8px;">
+          <input type="text" id="verify-otp-input" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="text-align:center;font-size:1.65rem;font-weight:800;letter-spacing:0.42em;padding:12px;" />
         </div>
         <div id="verify-error" class="error-banner hidden" style="margin:10px 0;"></div>
-        <button type="button" id="verify-check-btn" class="btn-primary full-width auth-primary-btn" style="margin-top:12px;">
-          <i class="fa-solid fa-check-double"></i> I've Verified — Continue
+        <button type="button" id="verify-check-btn" class="btn-primary full-width auth-primary-btn" style="margin-top:10px;">
+          <i class="fa-solid fa-check-double"></i> Verify 6-Digit Code
         </button>
         <div style="display:flex;gap:10px;margin-top:10px;">
           <button type="button" id="verify-resend-btn" class="btn-glass" style="flex:1;">
-            <i class="fa-solid fa-rotate-right"></i> Resend Email
+            <i class="fa-solid fa-rotate-right"></i> Resend Code
           </button>
           <button type="button" id="verify-back-btn" class="btn-glass" style="flex:1;">
             <i class="fa-solid fa-arrow-left"></i> Change Email
           </button>
         </div>
       </div>
+
+      <!-- STEP 3: Mandatory Face ID / Fingerprint / PIN Registration (On Sign Up) -->
+      <div id="auth-quick-setup-step" class="hidden auth-verify-wrap">
+        <div class="verify-anim-orbit">
+          <div class="verify-pulse-ring"></div>
+          <div class="verify-icon-core">
+            <i class="fa-solid fa-fingerprint"></i>
+          </div>
+        </div>
+        <h2 class="verify-title">Register Quick Login</h2>
+        <p class="verify-sub" style="margin-bottom:14px;">Register your Face ID, Fingerprint, or PIN so you can log in next time instantly — without typing your email or verification codes.</p>
+
+        <button type="button" id="btn-register-biometric" class="btn-primary full-width auth-primary-btn" style="margin-bottom:12px;">
+          <i class="fa-solid fa-fingerprint"></i> Register Your Face ID / Fingerprint
+        </button>
+
+        <div style="display:flex;align-items:center;gap:10px;margin:10px 0;color:var(--text-secondary);font-size:0.75rem;font-weight:700;letter-spacing:0.08em;">
+          <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+          <span>OR SET A PIN NUMBER</span>
+          <span style="flex:1;height:1px;background:rgba(255,255,255,0.12);"></span>
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom:10px;">
+          <div class="input-group" style="margin:0;">
+            <input type="password" id="setup-pin-input" maxlength="6" inputmode="numeric" placeholder="4–6 digit PIN" style="text-align:center;letter-spacing:0.25em;font-weight:700;" />
+          </div>
+          <div class="input-group" style="margin:0;">
+            <input type="password" id="setup-pin-confirm" maxlength="6" inputmode="numeric" placeholder="Confirm PIN" style="text-align:center;letter-spacing:0.25em;font-weight:700;" />
+          </div>
+        </div>
+        <button type="button" id="btn-register-pin" class="btn-glass full-width" style="padding:11px;font-weight:700;border:1px solid rgba(245,185,66,0.35);">
+          <i class="fa-solid fa-key"></i> Save PIN &amp; Continue
+        </button>
+        <div id="quick-setup-error" class="error-banner hidden" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- STEP 4: Forgot Password — 6-Digit Code Reset Screen -->
+      <div id="auth-reset-step" class="hidden auth-verify-wrap">
+        <div class="verify-anim-orbit">
+          <div class="verify-pulse-ring"></div>
+          <div class="verify-icon-core">
+            <i class="fa-solid fa-key"></i>
+          </div>
+        </div>
+        <h2 class="verify-title">Reset Password</h2>
+        <p class="verify-sub">We sent a 6-digit reset code to:</p>
+        <div class="verify-email-chip" id="reset-email-display"></div>
+        <div class="input-group" style="margin:12px 0 8px;">
+          <label for="reset-otp-input">6-Digit Code</label>
+          <input type="text" id="reset-otp-input" maxlength="6" inputmode="numeric" placeholder="000000" style="text-align:center;font-size:1.45rem;font-weight:800;letter-spacing:0.35em;" />
+        </div>
+        <div class="input-group" style="margin-bottom:8px;">
+          <label for="reset-new-password">New Password</label>
+          <input type="password" id="reset-new-password" placeholder="At least 6 characters" autocomplete="new-password" />
+        </div>
+        <div class="input-group" style="margin-bottom:8px;">
+          <label for="reset-confirm-password">Confirm New Password</label>
+          <input type="password" id="reset-confirm-password" placeholder="Re-enter new password" autocomplete="new-password" />
+        </div>
+        <div id="reset-error" class="error-banner hidden" style="margin:8px 0;"></div>
+        <button type="button" id="btn-reset-confirm" class="btn-primary full-width auth-primary-btn" style="margin-top:8px;">
+          <i class="fa-solid fa-check"></i> Update Password
+        </button>
+        <div style="display:flex;gap:10px;margin-top:10px;">
+          <button type="button" id="btn-reset-resend" class="btn-glass" style="flex:1;">
+            <i class="fa-solid fa-rotate-right"></i> Resend Code
+          </button>
+          <button type="button" id="btn-reset-back" class="btn-glass" style="flex:1;">
+            <i class="fa-solid fa-arrow-left"></i> Back
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Red Alert Popup (e.g. Please Type Your Email Address) -->
+  <div id="red-alert-popup" class="modal-backdrop hidden" style="z-index:10000;">
+    <div class="glass-card auth-card" style="max-width:340px;text-align:center;border:1px solid rgba(239,68,68,0.55);box-shadow:0 16px 40px rgba(239,68,68,0.22);">
+      <div style="width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:rgba(239,68,68,0.16);border:1px solid rgba(239,68,68,0.45);display:grid;place-items:center;color:#ef4444;font-size:1.45rem;">
+        <i class="fa-solid fa-circle-exclamation"></i>
+      </div>
+      <p id="red-alert-popup-text" style="color:#f87171;font-size:0.98rem;font-weight:700;line-height:1.45;margin:6px 0 18px;">Please Type Your Email Address</p>
+      <button type="button" class="btn-primary full-width" id="close-red-alert-popup" style="background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;">OK</button>
     </div>
   </div>
 

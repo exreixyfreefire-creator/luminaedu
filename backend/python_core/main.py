@@ -12,6 +12,7 @@ import asyncio
 import gc
 from contextlib import asynccontextmanager
 import os
+import re
 import secrets
 import smtplib
 import tempfile
@@ -676,3 +677,359 @@ async def get_native_auth_relay(sid: str):
         "id_token": item.get("id_token"),
         "access_token": item.get("access_token"),
     }
+
+
+# ==============================================================================
+# v11.3 — 6-DIGIT EMAIL OTP VERIFICATION, PASSWORD RESET & QUICK BIOMETRIC/PIN AUTH
+# ==============================================================================
+import hashlib
+import hmac
+
+_MEM_OTP_STORE: dict = {}
+_MEM_QUICK_TOKENS: dict = {}
+
+
+def _safe_email_key(email: str) -> str:
+    return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()[:32]
+
+
+def _get_smtp_config():
+    user = (os.getenv("SMTP_USER") or os.getenv("SMTP_EMAIL") or "").strip()
+    pwd = (os.getenv("SMTP_PASS") or os.getenv("SMTP_APP_PASSWORD") or "").strip().replace(" ", "")
+    host = (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip()
+    port = int(os.getenv("SMTP_PORT", "587"))
+    return user, pwd, host, port
+
+
+def _send_otp_email_sync(to_email: str, name: str, code: str, purpose: str):
+    smtp_user, smtp_pass, smtp_host, smtp_port = _get_smtp_config()
+    if not smtp_user or not smtp_pass:
+        raise RuntimeError(
+            "SMTP is not configured on Render. Add SMTP_USER (or SMTP_EMAIL) and SMTP_PASS (or SMTP_APP_PASSWORD) in Render Environment Variables."
+        )
+
+    is_reset = purpose == "reset"
+    subject = (
+        f"Lumina Edu LK — Password Reset Code: {code}"
+        if is_reset
+        else f"Lumina Edu LK — Your Verification Code: {code}"
+    )
+    heading = "Password Reset Code" if is_reset else "Email Verification Code"
+    intro = (
+        "Use the 6-digit code below to reset your Lumina Edu LK password."
+        if is_reset
+        else "Welcome to Lumina Edu LK! Enter the 6-digit code below in the app to verify your email address."
+    )
+    spaced_code = f"{code[:3]} {code[3:]}"
+    safe_name = (name or "Student").strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"Lumina Edu LK <{smtp_user}>"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Hello {safe_name},\n\n{intro}\n\nYour 6-digit code: {code}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.\n\n— Lumina Edu LK Team"
+    )
+    msg.add_alternative(
+        f"""<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background:#0b0f19;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f1f5f9;">
+  <div style="max-width:460px;margin:0 auto;background:#131a2a;border:1px solid rgba(245,185,66,0.28);border-radius:18px;padding:28px 24px;text-align:center;">
+    <div style="font-size:20px;font-weight:800;color:#f5b942;letter-spacing:0.04em;margin-bottom:6px;">LUMINA EDU LK</div>
+    <div style="font-size:15px;font-weight:700;color:#ffffff;margin-bottom:14px;">{heading}</div>
+    <p style="font-size:14px;color:#cbd5e1;line-height:1.6;margin:0 0 20px;">Hello {safe_name},<br>{intro}</p>
+    <div style="display:inline-block;background:#0b0f19;border:2px solid #f5b942;border-radius:14px;padding:16px 32px;font-size:32px;font-weight:800;letter-spacing:0.25em;color:#f5b942;margin:4px 0 20px;">
+      {spaced_code}
+    </div>
+    <p style="font-size:12px;color:#94a3b8;margin:0;">This code expires in 10 minutes. Do not share it with anyone.</p>
+  </div>
+</body>
+</html>""",
+        subtype="html",
+    )
+
+    if smtp_port == 465:
+        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=20) as server:
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=20) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(smtp_user, smtp_pass)
+            server.send_message(msg)
+
+
+def _save_otp_record(email: str, record: dict):
+    key = _safe_email_key(email)
+    _MEM_OTP_STORE[key] = record
+    if init_firebase_admin():
+        try:
+            from firebase_admin import db as fb_db
+            fb_db.reference(f"authOtps/{key}").set(record)
+        except Exception:
+            pass
+
+
+def _load_otp_record(email: str) -> Optional[dict]:
+    key = _safe_email_key(email)
+    if init_firebase_admin():
+        try:
+            from firebase_admin import db as fb_db
+            val = fb_db.reference(f"authOtps/{key}").get()
+            if isinstance(val, dict):
+                return val
+        except Exception:
+            pass
+    return _MEM_OTP_STORE.get(key)
+
+
+def _delete_otp_record(email: str):
+    key = _safe_email_key(email)
+    _MEM_OTP_STORE.pop(key, None)
+    if init_firebase_admin():
+        try:
+            from firebase_admin import db as fb_db
+            fb_db.reference(f"authOtps/{key}").delete()
+        except Exception:
+            pass
+
+
+class SendOtpRequest(BaseModel):
+    email: str
+    name: Optional[str] = "Student"
+    purpose: str = "signup"  # "signup" or "reset"
+    uid: Optional[str] = None
+
+
+class VerifyOtpRequest(BaseModel):
+    email: str
+    code: str
+    uid: Optional[str] = None
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
+
+
+class RegisterQuickLoginRequest(BaseModel):
+    id_token: str
+    device_id: str
+    mode: str = "biometric"  # "biometric" or "pin"
+    pin_hash: Optional[str] = None
+
+
+class QuickLoginTokenRequest(BaseModel):
+    uid: str
+    device_id: str
+    quick_secret: str
+    pin_hash: Optional[str] = None
+
+
+@app.post("/api/auth/send-otp")
+async def api_auth_send_otp(req: SendOtpRequest):
+    email = (req.email or "").strip().lower()
+    purpose = (req.purpose or "signup").strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+
+    resolved_uid = (req.uid or "").strip() or None
+    resolved_name = (req.name or "Student").strip()
+
+    if purpose == "reset":
+        if not init_firebase_admin():
+            raise HTTPException(status_code=503, detail="Firebase Admin is not configured on backend.")
+        from firebase_admin import auth as fb_auth
+        try:
+            u = fb_auth.get_user_by_email(email)
+            resolved_uid = u.uid
+            if u.display_name:
+                resolved_name = u.display_name
+        except Exception:
+            raise HTTPException(status_code=404, detail="No account found with this email address.")
+
+    code = f"{secrets.randbelow(900000) + 100000}"
+    salt = secrets.token_hex(8)
+    code_hash = hashlib.sha256(f"{salt}:{code}".encode("utf-8")).hexdigest()
+    record = {
+        "email": email,
+        "uid": resolved_uid or "",
+        "purpose": purpose,
+        "salt": salt,
+        "codeHash": code_hash,
+        "expiresAt": int(time.time()) + 600,
+        "attempts": 0,
+        "createdAt": int(time.time()),
+    }
+    _save_otp_record(email, record)
+
+    try:
+        await asyncio.to_thread(_send_otp_email_sync, email, resolved_name, code, purpose)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to send OTP email: {exc}")
+
+    return {"ok": True, "message": f"6-digit code sent to {email}"}
+
+
+@app.post("/api/auth/verify-otp")
+async def api_auth_verify_otp(req: VerifyOtpRequest):
+    email = (req.email or "").strip().lower()
+    code = re.sub(r"\D", "", (req.code or "").strip())
+    if not email or len(code) != 6:
+        raise HTTPException(status_code=400, detail="Please enter the 6-digit verification code.")
+
+    rec = _load_otp_record(email)
+    if not rec:
+        raise HTTPException(status_code=400, detail="Verification code expired or not found. Please resend.")
+    if int(time.time()) > int(rec.get("expiresAt", 0)):
+        _delete_otp_record(email)
+        raise HTTPException(status_code=400, detail="Verification code has expired. Please request a new code.")
+    attempts = int(rec.get("attempts", 0))
+    if attempts >= 5:
+        _delete_otp_record(email)
+        raise HTTPException(status_code=429, detail="Too many wrong attempts. Please request a new code.")
+
+    expected = rec.get("codeHash", "")
+    actual = hashlib.sha256(f"{rec.get('salt', '')}:{code}".encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(expected, actual):
+        rec["attempts"] = attempts + 1
+        _save_otp_record(email, rec)
+        raise HTTPException(status_code=400, detail="Incorrect 6-digit code. Please check your email and try again.")
+
+    _delete_otp_record(email)
+
+    target_uid = (req.uid or rec.get("uid") or "").strip()
+    if init_firebase_admin():
+        from firebase_admin import auth as fb_auth
+        try:
+            if not target_uid:
+                u = fb_auth.get_user_by_email(email)
+                target_uid = u.uid
+            if target_uid:
+                fb_auth.update_user(target_uid, email_verified=True)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Could not mark email verified: {exc}")
+
+    return {"ok": True, "uid": target_uid, "email": email}
+
+
+@app.post("/api/auth/reset-password")
+async def api_auth_reset_password(req: ResetPasswordRequest):
+    email = (req.email or "").strip().lower()
+    code = re.sub(r"\D", "", (req.code or "").strip())
+    new_password = req.new_password or ""
+    if not email or len(code) != 6:
+        raise HTTPException(status_code=400, detail="Please enter your email and the 6-digit reset code.")
+    if len(new_password) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters.")
+
+    rec = _load_otp_record(email)
+    if not rec or rec.get("purpose") != "reset":
+        raise HTTPException(status_code=400, detail="Reset code expired or not found. Please request a new code.")
+    if int(time.time()) > int(rec.get("expiresAt", 0)):
+        _delete_otp_record(email)
+        raise HTTPException(status_code=400, detail="Reset code has expired. Please request a new code.")
+    attempts = int(rec.get("attempts", 0))
+    if attempts >= 5:
+        _delete_otp_record(email)
+        raise HTTPException(status_code=429, detail="Too many wrong attempts. Please request a new code.")
+
+    expected = rec.get("codeHash", "")
+    actual = hashlib.sha256(f"{rec.get('salt', '')}:{code}".encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(expected, actual):
+        rec["attempts"] = attempts + 1
+        _save_otp_record(email, rec)
+        raise HTTPException(status_code=400, detail="Incorrect 6-digit reset code.")
+
+    if not init_firebase_admin():
+        raise HTTPException(status_code=503, detail="Firebase Admin is not configured on backend.")
+    from firebase_admin import auth as fb_auth
+    try:
+        u = fb_auth.get_user_by_email(email)
+        fb_auth.update_user(u.uid, password=new_password, email_verified=True)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not update password: {exc}")
+
+    _delete_otp_record(email)
+    return {"ok": True, "message": "Password updated successfully! You can now log in."}
+
+
+@app.post("/api/auth/register-quick-login")
+async def api_auth_register_quick_login(req: RegisterQuickLoginRequest):
+    if not init_firebase_admin():
+        raise HTTPException(status_code=503, detail="Firebase Admin is not configured on backend.")
+    from firebase_admin import auth as fb_auth, db as fb_db
+    try:
+        decoded = fb_auth.verify_id_token(req.id_token)
+        uid = decoded["uid"]
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+
+    device_id = re.sub(r"[^a-zA-Z0-9_-]", "", (req.device_id or "").strip())[:64]
+    if not device_id:
+        device_id = secrets.token_hex(12)
+
+    quick_secret = secrets.token_urlsafe(32)
+    secret_hash = hashlib.sha256(quick_secret.encode("utf-8")).hexdigest()
+    mode = "pin" if req.mode == "pin" else "biometric"
+
+    rec = {
+        "uid": uid,
+        "deviceId": device_id,
+        "mode": mode,
+        "secretHash": secret_hash,
+        "pinHash": (req.pin_hash or "").strip() if mode == "pin" else "",
+        "updatedAt": int(time.time()),
+    }
+    _MEM_QUICK_TOKENS[f"{uid}:{device_id}"] = rec
+    try:
+        fb_db.reference(f"quickAuthTokens/{uid}/{device_id}").set(rec)
+    except Exception:
+        pass
+
+    return {"ok": True, "uid": uid, "device_id": device_id, "quick_secret": quick_secret, "mode": mode}
+
+
+@app.post("/api/auth/quick-login-token")
+async def api_auth_quick_login_token(req: QuickLoginTokenRequest):
+    if not init_firebase_admin():
+        raise HTTPException(status_code=503, detail="Firebase Admin is not configured on backend.")
+    from firebase_admin import auth as fb_auth, db as fb_db
+
+    uid = (req.uid or "").strip()
+    device_id = re.sub(r"[^a-zA-Z0-9_-]", "", (req.device_id or "").strip())[:64]
+    quick_secret = (req.quick_secret or "").strip()
+    if not uid or not device_id or not quick_secret:
+        raise HTTPException(status_code=400, detail="Missing quick login credentials.")
+
+    rec = None
+    try:
+        val = fb_db.reference(f"quickAuthTokens/{uid}/{device_id}").get()
+        if isinstance(val, dict):
+            rec = val
+    except Exception:
+        pass
+    if not rec:
+        rec = _MEM_QUICK_TOKENS.get(f"{uid}:{device_id}")
+    if not rec:
+        raise HTTPException(status_code=401, detail="Quick login not registered for this device. Please log in with email & password once.")
+
+    actual_hash = hashlib.sha256(quick_secret.encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(rec.get("secretHash", ""), actual_hash):
+        raise HTTPException(status_code=401, detail="Quick login credential mismatch.")
+
+    if rec.get("mode") == "pin":
+        stored_pin_hash = rec.get("pinHash", "")
+        if not req.pin_hash or not hmac.compare_digest(stored_pin_hash, req.pin_hash.strip()):
+            raise HTTPException(status_code=401, detail="Incorrect PIN.")
+
+    try:
+        custom_token = fb_auth.create_custom_token(uid)
+        token_str = custom_token.decode("utf-8") if isinstance(custom_token, bytes) else str(custom_token)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not mint login token: {exc}")
+
+    return {"ok": True, "custom_token": token_str}
