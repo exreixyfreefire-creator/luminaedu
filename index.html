@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
-  <link rel="stylesheet" href="./css/style.css?v=11.1" />
+  <link rel="stylesheet" href="./css/style.css?v=12.1" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js" defer></script>
 </head>
@@ -1713,15 +1713,19 @@
         <strong id="sv-name">User</strong>
         <span id="sv-time">Just now</span>
       </div>
+      <button type="button" class="wa-sv-action-btn" id="sv-forward-btn" title="Forward Status"><i class="fa-solid fa-share"></i></button>
+      <button type="button" class="wa-sv-action-btn" id="sv-help-btn" title="Gesture Guide"><i class="fa-solid fa-circle-question"></i></button>
       <button type="button" class="wa-sv-del-btn hidden" id="sv-delete-btn" title="Delete Status"><i class="fa-solid fa-trash"></i></button>
     </div>
     <div class="wa-sv-stage" id="sv-stage">
-      <div class="wa-sv-tap-prev" id="sv-tap-prev"></div>
-      <div class="wa-sv-tap-next" id="sv-tap-next"></div>
+      <div class="wa-sv-tap-prev hidden" id="sv-tap-prev"></div>
+      <div class="wa-sv-tap-next hidden" id="sv-tap-next"></div>
       <div id="sv-media-box" class="wa-sv-media-box"></div>
+      <div id="sv-gesture-hud" class="wa-sv-gesture-hud hidden"></div>
       <div id="sv-caption" class="wa-sv-caption hidden"></div>
     </div>
     <div class="wa-sv-footer">
+      <div id="sv-swipe-up-hint" class="wa-sv-swipe-hint hidden"><i class="fa-solid fa-chevron-up"></i> Swipe up to reply</div>
       <div id="sv-views-trigger-wrap" class="wa-sv-views-trigger hidden">
         <button type="button" class="wa-sv-views-btn" id="sv-views-toggle-btn">
           <i class="fa-solid fa-eye"></i> <span id="sv-views-count">0</span> Views
@@ -1734,6 +1738,20 @@
         <input type="text" id="sv-reply-input" placeholder="Reply to status..." autocomplete="off" />
         <button type="button" class="wa-sv-mic-btn" id="sv-reply-voice-btn" title="Hold or tap to record voice reply"><i class="fa-solid fa-microphone"></i></button>
         <button type="button" class="wa-sv-send-btn" id="sv-reply-send" title="Send Reply"><i class="fa-solid fa-paper-plane"></i></button>
+      </div>
+    </div>
+    <!-- First-Time Status Gesture Guide Overlay -->
+    <div id="sv-gesture-guide" class="wa-sv-guide-overlay hidden">
+      <div class="wa-sv-guide-card">
+        <div class="wa-sv-guide-title"><i class="fa-solid fa-hand-pointer"></i> Status Controls</div>
+        <div class="wa-sv-guide-list">
+          <div class="wa-sv-guide-row"><span class="wa-sv-guide-ico"><i class="fa-solid fa-pause"></i></span><div><strong>Hold Center</strong><span>Pause photo or video status</span></div></div>
+          <div class="wa-sv-guide-row"><span class="wa-sv-guide-ico"><i class="fa-solid fa-forward"></i></span><div><strong>Hold Right Side (Video)</strong><span>Play video at 2x speed</span></div></div>
+          <div class="wa-sv-guide-row"><span class="wa-sv-guide-ico"><i class="fa-solid fa-arrows-left-right"></i></span><div><strong>Hold Left &amp; Drag (Video)</strong><span>Seek forward or backward</span></div></div>
+          <div class="wa-sv-guide-row"><span class="wa-sv-guide-ico"><i class="fa-solid fa-arrow-down"></i></span><div><strong>Swipe Down</strong><span>Close status viewer</span></div></div>
+          <div class="wa-sv-guide-row"><span class="wa-sv-guide-ico"><i class="fa-solid fa-arrow-up"></i></span><div><strong>Swipe Up</strong><span>Reply to status or view viewers</span></div></div>
+        </div>
+        <button type="button" id="sv-guide-dismiss-btn" class="wa-sv-guide-btn">Got It</button>
       </div>
     </div>
   </div>
@@ -1959,16 +1977,16 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
 
-  <script src="./js/firebase-config.js?v=11.1"></script>
-  <script src="./js/syllabus-data.js?v=11.1"></script>
-  <script src="./js/pdf-viewer.js?v=5.5"></script>
-  <script src="./js/video-player.js?v=11.1"></script>
-  <script src="./js/image-cropper.js?v=11.1"></script>
-  <script src="./js/fx-engine.js?v=11.1"></script>
-  <script src="./js/chat-engine.js?v=11.1"></script>
-  <script src="./js/admin-panel.js?v=11.1"></script>
-  <script src="./js/app.js?v=11.1"></script>
-  <script src="./js/lumina-ai.js?v=11.1"></script>
+  <script src="./js/firebase-config.js?v=12.1"></script>
+  <script src="./js/syllabus-data.js?v=12.1"></script>
+  <script src="./js/pdf-viewer.js?v=12.1"></script>
+  <script src="./js/video-player.js?v=12.1"></script>
+  <script src="./js/image-cropper.js?v=12.1"></script>
+  <script src="./js/fx-engine.js?v=12.1"></script>
+  <script src="./js/chat-engine.js?v=12.1"></script>
+  <script src="./js/admin-panel.js?v=12.1"></script>
+  <script src="./js/app.js?v=12.1"></script>
+  <script src="./js/lumina-ai.js?v=12.1"></script>
 
   <!-- SAVE / EDIT CONTACT MODAL -->
   <div id="save-contact-modal" class="modal-backdrop hidden">

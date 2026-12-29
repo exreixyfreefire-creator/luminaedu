@@ -620,7 +620,9 @@ window.LuminaApp = (() => {
       "status-composer-modal", "new-chat-modal", "admin-lock-modal", "trilingual-info-modal", "phy-books-modal", "lesson-tutes-modal"
     ].find((id) => !document.getElementById(id)?.classList.contains("hidden"));
     if (openBackdrop) {
-      if (openBackdrop === "msg-info-modal" && window.LuminaChat?.closeMessageInfoModal) {
+      if (openBackdrop === "status-viewer-modal" && window.LuminaChat?.closeStatusViewerClean) {
+        window.LuminaChat.closeStatusViewerClean();
+      } else if (openBackdrop === "msg-info-modal" && window.LuminaChat?.closeMessageInfoModal) {
         window.LuminaChat.closeMessageInfoModal();
       } else {
         document.getElementById(openBackdrop).classList.add("hidden");
@@ -657,6 +659,7 @@ window.LuminaApp = (() => {
     }
     document.body.classList.toggle("in-messages-view", viewName === "messages");
     if (viewName !== "messages") {
+      window.LuminaChat?.closeStatusViewerClean?.();
       window.LuminaChat?.stopAllChatMedia?.();
       document.body.classList.remove("in-chat-room");
     } else if (viewName === "messages" && window.LuminaChat?.isRoomOpen?.()) {
@@ -2312,6 +2315,7 @@ window.LuminaApp = (() => {
 
     // === FIX SIGN OUT BUTTON & ADD ACCOUNT BUTTON ===
     document.getElementById("signout-btn")?.addEventListener("click", async () => {
+      window.LuminaChat?.resetForAccount?.(null);
       await window.LuminaFirebase.signOut?.();
       lastDotComPopupEmail = "";
       showOnlyStep(formStep);
